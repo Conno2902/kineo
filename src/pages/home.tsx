@@ -25,6 +25,7 @@ import { BRAND } from "@/lib/brand";
 import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { BreathOrb, Celebration, CountUp, StartCountdown } from "@/components/effects";
 import { CommandPalette, type PaletteItem } from "@/components/command-palette";
+import { PROGRAMS, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type ActiveProgram } from "@/data/programs";
 import { RoutineBuilder } from "@/components/routine-builder";
 import { OnboardingTour, ShortcutHelp } from "@/components/onboarding-tour";
 import { useBusyDay } from "@/lib/outlook-calendar";
@@ -45,7 +46,7 @@ interface Entry { at: string; minutes: number; ids: string[]; completed: boolean
 interface Reminders { on: boolean; calendar?: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
 interface Adapt { intensity: 1 | 2 | 3; regionLowUntil: Partial<Record<Region, string>>; dismissedOffer?: string }
 interface CustomRoutine { id: string; name: string; ids: string[] }
-interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; a11y: { reduceMotion: boolean; largeText: boolean } }
+interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; a11y: { reduceMotion: boolean; largeText: boolean } }
 
 const KEY = "movelet:v1";
 const DEFAULT: Store = {
@@ -84,7 +85,7 @@ const PRESETS: Preset[] = [
 ];
 const DURATIONS = [2, 3, 5, 8, 10, 15, 20];
 const FOCI: Region[] = ["ganzkoerper", "nacken", "schultern", "bws", "ruecken", "handgelenke", "huefte", "beine", "sprunggelenke", "entspannung"];
-const ALL_EQUIP: Equip[] = ["stuhl", "tisch", "wand", "band", "hantel", "matte", "rolle", "ball"];
+const ALL_EQUIP: Equip[] = ["stuhl", "tisch", "wand", "band", "hantel", "matte", "rolle", "ball", "treppe"];
 const ALL_TAGS = Object.keys(TAG_LABEL) as Tag[];
 const INT_LABEL = { 1: "Sanft", 2: "Moderat", 3: "Zügig" } as const;
 const POS_LABEL: Record<PosMode, string> = { sitzen: "Sitzen", stehen: "Stehen", gemischt: "Gemischt" };
@@ -107,6 +108,12 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
   const [view, setView] = useState<CamView | undefined>(undefined);
   const [ghost, setGhost] = useState(true);
   useEffect(() => { setView(undefined); }, [ex.id]);
+  const ENVS = ["studio", "buero", "futur"] as const;
+  const ENV_LABEL = { studio: "Studio", buero: "Homeoffice", futur: "Futuristisch" } as const;
+  const readEnv = () => { const v = localStorage.getItem("movelet:env"); return (v === "buero" || v === "futur" ? v : "studio") as (typeof ENVS)[number]; };
+  const [env, setEnvState] = useState(readEnv);
+  useEffect(() => { const h = () => setEnvState(readEnv()); window.addEventListener("kineo-env", h); return () => window.removeEventListener("kineo-env", h); }, []);
+  const cycleEnv = () => { const next = ENVS[(ENVS.indexOf(env) + 1) % ENVS.length]; localStorage.setItem("movelet:env", next); window.dispatchEvent(new Event("kineo-env")); };
   return (
     <div className={cn("mv-stage dark relative overflow-hidden rounded-2xl border border-line text-foreground", className)}>
       <Mannequin3D exerciseId={ex.id} regions={ex.regions} seated={seated} view={view} speed={speed} playing={playing} still={still} ghost={ghost} onCycle={onCycle}
@@ -120,10 +127,16 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
             </button>
           ))}
         </div>
+        <div className="flex gap-2">
         <button type="button" aria-pressed={ghost} onClick={() => setGhost((g) => !g)}
           className={cn("flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium backdrop-blur focus-visible:outline-2 focus-visible:outline-ring", ghost ? "text-foreground" : "text-foreground/80")}>
           <Eye className="size-3.5" aria-hidden="true" />{tr("Zielposition")}
         </button>
+        <button type="button" onClick={cycleEnv} aria-label={tr("Umgebung wechseln, aktuell: {env}", { env: tr(ENV_LABEL[env]) })}
+          className="flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium text-foreground/90 backdrop-blur focus-visible:outline-2 focus-visible:outline-ring">
+          <Sparkles className="size-3.5" aria-hidden="true" />{tr(ENV_LABEL[env])}
+        </button>
+        </div>
       </div>
     </div>
   );
@@ -635,6 +648,8 @@ const SOURCES: Record<string, string> = {
   "SRC-21": "Andersen et al. 2011, Pain: Täglich 2 oder 12 Minuten Krafttraining mit elastischem Band bei Nacken-/Schulterbeschwerden (RCT)",
   "SRC-22": "Andersen et al. 2012, Br J Sports Med: Verteilung von 1 Stunde Krafttraining pro Woche bei Büroangestellten (RCT)",
   "SRC-23": "Waongenngarm et al. 2018, Appl Ergon: Pausen bei Büroarbeit (systematische Übersicht)",
+  "SRC-24": "Islam, Gibala & Little 2022, Exerc Sport Sci Rev: Exercise Snacks – kurze zügige Bewegungseinheiten (Übersicht, Machbarkeitsstudien)",
+  "SRC-25": "Balban et al. 2023, Cell Rep Med: Kurze Atemübungen, u. a. Seufzer-Atmung (RCT)",
 };
 const DIRECT_E1 = new Set(["EX-001", "EX-003", "EX-004", "EX-005", "EX-006"]);
 function sourcesFor(ex: Exercise): string[] {
@@ -646,6 +661,8 @@ function sourcesFor(ex: Exercise): string[] {
   if (ex.cat === "leichte Kräftigung" && ex.req.includes("band")) out.push("SRC-21");
   if (ex.cat === "leichte Kräftigung") out.push("SRC-22");
   if (ex.discreet) out.push("SRC-23");
+  if (ex.int === 3 && ex.cat === "Aktivierung") out.push("SRC-24");
+  if (ex.id === "EX-093") out.push("SRC-25");
   return out;
 }
 
@@ -785,7 +802,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
 /* ───────────── Hauptansicht ───────────── */
 
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "profil";
-type View = { kind: "home" } | { kind: "player"; custom?: Routine } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
+type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
 const NAV: { id: Tab; label: string; icon: typeof Zap }[] = [
   { id: "heute", label: "Heute", icon: Zap },
   { id: "uebungen", label: "Übungen", icon: BookOpen },
@@ -804,6 +821,8 @@ export function HomePage() {
   const [libSel, setLibSel] = useState("EX-017");
   const [tuneOpen, setTuneOpen] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
+  const [envPref, setEnvPref] = useState<"studio" | "buero" | "futur">(() => { const v = localStorage.getItem("movelet:env"); return v === "buero" || v === "futur" ? v : "studio"; });
+  const changeEnv = (v: "studio" | "buero" | "futur") => { localStorage.setItem("movelet:env", v); setEnvPref(v); window.dispatchEvent(new Event("kineo-env")); };
   useEffect(() => {
     document.documentElement.classList.toggle("mv-reduce", store.a11y.reduceMotion);
     document.documentElement.style.fontSize = store.a11y.largeText ? "112.5%" : "";
@@ -831,6 +850,7 @@ export function HomePage() {
   const todayNoon = useMemo(() => { const d = new Date(minuteTick); d.setHours(12, 0, 0, 0); return d; }, [minuteTick]);
   const calToday = useBusyDay(calOn, todayNoon);
   const [ownVersion, setOwnVersion] = useState(0);
+  const activeProg = store.activeProgram ? PROGRAMS.find((x) => x.id === store.activeProgram!.id) ?? null : null;
   const todaySlots = useMemo(() => {
     if (!calOn || !store.workdays.includes(todayNoon.getDay())) return [];
     void ownVersion;
@@ -942,6 +962,16 @@ export function HomePage() {
         <Player routine={view.custom ?? routine} input={input} posMode={posMode}
           onBlock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.includes(id) ? s.blocked : [...s.blocked, id] }))}
           onFinish={(r, completed, complaint) => {
+            const pid = view.programId;
+            if (completed && pid) setStore((s) => {
+              const ap = s.activeProgram;
+              if (!ap || ap.id !== pid) return s;
+              const next = { ...ap, sessions: [...ap.sessions, new Date().toISOString()] };
+              const prog = PROGRAMS.find((x) => x.id === pid);
+              const finished = prog && programWeek(next) >= prog.weeks && sessionsThisWeek(next) >= prog.perWeek;
+              if (finished) toast.success(tr("Programm „{name}“ abgeschlossen – stark!", { name: tr(prog.title) }));
+              return finished ? { ...s, activeProgram: null, programsDone: [...(s.programsDone ?? []), pid] } : { ...s, activeProgram: next };
+            });
             if (complaint && (complaint.symptom === "atemnot" || complaint.symptom === "schwindel")) setStopToday(today);
             if (complaint) setStore((s) => {
               const until = new Date(Date.now() + 7 * 864e5).toISOString();
@@ -1107,6 +1137,57 @@ export function HomePage() {
                 </li>
               ))}
             </ul>
+          </section>
+          <section aria-labelledby="pr-h">
+            <div className="mb-3 flex items-end justify-between gap-3">
+              <h2 id="pr-h" className="text-lg font-semibold tracking-tight">{tr("Programme")}</h2>
+              <span className="text-xs text-foreground/75">{tr("Mehrere Wochen, steigert sich automatisch")}</span>
+            </div>
+            {activeProg ? (() => {
+              const ap = store.activeProgram!, wk = Math.min(programWeek(ap), activeProg.weeks), done = sessionsThisWeek(ap), ph = phaseFor(activeProg, wk);
+              const sess = sessionRoutine(activeProg, wk, input, posMode);
+              return (
+                <Panel className="relative overflow-hidden p-5">
+                  <span className="pointer-events-none absolute -right-10 -top-12 size-44 rounded-full opacity-30 blur-3xl" style={{ background: activeProg.glow }} aria-hidden="true" />
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1.5">
+                      <Eyebrow>{tr("Dein Programm")} · {tr("Woche {a} von {b}", { a: wk, b: activeProg.weeks })}</Eyebrow>
+                      <p className="text-xl font-semibold tracking-tight">{tr(activeProg.title)}</p>
+                      <p className="text-sm text-foreground/80">{tr(ph.note)}</p>
+                      <div className="flex items-center gap-1.5 pt-1" role="img" aria-label={tr("{a} von {b} Einheiten diese Woche", { a: done, b: activeProg.perWeek })}>
+                        {Array.from({ length: activeProg.perWeek }, (_, k) => <span key={k} className={cn("h-2 w-6 rounded-full", k < done ? "bg-primary shadow-[0_0_10px_var(--primary)]" : "bg-track")} />)}
+                        <span className="ml-2 text-xs tabular-nums text-foreground/75">{done}/{activeProg.perWeek}</span>
+                      </div>
+                      {sess.skipped.length > 0 && <p className="text-xs text-foreground/75">{tr("Passend zu deinen Bedingungen ausgelassen: {list}", { list: sess.skipped.map((e) => exName(e)).join(", ") })}</p>}
+                    </div>
+                    <div className="flex flex-col items-end gap-2">
+                      <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
+                        <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Einheit starten")} · {fmt(sess.routine.totalSecs)}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
+                    </div>
+                  </div>
+                </Panel>
+              );
+            })() : (
+              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {PROGRAMS.map((pg) => (
+                  <li key={pg.id}>
+                    <div className="mv-glow-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4">
+                      <span className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full opacity-40 blur-2xl" style={{ background: pg.glow }} aria-hidden="true" />
+                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("{w} Wochen · {n}× pro Woche", { w: pg.weeks, n: pg.perWeek })}</span>
+                      <span className="font-semibold leading-tight">{tr(pg.title)}</span>
+                      <span className="text-sm text-foreground/80">{tr(pg.desc)}</span>
+                      <span className="text-xs text-foreground/65">{tr(pg.basis)}</span>
+                      {(store.programsDone ?? []).includes(pg.id) && <span className="text-xs font-medium text-primary">{tr("Bereits abgeschlossen")}</span>}
+                      <Button variant="outline" size="sm" className="mt-auto self-start" onClick={() => { setStore((s) => ({ ...s, activeProgram: { id: pg.id, start: new Date().toISOString(), sessions: [] } })); toast.success(tr("Programm „{name}“ gestartet", { name: tr(pg.title) })); }}>
+                        <Play aria-hidden="true" />{tr("Programm starten")}
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
             <section aria-labelledby="seq-h" className="min-w-0 space-y-4">
@@ -1438,11 +1519,12 @@ export function HomePage() {
             <Panel className="space-y-5 p-5">
               <div>
                 <h3 className="text-lg font-semibold">{tr("Sprache und Darstellung")}</h3>
-                <p className="text-sm text-foreground/80">{tr("Die 3D-Bühne bleibt immer dunkel, damit die Figur gut zu sehen ist.")}</p>
+                <p className="text-sm text-foreground/80">{tr("Die 3D-Umgebung wählst du unabhängig vom Design der App.")}</p>
               </div>
               <div className="flex flex-wrap gap-4">
               <Segmented label={tr("Sprache")} value={lang} onChange={(v: Lang) => setLangState(v)} options={[{ value: "de", label: "Deutsch" }, { value: "en", label: "English" }]} />
               <Segmented label={tr("Design")} value={theme} onChange={(v: ThemePref) => setTheme(v)} options={[{ value: "dunkel", label: tr("Dunkel") }, { value: "hell", label: tr("Hell") }, { value: "system", label: tr("Wie System") }]} />
+              <Segmented label={tr("3D-Umgebung")} value={envPref} onChange={changeEnv} options={[{ value: "studio", label: tr("Studio") }, { value: "buero", label: tr("Homeoffice") }, { value: "futur", label: tr("Futuristisch") }]} />
               </div>
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>

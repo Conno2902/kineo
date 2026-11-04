@@ -6,7 +6,7 @@ import { prefersReduced } from "@/lib/motion";
 import type { Region } from "@/data/movelet";
 import { applyPose, arrToPose, buildRig, JOINT_INDEX, mirrorPose, poseToArr, type Joint, type Part, type Pose, type Rig, type Vec3 } from "./rig";
 import { CLIPS, clipFor, fullKeys, type Clip, type View } from "./clips";
-import { contactShadow, knitNormal, ribNormal, skinNormal } from "./textures";
+import { contactShadow, knitNormal, ribNormal, skinNormal, woodTexture } from "./textures";
 
 export type { View };
 
@@ -96,7 +96,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     const disposables: { dispose: () => void }[] = [];
     const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x; };
 
-    scene.add(new THREE.HemisphereLight(0xdde6ff, 0x14171d, 0.55));
+    const hemi = new THREE.HemisphereLight(0xdde6ff, 0x14171d, 0.55); scene.add(hemi);
     const key = new THREE.DirectionalLight(0xffffff, 2.3);
     key.position.set(2.4, 4.2, 3.2); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -2; key.shadow.camera.right = 2; key.shadow.camera.top = 2.5; key.shadow.camera.bottom = -1; key.shadow.radius = 6; key.shadow.bias = -0.0005;
@@ -104,29 +104,76 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     const rim = new THREE.DirectionalLight(ACCENT, 2.2); rim.position.set(-3, 2.6, -3.2); scene.add(rim);
     const rim2 = new THREE.DirectionalLight(0x7fb6ff, 0.9); rim2.position.set(3.2, 1.8, -2.5); scene.add(rim2);
 
-    // Plattform mit Leuchtringen
-    const floorMat = track(new THREE.MeshStandardMaterial({ color: 0x0f1218, roughness: 0.85, metalness: 0.2 }));
-    const floor = new THREE.Mesh(track(new THREE.CircleGeometry(2.4, 96)), floorMat);
-    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-    [0.55, 0.9, 1.35, 1.9].forEach((r, i) => {
+    // ── Umgebungen: Studio (nahtlose Hohlkehle), Homeoffice, Futuristisch ──
+    type Env = "studio" | "buero" | "futur";
+    const envGroups: Record<Env, THREE.Group> = { studio: new THREE.Group(), buero: new THREE.Group(), futur: new THREE.Group() };
+    for (const g of Object.values(envGroups)) scene.add(g);
+    // Hohlkehle wie im Fotostudio: Boden geht ohne Kante rundum in die Wand über
+    const covePts: THREE.Vector2[] = [];
+    for (let i = 0; i <= 20; i++) covePts.push(new THREE.Vector2((i / 20) * 4.2, 0));
+    for (let i = 1; i <= 16; i++) { const t = (i / 16) * Math.PI / 2; covePts.push(new THREE.Vector2(4.2 + Math.sin(t) * 1.5, 1.5 - Math.cos(t) * 1.5)); }
+    covePts.push(new THREE.Vector2(5.7, 8));
+    const coveMat = track(new THREE.MeshStandardMaterial({ color: 0x272c35, roughness: 0.93, metalness: 0, side: THREE.DoubleSide }));
+    const cove = new THREE.Mesh(track(new THREE.LatheGeometry(covePts, 120)), coveMat);
+    cove.receiveShadow = true; scene.add(cove);
+    // Studio: dezenter Lichtring und weicher, leicht glänzender Boden um die Figur
+    const studioFloor = new THREE.Mesh(track(new THREE.CircleGeometry(1.6, 96)), track(new THREE.MeshPhysicalMaterial({ color: 0x2c323d, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.5, transparent: true, opacity: 0.85 })));
+    studioFloor.rotation.x = -Math.PI / 2; studioFloor.position.y = 0.001; studioFloor.receiveShadow = true; envGroups.studio.add(studioFloor);
+    const studioRing = new THREE.Mesh(track(new THREE.RingGeometry(1.6, 1.612, 160)), track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.35 })));
+    studioRing.rotation.x = -Math.PI / 2; studioRing.position.y = 0.002; envGroups.studio.add(studioRing);
+    // Homeoffice: Holzboden, Teppich, Pflanze, Fensterlicht
+    const wood = track(woodTexture()); wood.repeat.set(3, 3);
+    const woodFloor = new THREE.Mesh(track(new THREE.CircleGeometry(4.2, 96)), track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.55, metalness: 0 })));
+    woodFloor.rotation.x = -Math.PI / 2; woodFloor.position.y = 0.001; woodFloor.receiveShadow = true; envGroups.buero.add(woodFloor);
+    const rug = new THREE.Mesh(track(new THREE.CircleGeometry(1.15, 72)), track(new THREE.MeshStandardMaterial({ color: 0x58697a, roughness: 1 })));
+    rug.rotation.x = -Math.PI / 2; rug.position.y = 0.004; rug.receiveShadow = true; envGroups.buero.add(rug);
+    const potMat = track(new THREE.MeshStandardMaterial({ color: 0xe8e2d8, roughness: 0.6 }));
+    const leafMat = track(new THREE.MeshStandardMaterial({ color: 0x3f7a4a, roughness: 0.7 }));
+    const plant = new THREE.Group(); plant.position.set(-1.9, 0, -1.6); envGroups.buero.add(plant);
+    const pot = new THREE.Mesh(track(new THREE.CylinderGeometry(0.2, 0.15, 0.42, 32)), potMat); pot.position.y = 0.21; pot.castShadow = true; plant.add(pot);
+    const leafGeo = track(new THREE.SphereGeometry(1, 16, 12));
+    for (let i = 0; i < 9; i++) {
+      const lf = new THREE.Mesh(leafGeo, leafMat); const a2 = (i / 9) * Math.PI * 2;
+      lf.scale.set(0.05, 0.38, 0.12); lf.position.set(Math.cos(a2) * 0.12, 0.72 + (i % 3) * 0.06, Math.sin(a2) * 0.12);
+      lf.rotation.set(Math.sin(a2) * 0.6, 0, -Math.cos(a2) * 0.6); lf.castShadow = true; plant.add(lf);
+    }
+    const windowPane = new THREE.Mesh(track(new THREE.PlaneGeometry(2.2, 1.6)), track(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff4e0).multiplyScalar(1.6) })));
+    windowPane.position.set(-3.9, 2.2, -3.2); windowPane.lookAt(0, 2.0, 0); envGroups.buero.add(windowPane);
+    const sun = new THREE.DirectionalLight(0xffe6c4, 1.6); sun.position.set(-3.6, 3.4, -2.8); envGroups.buero.add(sun);
+    // Futuristisch: Hologramm-Raster, Leuchtringe, schwebende Lichtpartikel
+    const grid = new THREE.GridHelper(8, 48, 0x5ee7ff, 0x5ee7ff);
+    (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.08; (grid.material as THREE.Material).depthWrite = false;
+    grid.position.y = 0.001; envGroups.futur.add(grid); track(grid.geometry); track(grid.material as THREE.Material);
+    [0.55, 0.9, 1.35].forEach((r, i) => {
       const ring = new THREE.Mesh(track(new THREE.RingGeometry(r, r + (i === 0 ? 0.012 : 0.006), 128)),
-        track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: i === 0 ? 0.55 : 0.16 - i * 0.03 })));
-      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; scene.add(ring);
+        track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: i === 0 ? 0.5 : 0.14 })));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; envGroups.futur.add(ring);
     });
-
-    // Hologramm-Raster, schwebende Lichtpartikel, Lichtkegel, Kontaktschatten
-    const grid = new THREE.GridHelper(6, 36, 0x5ee7ff, 0x5ee7ff);
-    (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.07; (grid.material as THREE.Material).depthWrite = false;
-    grid.position.y = 0.001; scene.add(grid); track(grid.geometry); track(grid.material as THREE.Material);
-    const PN = 220, ppos = new Float32Array(PN * 3), pspd = new Float32Array(PN);
-    for (let i = 0; i < PN; i++) { const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.8; ppos.set([Math.cos(a) * r, Math.random() * 2.6, Math.sin(a) * r], i * 3); pspd[i] = 0.03 + Math.random() * 0.08; }
+    const PN = 160, ppos = new Float32Array(PN * 3), pspd = new Float32Array(PN);
+    for (let i = 0; i < PN; i++) { const a2 = Math.random() * Math.PI * 2, r = 0.7 + Math.random() * 2.2; ppos.set([Math.cos(a2) * r, Math.random() * 2.8, Math.sin(a2) * r], i * 3); pspd[i] = 0.03 + Math.random() * 0.07; }
     const pgeo = track(new THREE.BufferGeometry()); pgeo.setAttribute("position", new THREE.BufferAttribute(ppos, 3));
-    const particles = new THREE.Points(pgeo, track(new THREE.PointsMaterial({ color: 0x9fe9ff, size: 0.014, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })));
-    scene.add(particles);
-    const cone = new THREE.Mesh(track(new THREE.ConeGeometry(1.15, 3.2, 48, 1, true)), track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.035, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })));
-    cone.position.y = 1.6; scene.add(cone);
+    const particles = new THREE.Points(pgeo, track(new THREE.PointsMaterial({ color: 0x9fe9ff, size: 0.012, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })));
+    envGroups.futur.add(particles);
+    const ENV_LOOK: Record<Env, { cove: number; fog: number; hemi: number; exposure: number }> = {
+      studio: { cove: 0x272c35, fog: 0x161a21, hemi: 0.55, exposure: 1.05 },
+      buero: { cove: 0xd9d2c6, fog: 0xd9d2c6, hemi: 0.75, exposure: 0.95 },
+      futur: { cove: 0x0b0e14, fog: 0x07090d, hemi: 0.45, exposure: 1.05 },
+    };
+    let env: Env = "studio";
+    const setEnv = (e: Env) => {
+      env = e;
+      for (const [k, g] of Object.entries(envGroups)) g.visible = k === e;
+      const look = ENV_LOOK[e];
+      coveMat.color.setHex(look.cove);
+      scene.fog = new THREE.Fog(look.fog, 5.5, 13);
+      hemi.intensity = look.hemi; renderer.toneMappingExposure = look.exposure;
+    };
     const shadowBlob = new THREE.Mesh(track(new THREE.PlaneGeometry(1.1, 1.1)), track(new THREE.MeshBasicMaterial({ map: track(contactShadow()), transparent: true, opacity: 0.55, depthWrite: false })));
-    shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.003; scene.add(shadowBlob);
+    shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.006; scene.add(shadowBlob);
+    const readEnv = (): Env => { const v = localStorage.getItem("movelet:env"); return v === "buero" || v === "futur" ? v : "studio"; };
+    setEnv(readEnv());
+    const onEnv = () => setEnv(readEnv());
+    window.addEventListener("kineo-env", onEnv);
 
     // Studio-Umgebung für realistische Reflexe (Softboxen in einem Raum, vorgefiltert)
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -195,6 +242,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       if (ps.has("wall")) box(1.6, 2.2, 0.06, 0, 1.1, 1.03, glassMat);
       if (ps.has("wallBack")) box(1.6, 2.2, 0.06, 0, 1.1, -0.2, glassMat);
       if (ps.has("door")) { box(0.08, 2.05, 0.12, 0.56, 1.02, 0); box(0.08, 2.05, 0.12, -0.56, 1.02, 0); box(1.2, 0.08, 0.12, 0, 2.08, 0); }
+      if (ps.has("step")) { box(0.7, 0.165, 0.36, 0, 0.0825, 0.32); box(0.7, 0.165, 0.36, 0, 0.0825 + 0.165, 0.68); }
       if (ps.has("mat")) { const m = box(0.62, 0.012, 1.7, 0, 0.006, 0.05, matMat); m.castShadow = false; }
       if (ps.has("roller")) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 32), bandMat); r.rotation.z = Math.PI / 2; r.position.set(0, 0.075, 0.42); r.castShadow = true; propGroup.add(r); }
       if (ps.has("dumbbells")) {
@@ -306,7 +354,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       if (ptrs.size === 2) {
         p.x = e.clientX; p.y = e.clientY;
         const [a, b] = [...ptrs.values()]; const dd = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) { startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (pinch / dd), 1.2, 6); }
+        if (pinch) { startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (pinch / dd), 1.2, 3.8); }
         pinch = dd; return;
       }
       const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
@@ -316,7 +364,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       if (e.pointerType === "mouse") orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.006, -0.15, 1.3);
     };
     const onUp = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; };
-    const onWheel = (e: WheelEvent) => { e.preventDefault(); startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.1), 1.2, 6); };
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.1), 1.2, 3.8); };
     const onDbl = () => { orbit.on = false; };
     wrap.addEventListener("pointerdown", onDown); wrap.addEventListener("pointermove", onMove);
     wrap.addEventListener("pointerup", onUp); wrap.addEventListener("pointercancel", onUp);
@@ -384,7 +432,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         for (const hm of hotMats) hm.emissiveIntensity = glow;
         updateBands();
       }
-      if (!reduce.matches) {
+      if (!reduce.matches && env === "futur") {
         const pa = pgeo.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < PN; i++) { let y = pa.getY(i) + pspd[i] * dt; if (y > 2.6) y = 0; pa.setY(i, y); }
         pa.needsUpdate = true; particles.rotation.y += dt * 0.03;
@@ -406,6 +454,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
 
     return () => {
       win.cancelAnimationFrame(raf);
+      window.removeEventListener("kineo-env", onEnv);
       wrap.removeEventListener("pointerdown", onDown); wrap.removeEventListener("pointermove", onMove);
       wrap.removeEventListener("pointerup", onUp); wrap.removeEventListener("pointercancel", onUp);
       wrap.removeEventListener("wheel", onWheel); wrap.removeEventListener("dblclick", onDbl); ro.disconnect(); sceneRef.current = null;

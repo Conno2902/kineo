@@ -5,7 +5,7 @@ export type Region =
   | "nacken" | "schultern" | "bws" | "ruecken" | "handgelenke"
   | "huefte" | "beine" | "sprunggelenke" | "ganzkoerper" | "entspannung";
 export type Pos = "S" | "St" | "B";
-export type Equip = "stuhl" | "tisch" | "wand" | "band" | "hantel" | "matte" | "rolle" | "ball";
+export type Equip = "stuhl" | "tisch" | "wand" | "band" | "hantel" | "matte" | "rolle" | "ball" | "treppe";
 export type Tag =
   | "kein_boden" | "nicht_knien" | "knie_schonen" | "kein_ueberkopf" | "schulter_schonen"
   | "handgelenke_schonen" | "kein_einbeinstand" | "keine_rumpfbeuge" | "nacken_sanft" | "keine_schnellen";
@@ -117,6 +117,18 @@ export const EXERCISES: Exercise[] = [
   E({ id: "EX-082", de: "Unterarme drehen", en: "Forearm rotations", regions: ["handgelenke"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["ein", "haupt"], secs: 30, cue: "Ellbogen am Körper, Handflächen auf und ab drehen.", steps: ["Ellbogen 90° am Körper.", "Handflächen nach oben, dann nach unten drehen.", "Ruhig im Wechsel."], contra: [], motion: "wrist", anim: true, discreet: true }),
   E({ id: "EX-083", de: "Handgelenk beugen mit Kurzhantel", en: "Dumbbell wrist curls", regions: ["handgelenke"], cat: "leichte Kräftigung", pos: ["S"], req: ["hantel"], lvl: 2, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 40, cue: "Unterarme auf den Oberschenkeln, Handgelenk bewegen.", steps: ["Sitzen, Unterarme auf die Oberschenkel, leichte Hanteln.", "Handgelenke langsam beugen und strecken.", "Unterarme bleiben liegen."], contra: ["handgelenke_schonen"], motion: "wrist", anim: true }),
   E({ id: "EX-084", de: "Hände ausschütteln", en: "Hand shake-out", regions: ["handgelenke"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "aus"], secs: 20, cue: "Hände locker ausschütteln, Schultern entspannt.", steps: ["Arme locker vor dem Körper.", "Hände locker ausschütteln.", "Schultern bleiben entspannt."], contra: [], motion: "wrist", anim: true }),
+  // ── Paket 3: Kreislauf-Snacks (vgl. Islam et al. 2022: kurze, zügige Einheiten – bisher kleine Machbarkeitsstudien) ──
+  E({ id: "EX-085", de: "Treppensteigen zügig", en: "Brisk stair climbing", regions: ["ganzkoerper", "beine"], cat: "Aktivierung", pos: ["St"], req: ["treppe"], lvl: 2, int: 3, risk: 1, ev: "E2", roles: ["haupt"], secs: 60, cue: "Zügig Stufen hoch, ruhig wieder hinunter.", steps: ["Eine Hand am Geländer.", "Ein bis zwei Etagen zügig hochgehen.", "Langsam hinuntergehen, dabei erholen."], safety: "Geländer nutzen. Bei Atemnot, Brustdruck oder Schwindel sofort aufhören.", contra: ["knie_schonen"], motion: "march", anim: true }),
+  E({ id: "EX-086", de: "Step-ups an der Stufe", en: "Step-ups", regions: ["beine", "huefte"], cat: "Aktivierung", pos: ["St"], req: ["treppe"], lvl: 2, int: 3, risk: 1, ev: "E2", roles: ["haupt"], secs: 50, cue: "Ganzer Fuß auf die Stufe, hochdrücken, zurück.", steps: ["Vor die unterste Stufe stellen, Hand am Geländer.", "Mit einem Fuß auf die Stufe steigen, ganz aufrichten.", "Kontrolliert zurück, Bein nach der Hälfte wechseln."], safety: "Geländer nutzen. Bei Atemnot, Brustdruck oder Schwindel sofort aufhören.", contra: ["knie_schonen"], balance: true, motion: "squat", anim: true }),
+  E({ id: "EX-087", de: "Power-Marsch", en: "Power march", regions: ["ganzkoerper"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 3, risk: 1, ev: "E2", roles: ["haupt"], secs: 60, cue: "Knie hoch, Arme kräftig mit, zügiges Tempo.", steps: ["Aufrecht stehen.", "Zügig auf der Stelle marschieren, Knie hoch.", "Arme kräftig mitschwingen, nach 1 Minute locker auslaufen."], safety: "Bei Atemnot, Brustdruck oder Schwindel sofort aufhören.", contra: [], motion: "march", anim: true }),
+  E({ id: "EX-088", de: "Hampelmann ohne Sprung", en: "Step jacks", regions: ["ganzkoerper"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 3, risk: 1, ev: "E2", roles: ["haupt"], secs: 45, cue: "Seitlich ausschreiten, Arme über den Kopf.", steps: ["Aufrecht stehen.", "Einen Fuß zur Seite setzen, Arme seitlich nach oben.", "Zurück, Seite wechseln, zügig im Rhythmus."], safety: "Bei Atemnot, Brustdruck oder Schwindel sofort aufhören.", contra: ["kein_ueberkopf", "schulter_schonen"], motion: "march", anim: true }),
+  E({ id: "EX-089", de: "Schattenboxen", en: "Shadow boxing", regions: ["ganzkoerper", "schultern"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 3, risk: 1, ev: "E2", roles: ["haupt"], secs: 45, cue: "Lockere Schläge nach vorn, Knie leicht gebeugt.", steps: ["Schrittstellung, Fäuste vor dem Kinn.", "Abwechselnd locker nach vorn schlagen, Arm nicht ganz durchstrecken.", "Zügig, aber kontrolliert, ruhig weiteratmen."], safety: "Bei Atemnot, Brustdruck oder Schwindel sofort aufhören.", contra: ["schulter_schonen", "keine_schnellen"], motion: "push", anim: true }),
+  E({ id: "EX-090", de: "Kniebeugen zügig", en: "Brisk squats", regions: ["beine", "ganzkoerper"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 2, int: 3, risk: 1, ev: "E2", roles: ["haupt"], secs: 45, cue: "Zügig halbtief beugen und strecken, sauber bleiben.", steps: ["Hüftbreit stehen, Arme nach vorn.", "Zügig halb tief beugen und wieder strecken.", "Etwa 15 Wiederholungen, dann locker gehen."], safety: "Nur so tief, wie es für die Knie angenehm ist. Bei Atemnot oder Schwindel aufhören.", contra: ["knie_schonen"], motion: "squat", anim: true }),
+  // ── Paket 3: Entspannung ──
+  E({ id: "EX-091", de: "Kurze Muskelentspannung", en: "Brief progressive muscle relaxation", regions: ["entspannung", "schultern"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["aus"], secs: 50, cue: "Fäuste und Schultern 5 s anspannen, dann lösen.", steps: ["Bequem sitzen.", "Fäuste ballen, Schultern hochziehen, etwa 5 s halten.", "Mit dem Ausatmen lösen, 10 s nachspüren, wiederholen."], contra: [], motion: "breathe", anim: true }),
+  E({ id: "EX-092", de: "Kurzer Körper-Scan", en: "Short body scan", regions: ["entspannung"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["aus"], secs: 60, cue: "Aufmerksamkeit von den Füßen bis zum Kopf wandern lassen.", steps: ["Bequem sitzen, Augen schließen oder Blick senken.", "Nacheinander Füße, Beine, Bauch, Schultern und Gesicht wahrnehmen.", "Mit jedem Ausatmen etwas loslassen."], contra: [], motion: "breathe", anim: true, discreet: true }),
+  E({ id: "EX-093", de: "Seufzer-Atmung", en: "Cyclic sighing", regions: ["entspannung"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["ein", "aus"], secs: 45, cue: "Zweimal einatmen, lang und langsam aus.", steps: ["Bequem sitzen.", "Durch die Nase einatmen, kurz nachatmen.", "Langsam und lang durch den Mund ausatmen, wiederholen."], contra: [], motion: "breathe", anim: true, discreet: true }),
+  E({ id: "EX-094", de: "Ganzkörper ausschütteln", en: "Full-body shake-out", regions: ["ganzkoerper", "entspannung"], cat: "Erholung", pos: ["St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "aus"], secs: 30, cue: "Locker in den Knien federn, Arme ausschütteln.", steps: ["Hüftbreit stehen, Knie locker.", "Leicht federn und Arme und Hände ausschütteln.", "Langsam ruhiger werden."], contra: [], motion: "march", anim: true }),
 ];
 
 export const BREATH_ID = "EX-042";
@@ -128,7 +140,7 @@ export const REGION_LABEL: Record<Region, string> = {
 };
 export const EQUIP_LABEL: Record<Equip, string> = {
   stuhl: "Stuhl ohne Rollen", tisch: "Schreibtisch", wand: "Wand / Türrahmen", band: "Widerstandsband",
-  hantel: "Leichte Kurzhantel", matte: "Gymnastikmatte", rolle: "Faszienrolle", ball: "Kleiner Ball",
+  hantel: "Leichte Kurzhantel", matte: "Gymnastikmatte", rolle: "Faszienrolle", ball: "Kleiner Ball", treppe: "Treppe oder Stufe",
 };
 export const TAG_LABEL: Record<Tag, string> = {
   kein_boden: "Nicht auf den Boden", nicht_knien: "Nicht knien", knie_schonen: "Knie schonen",
@@ -273,6 +285,11 @@ export function generate(i: GenInput): Routine {
   // Hauptteil nach Position gruppieren (Sitzen vor Stehen), Intensität sanft ansteigend
   const main = chosen.filter((c) => c.role === "haupt").sort((a, b) =>
     (posOf(a.ex, i.posMode) === "S" ? 0 : 1) - (posOf(b.ex, i.posMode) === "S" ? 0 : 1) || a.ex.int - b.ex.int);
+  // Zügige Übungen (Intensität 3) nicht ans Ende des Hauptteils: eine moderate Übung danach sorgt für sanften Übergang
+  if (main.length > 1 && main[main.length - 1].ex.int === 3) {
+    const k = main.findIndex((c) => c.ex.int === 2);
+    if (k >= 0) main.push(...main.splice(k, 1));
+  }
   const ordered = [...chosen.filter((c) => c.role === "ein"), ...main, ...chosen.filter((c) => c.role === "aus")];
   // Letzte Übung immer sanft (Regel 14.7): notfalls ruhige Atmung anhängen
   const last = ordered[ordered.length - 1];
@@ -281,6 +298,27 @@ export function generate(i: GenInput): Routine {
     const any = calm ?? pool.find((e) => e.int === 1 && !used.has(e.id));
     if (any) { used.add(any.id); ordered.push({ ex: any, role: "aus", why: ["ruhiger Ausklang"] }); }
   }
+
+  // Regel 14.7: keine Intensitätssprünge > 1 – zu steile Übung durch eine moderate ersetzen (ähnliche Region bevorzugt)
+  const smoothInts = (arr: typeof ordered) => {
+    const out = [...arr];
+    for (let pass = 0; pass < 6; pass++) {
+      let changed = false;
+      for (let k = 1; k < out.length; k++) {
+        const a = out[k - 1].ex, b = out[k].ex;
+        if (Math.abs(a.int - b.int) <= 1) continue;
+        const hiIdx = a.int > b.int ? k - 1 : k, hi = out[hiIdx];
+        const rep = pool.filter((e) => !used.has(e.id) && e.int === 2 && e.roles.includes(hi.role))
+          .sort((x, y) => Number(y.regions.some((r) => hi.ex.regions.includes(r))) - Number(x.regions.some((r) => hi.ex.regions.includes(r))))[0];
+        if (rep) { used.add(rep.id); out[hiIdx] = { ex: rep, role: hi.role, why: hi.why }; }
+        else out.splice(hiIdx, 1);
+        changed = true; break;
+      }
+      if (!changed) break;
+    }
+    return out;
+  };
+  ordered.splice(0, ordered.length, ...smoothInts(ordered));
 
   const target = i.minutes * 60;
   // Flexible Übungen (Sitzen oder Stehen) übernehmen die Position der vorigen Übung: weniger Positionswechsel (Regel 14.6)
@@ -316,7 +354,8 @@ export function generate(i: GenInput): Routine {
       const flex = c.ex.pos.includes("S") && c.ex.pos.includes("St");
       if (flex || posOf(c.ex, i.posMode) === dominant) continue;
       const repl = pool
-        .filter((e) => !used.has(e.id) && e.roles.includes(c.role) && e.int <= c.ex.int && e.pos.includes(dominant))
+        .filter((e) => !used.has(e.id) && e.roles.includes(c.role) && e.int <= c.ex.int && e.pos.includes(dominant)
+          && e.int >= Math.max(ordered[k - 1]?.ex.int ?? 1, ordered[k + 1]?.ex.int ?? 1) - 1)
         .sort((a, b) => Number(b.regions.some((r) => c.ex.regions.includes(r))) - Number(a.regions.some((r) => c.ex.regions.includes(r))))[0];
       if (repl) { used.add(repl.id); ordered[k] = { ex: repl, role: c.role, why: ["weniger Positionswechsel"] }; }
     }
@@ -363,6 +402,13 @@ export function generate(i: GenInput): Routine {
       for (let f = 1.6; f >= 0.5; f -= 0.05) { const it = build(f, list); if (sum(it) <= target + 10) { fixed = it; break; } }
       best = fixed;
     }
+  }
+  // Regel 14.7 zuletzt nochmals sichern (Zeitanpassung kann Übungen hinzufügen oder entfernen)
+  if (list.some((c, k) => k > 0 && Math.abs(c.ex.int - list[k - 1].ex.int) > 1)) {
+    list = smoothInts(list);
+    let fixed = build(1, list);
+    for (let f = 1.6; f >= 0.5; f -= 0.05) { const it = build(f, list); if (sum(it) <= target + 10) { fixed = it; break; } }
+    best = fixed;
   }
   if (sum(best) < target - 20) notes.push(`Mit deinen Einstellungen passen nur ${fmt(sum(best))} Minuten. Die Routine ist kürzer.`);
   return { items: best, totalSecs: sum(best), targetSecs: target, notes, excludedCount };
@@ -490,6 +536,16 @@ export const DETAILS: Record<string, ExerciseDetail> = {
   "EX-082": D(CALM, ["Ellbogen wandern vom Körper"], "Ellbogen bleiben am Körper.", undefined, "EX-083"),
   "EX-083": D("Beim Heben ausatmen.", ["Unterarme heben ab", "Zu schweres Gewicht"], "Leichtes Gewicht, Unterarme bleiben liegen.", "EX-082"),
   "EX-084": D(CALM, ["Schultern ziehen hoch"], "Schultern locker, nur die Hände bewegen."),
+  "EX-085": D("Gleichmäßig weiteratmen; sprechen sollte noch in kurzen Sätzen möglich sein.", ["Zu schnell gestartet", "Geländer losgelassen"], "Tempo so wählen, dass kurze Sätze möglich bleiben.", "EX-001", undefined),
+  "EX-086": D("Beim Hochsteigen ausatmen.", ["Nur Fußspitze auf der Stufe", "Knie fällt nach innen"], "Ganzer Fuß auf der Stufe, Knie über den Zehen.", "EX-005", undefined),
+  "EX-087": D("Kräftig und gleichmäßig atmen, nicht pressen.", ["Oberkörper lehnt zurück", "Zu kurzer Armschwung"], "Aufrecht, Arme aktiv mitnehmen.", "EX-002", undefined),
+  "EX-088": D("Gleichmäßig weiteratmen.", ["Schultern ziehen hoch", "Knie fallen nach innen"], "Schultern locker, Knie zeigen nach außen.", "EX-008", undefined),
+  "EX-089": D("Bei jedem Schlag kurz ausatmen.", ["Arm wird durchgeschlagen", "Schultern verkrampfen"], "Arm nicht ganz strecken, Schultern locker.", "EX-009", undefined),
+  "EX-090": D("Beim Absenken ein-, beim Strecken ausatmen.", ["Knie fallen nach innen", "Fersen heben ab"], "Kontrolliert trotz Tempo, Knie zu den Zehen.", "EX-004", undefined),
+  "EX-091": D("Beim Anspannen einatmen, beim Lösen lang ausatmen.", ["Zu starke Spannung", "Luft lange anhalten"], "Nur mittlere Spannung, beim Lösen bewusst nachspüren."),
+  "EX-092": D("Ruhig und natürlich atmen.", ["Gedanken schweifen ab"], "Freundlich zum nächsten Körperteil zurückkehren."),
+  "EX-093": D("Zwei Atemzüge ein durch die Nase, einen langen aus durch den Mund.", ["Zu kräftig einatmen", "Ausatmung zu kurz"], "Ausatmung deutlich länger als die Einatmung.", "EX-042"),
+  "EX-094": D(CALM, ["Zu wild schütteln"], "Locker und angenehm, kein Kraftaufwand.", undefined, "EX-087"),
 };
 
 /** Eigene Routine aus einer festen Übungsliste (Reihenfolge wie gewählt). Rollen: erste = Einstieg, letzte = Ausklang. */

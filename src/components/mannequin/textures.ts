@@ -67,3 +67,19 @@ export function contactShadow() {
   const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat); tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
   return tex;
 }
+
+/** Holzdielen: warme Grundfarbe, Maserung, leichte Fugen (kachelbar) */
+export function woodTexture() {
+  const S = 256, data = new Uint8Array(S * S * 4), n = valueNoise(S, 32, 21), fine = valueNoise(S, 4, 9);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const plank = Math.floor((x / S) * 4), seam = (x % (S / 4)) < 2 ? 0.55 : 1;
+    const grain = 0.5 + 0.5 * Math.sin((y / S) * Math.PI * 2 * (6 + plank) + n[y * S + x] * 6 + plank * 1.7);
+    const v = (0.78 + grain * 0.14 + fine[y * S + x] * 0.08 - (plank % 2) * 0.05) * seam;
+    const i = (y * S + x) * 4;
+    data[i] = Math.min(255, 168 * v); data[i + 1] = Math.min(255, 118 * v); data[i + 2] = Math.min(255, 78 * v); data[i + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
+  return tex;
+}

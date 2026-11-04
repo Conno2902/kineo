@@ -26,7 +26,8 @@ for (const [id, clip0] of Object.entries(CLIPS)) {
       const chest = w(rig.chestMesh), head = w(rig.joints.head, new THREE.Vector3(0, 0.1, 0));
       const pelvis = w(rig.root);
       if (minY < -0.03) issues.push(`${tag}: Fuß unter dem Boden (${minY.toFixed(2)})`);
-      if (r.clip.base === "stand" && !seated && minY > 0.03) issues.push(`${tag}: Füße schweben (${minY.toFixed(2)})`);
+      const onStep = (r.clip.props ?? []).includes("step") && Math.abs(minY - 0.165) < 0.03;
+      if (r.clip.base === "stand" && !seated && minY > 0.03 && !onStep) issues.push(`${tag}: Füße schweben (${minY.toFixed(2)})`);
       for (const [n, h] of [["linke Hand", handL], ["rechte Hand", handR]] as const) {
         const d = new THREE.Vector2(h.x - chest.x, h.z - chest.z).length();
         if (Math.abs(h.y - chest.y) < 0.12 && d < 0.1) issues.push(`${tag}: ${n} im Brustkorb`);
