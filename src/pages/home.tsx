@@ -3,7 +3,7 @@ import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
-  Activity, AlertTriangle, Award, BellRing, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info,
+  Activity, AlertTriangle, Award, BellRing, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users,
   PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,8 @@ import { PROGRAMS, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type
 import { RoutineBuilder } from "@/components/routine-builder";
 import { OnboardingTour, ShortcutHelp } from "@/components/onboarding-tour";
 import { useBusyDay } from "@/lib/outlook-calendar";
-import { firstName, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
+import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
+import { mergeStores, pullDoc, pushDoc } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
 import { APP_URL } from "@/lib/brand";
 import { suggestBreaks } from "@/lib/slots";
@@ -73,6 +74,70 @@ function useStore() {
   });
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* Speicher voll oder gesperrt: App läuft ohne Verlauf */ } }, [store]);
   return [store, setStore] as const;
+}
+
+type SyncState = { status: "aus" | "sync" | "ok" | "fehler"; at?: string; from?: string };
+/** Gleicht den Verlauf über eine Datei in der eigenen OneDrive zwischen Geräten ab. */
+function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAction<Store>>) {
+  const [on, setOnState] = useState(() => localStorage.getItem("movelet:sync") === "1");
+  const [state, setState] = useState<SyncState>(() => ({ status: on ? "sync" : "aus", at: localStorage.getItem("movelet:syncAt") ?? undefined }));
+  const storeRef = useRef(store); storeRef.current = store;
+  const ready = useRef(false);
+  const skip = useRef(true);
+  const busy = useRef(false);
+  const syncNow = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setState((x) => ({ ...x, status: "sync" }));
+    try {
+      const remote = await pullDoc<Store>();
+      let merged = storeRef.current;
+      if (remote) {
+        const localAt = localStorage.getItem("movelet:localAt") ?? "1970";
+        merged = mergeStores(storeRef.current, { ...DEFAULT, ...remote.store }, remote.savedAt > localAt);
+        skip.current = true;
+        setStore(merged);
+      }
+      const at = await pushDoc(merged);
+      localStorage.setItem("movelet:syncAt", at); localStorage.setItem("movelet:localAt", at);
+      ready.current = true;
+      setState({ status: "ok", at, from: remote?.device });
+    } catch {
+      setState((x) => ({ ...x, status: "fehler" }));
+    } finally { busy.current = false; }
+  }, [setStore]);
+  const setOn = (v: boolean) => { localStorage.setItem("movelet:sync", v ? "1" : "0"); setOnState(v); if (!v) { ready.current = false; setState((x) => ({ ...x, status: "aus" })); } };
+  useEffect(() => { if (on) void syncNow(); }, [on, syncNow]);
+  /* Lokale Änderungen merken und nach kurzer Ruhe hochladen */
+  useEffect(() => {
+    if (skip.current) { skip.current = false; return; }
+    localStorage.setItem("movelet:localAt", new Date().toISOString());
+    if (!on || !ready.current) return;
+    const id = window.setTimeout(() => { void syncNow(); }, 4000);
+    return () => window.clearTimeout(id);
+  }, [store, on, syncNow]);
+  /* Beim Zurückkehren zur App neu abgleichen (z. B. nach einer Pause auf dem Smartphone) */
+  useEffect(() => {
+    if (!on) return;
+    const f = () => { if (ready.current) void syncNow(); };
+    window.addEventListener("focus", f);
+    return () => window.removeEventListener("focus", f);
+  }, [on, syncNow]);
+  return { on, setOn, state, syncNow };
+}
+
+function durLabel(ms: number) { const m = Math.round(ms / 60_000); const h = Math.floor(m / 60); return h ? (m % 60 ? tr("{h} h {m} Min", { h, m: m % 60 }) : tr("{h} h", { h })) : tr("{n} Min", { n: m }); }
+
+/** Längste zusammenhängende Termin-Strecke des Tages (Lücken unter 10 Min zählen nicht als Pause). */
+function meetingRuns(busy: { start: number; end: number }[]) {
+  const b = [...busy].sort((x, y) => x.start - y.start);
+  const runs: { start: number; end: number }[] = [];
+  for (const x of b) {
+    const last = runs[runs.length - 1];
+    if (last && x.start - last.end < 10 * 60_000) last.end = Math.max(last.end, x.end);
+    else runs.push({ start: x.start, end: x.end });
+  }
+  return runs.filter((r) => r.end - r.start >= 120 * 60_000);
 }
 
 interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string; posMode?: PosMode; discreet?: boolean; goal?: "kraft" }
@@ -297,6 +362,14 @@ function Player({
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem("movelet:sound") !== "0");
   const [reps, setReps] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
+  /* Bildschirm bleibt während der Routine an (v. a. auf dem Smartphone) */
+  useEffect(() => {
+    const wl = (navigator as unknown as { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    if (!wl || !running) return;
+    let lock: { release: () => Promise<void> } | null = null; let alive = true;
+    wl.request("screen").then((l) => { if (alive) lock = l; else void l.release(); }).catch(() => undefined);
+    return () => { alive = false; if (lock) void lock.release().catch(() => undefined); };
+  }, [running]);
   const [fs, setFs] = useState(false);
   useEffect(() => {
     const el = stageRef.current; if (!el) return;
@@ -848,6 +921,7 @@ const NAV: { id: Tab; label: string; icon: typeof Zap }[] = [
 
 export function HomePage() {
   const [store, setStore] = useStore();
+  const sync = useOneDriveSync(store, setStore);
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem("movelet:lang") === "en" ? "en" : "de"));
   setLang(lang);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem("movelet:lang", lang); }, [lang]);
@@ -1090,16 +1164,61 @@ export function HomePage() {
       top: topEx ? exName(topEx) : undefined,
     };
   })();
+  const storyLines = () => [
+    tn(storyData.count, "{n} Bewegungspause in 7 Tagen", "{n} Bewegungspausen in 7 Tagen") + ` (${tr("Ziel")}: ${storyData.goal})`,
+    tr("{n} Minuten Bewegung", { n: storyData.minutes }),
+    tr("Bewegte Bereiche: {list}", { list: storyData.areas.join(", ") || "–" }),
+    ...(storyData.missing.length ? [tr("Nächste Woche drin: {list}", { list: storyData.missing.join(", ") })] : []),
+    tn(storyData.streak, "{n} Arbeitstag in Folge", "{n} Arbeitstage in Folge"),
+  ];
+  const sendStoryMail = async () => {
+    const to = me.data?.mail;
+    if (!to) { toast.error(tr("Deine E-Mail-Adresse konnte nicht ermittelt werden.")); return; }
+    setStorySending(true);
+    try {
+      await sendMailToSelf(to, tr("{brand} – Wochenrückblick", { brand: BRAND }), storyLines(), { href: APP_URL, label: tr("{brand} öffnen", { brand: BRAND }) });
+      toast.success(tr("Wochenrückblick an {mail} gesendet.", { mail: to }));
+    } catch { toast.error(tr("E-Mail konnte nicht gesendet werden. Bitte Verbindung prüfen.")); } finally { setStorySending(false); }
+  };
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const shareStory = () => { void navigator.share({ title: tr("{brand} – Wochenrückblick", { brand: BRAND }), text: storyLines().join("\n") }).catch(() => undefined); };
+  const sendLinkToTeams = async () => {
+    try {
+      await sendTeamsSelfNote(tr("{brand} auf dem Smartphone öffnen", { brand: BRAND }), [tr("Tippe auf den Link und füge die Seite zum Startbildschirm hinzu.")], { href: APP_URL, label: APP_URL });
+      toast.success(tr("Link in deinem Teams-Chat „Notizen“ gespeichert – öffne ihn in Teams auf dem Handy."));
+    } catch { toast.error(tr("Teams-Nachricht konnte nicht gesendet werden. Bitte Verbindung prüfen.")); }
+  };
+  const sendLinkMail = async () => {
+    const to = me.data?.mail;
+    if (!to) { toast.error(tr("Deine E-Mail-Adresse konnte nicht ermittelt werden.")); return; }
+    try {
+      await sendMailToSelf(to, tr("{brand} auf dem Smartphone öffnen", { brand: BRAND }), [tr("Tippe auf den Link und füge die Seite zum Startbildschirm hinzu.")], { href: APP_URL, label: APP_URL });
+      toast.success(tr("Link an {mail} gesendet.", { mail: to }));
+    } catch { toast.error(tr("E-Mail konnte nicht gesendet werden. Bitte Verbindung prüfen.")); }
+  };
+  const exportCsv = () => {
+    const head = ["Datum", "Uhrzeit", "Minuten", "Abgeschlossen", "Passung", "Intensität", "Beschwerde", "Übungen"];
+    const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = store.history.map((h) => { const d = new Date(h.at); return [d.toLocaleDateString("de-DE"), d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }), String(h.minutes), h.completed ? "ja" : "nein", h.fit ?? "", h.intensity ?? "", h.complaint ? "ja" : "nein", h.ids.map((id) => { const e = byId(id); return e ? exName(e) : id; }).join(" | ")].map(q).join(";"); });
+    const a = document.createElement("a");
+    a.href = `data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + [head.map(q).join(";"), ...rows].join("\r\n"))}`;
+    a.download = "kineo-verlauf.csv"; a.click();
+  };
+  /* Sitzzeit seit der letzten Bewegungspause (innerhalb der Arbeitszeit) */
+  const atToday = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); const d = new Date(minuteTick); d.setHours(h, m, 0, 0); return d.getTime(); };
+  const workStart = atToday(store.reminders.from), workEnd = atToday(store.reminders.to);
+  const inWork = store.workdays.includes(new Date(minuteTick).getDay()) && minuteTick >= workStart && minuteTick <= workEnd;
+  const lastMove = Math.max(workStart, ...todayDone.map((h) => new Date(h.at).getTime()));
+  const sitMin = Math.max(0, Math.round((minuteTick - lastMove) / 60_000));
+  /* Meeting-Marathons (≥ 2 h am Stück) erkennen */
+  const runs = calOn ? meetingRuns(calToday.busy) : [];
+  const justEnded = runs.find((r) => r.end <= minuteTick && minuteTick - r.end < 45 * 60_000);
+  const upcoming = runs.find((r) => r.start > minuteTick);
+  const afterMeeting = PRESETS.find((x) => x.id === "meeting")!;
   const sendStoryToTeams = async () => {
     setStorySending(true);
     try {
-      await sendTeamsSelfNote(tr("{brand} – Wochenrückblick", { brand: BRAND }), [
-        tn(storyData.count, "{n} Bewegungspause in 7 Tagen", "{n} Bewegungspausen in 7 Tagen") + ` (${tr("Ziel")}: ${storyData.goal})`,
-        tr("{n} Minuten Bewegung", { n: storyData.minutes }),
-        tr("Bewegte Bereiche: {list}", { list: storyData.areas.join(", ") || "–" }),
-        ...(storyData.missing.length ? [tr("Nächste Woche drin: {list}", { list: storyData.missing.join(", ") })] : []),
-        tn(storyData.streak, "{n} Arbeitstag in Folge", "{n} Arbeitstage in Folge"),
-      ], { href: APP_URL, label: tr("{brand} öffnen", { brand: BRAND }) });
+      await sendTeamsSelfNote(tr("{brand} – Wochenrückblick", { brand: BRAND }), storyLines(), { href: APP_URL, label: tr("{brand} öffnen", { brand: BRAND }) });
       toast.success(tr("Wochenrückblick in deinem Teams-Chat „Notizen“ gespeichert."));
     } catch {
       toast.error(tr("Teams-Nachricht konnte nicht gesendet werden. Bitte Verbindung prüfen."));
@@ -1185,9 +1304,28 @@ export function HomePage() {
               <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Heute")}</dt><dd className="font-semibold tabular-nums">{tn(todayDone.length, "{n} Pause", "{n} Pausen")}</dd></div>
               <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Serie")}</dt><dd className="flex items-center gap-1 font-semibold tabular-nums"><Flame className="size-3.5 text-primary" aria-hidden="true" />{streak}</dd></div>
               <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Woche")}</dt><dd className="font-semibold tabular-nums">{week.length}/{store.weeklyGoal}</dd></div>
+              {inWork && (
+                <div className={cn("rounded-xl border px-3 py-1.5", sitMin >= 60 ? "mv-sit-alert border-danger-fg/70 bg-danger-fg/10" : sitMin >= 45 ? "border-[#f2a23a]/70 bg-[#f2a23a]/10" : "border-line bg-sunken")}>
+                  <dt className="flex items-center gap-1 text-[11px] text-foreground/75"><Hourglass className="size-3" aria-hidden="true" />{tr("Ohne Bewegung")}</dt>
+                  <dd className="font-semibold tabular-nums">{sitMin >= 60 ? tr("{h} h {m} Min", { h: Math.floor(sitMin / 60), m: sitMin % 60 }) : tr("{n} Min", { n: sitMin })}</dd>
+                </div>
+              )}
               <div className="rounded-xl border border-primary/50 bg-primary/10 px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Nächste Lücke")}</dt><dd className="font-semibold tabular-nums">{nextSlot ? tr("{time} Uhr", { time: new Date(nextSlot.start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }) : calOn ? tr("keine mehr") : tr("Kalender aus")}</dd></div>
             </dl>
           </section>
+          {(justEnded || upcoming) && (
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#f2a23a]/60 bg-[#f2a23a]/10 px-4 py-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#f2a23a]/20 text-[#f2a23a]" aria-hidden="true"><Users className="size-5" /></span>
+              <p className="min-w-0 flex-1 text-sm">
+                {justEnded
+                  ? tr("Du hattest gerade {dur} Termine am Stück. Jetzt 3 Minuten aufstehen und den Brustkorb öffnen?", { dur: durLabel(justEnded.end - justEnded.start) })
+                  : tr("Heute ab {time} Uhr: {dur} Termine am Stück. Plane direkt davor oder danach eine kurze Pause ein.", { time: new Date(upcoming!.start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }), dur: durLabel(upcoming!.end - upcoming!.start) })}
+              </p>
+              {justEnded
+                ? <Button className="mv-cta h-10" disabled={blockedToday} onClick={() => setView({ kind: "player", custom: generate({ ...input, minutes: afterMeeting.minutes, focus: afterMeeting.focus, energy: afterMeeting.energy, seed: Math.floor(Math.random() * 1e6) }) })}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("3 Min starten")}</Button>
+                : <Button variant="outline" className="h-10" onClick={() => setTab("planen")}><CalendarClock aria-hidden="true" />{tr("Im Planer ansehen")}</Button>}
+            </div>
+          )}
           <section aria-labelledby="qs-h">
             <div className="mb-3 flex items-end justify-between gap-3">
               <h2 id="qs-h" className="text-lg font-semibold tracking-tight">{tr("Schnellstart")}</h2>
@@ -1458,7 +1596,7 @@ export function HomePage() {
               <h1 id="rb-h" className="text-2xl font-semibold tracking-tight">{tr("Fortschritt")}</h1>
               <Button className="mv-cta h-11" onClick={() => setStoryOpen(true)}><span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" />{tr("Wochenrückblick ansehen")}</Button>
             </div>
-            <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={storyData} onSendTeams={() => void sendStoryToTeams()} sending={storySending} />
+            <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={storyData} onSendTeams={() => void sendStoryToTeams()} onSendMail={() => void sendStoryMail()} onShare={canShare ? shareStory : undefined} sending={storySending} />
             <Panel className="relative overflow-hidden p-5">
               <span className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[var(--mv-accent3)] opacity-20 blur-3xl" aria-hidden="true" />
               <div className="flex flex-wrap items-start gap-4">
@@ -1594,7 +1732,7 @@ export function HomePage() {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <h1 id="dt-h" className="text-2xl font-semibold tracking-tight">{tr("Profil")}</h1>
               <nav aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
-                {([["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-data", tr("Daten & Datenschutz")]] as const).map(([id, l], i) => (
+                {([["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
                   <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                     className="flex items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
                     <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{i + 1}</span>{l}
@@ -1701,7 +1839,7 @@ export function HomePage() {
               <ShieldCheck className="size-5 text-foreground/50" aria-hidden="true" />
             </header>
               <Panel className="space-y-4 p-5">
-                <h2 className="text-lg font-semibold">{tr("Deine Daten bleiben auf diesem Gerät")}</h2>
+                <h2 className="text-lg font-semibold">{sync.on ? tr("Deine Daten liegen auf diesem Gerät und in deiner OneDrive") : tr("Deine Daten bleiben auf diesem Gerät")}</h2>
                 <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-y-2 text-sm">
                   <dt className="text-foreground/75">{tr("Verlauf")}</dt><dd className="tabular-nums">{store.history.length} {tr("Routinen")}</dd>
                   <dt className="text-foreground/75">{tr("Gesperrte Übungen")}</dt><dd className="tabular-nums">{store.blocked.length}</dd>
@@ -1715,6 +1853,7 @@ export function HomePage() {
                     a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(store, null, 2))}`;
                     a.download = "kineo-daten.json"; a.click();
                   }}><Download aria-hidden="true" />{tr("Exportieren")}</Button>
+                  <Button variant="outline" onClick={exportCsv} disabled={!store.history.length}><Download aria-hidden="true" />{tr("Verlauf als CSV (Excel)")}</Button>
                   <Button variant="outline" onClick={() => importRef.current?.click()}><Upload aria-hidden="true" />{tr("Sicherung einspielen")}</Button>
                   <input ref={importRef} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={async (e) => {
                     const f = e.target.files?.[0]; e.target.value = "";
@@ -1743,6 +1882,52 @@ export function HomePage() {
                 </ul>
               </Panel>
             )}
+            <header id="prof-mobile" className="flex scroll-mt-6 items-center gap-3 pt-4">
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
+              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Smartphone & Verbindungen")}</h2><p className="text-sm text-foreground/75">{tr("Geräte abgleichen, aufs Handy holen, Microsoft 365")}</p></div>
+              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
+              <Smartphone className="size-5 text-foreground/50" aria-hidden="true" />
+            </header>
+            <div className="grid gap-5 lg:grid-cols-2">
+              <Panel className="space-y-4 p-5">
+                <div className="flex items-start gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Cloud className="size-5" /></span>
+                  <div className="min-w-0 flex-1">
+                    <Label htmlFor="sync-sw" className="text-base font-semibold">{tr("Geräte-Sync über OneDrive")}</Label>
+                    <p className="text-sm text-foreground/80">{tr("Verlauf, Favoriten, eigene Routinen und Einstellungen auf Laptop und Smartphone gleich halten. Gespeichert als eine Datei in deiner OneDrive unter Apps/Kineo.")}</p>
+                  </div>
+                  <Switch id="sync-sw" checked={sync.on} onCheckedChange={sync.setOn} />
+                </div>
+                {sync.on && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2 text-sm" role="status">
+                    <span className={cn("size-2 rounded-full", sync.state.status === "ok" ? "bg-primary shadow-[0_0_8px_var(--primary)]" : sync.state.status === "fehler" ? "bg-danger-fg" : "animate-pulse bg-[#f2a23a]")} aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      {sync.state.status === "sync" ? tr("Gleiche ab …")
+                        : sync.state.status === "fehler" ? tr("Abgleich fehlgeschlagen. Bitte OneDrive-Verbindung prüfen.")
+                          : sync.state.at ? tr("Zuletzt abgeglichen: {time}", { time: new Date(sync.state.at).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" }) }) : tr("Bereit")}
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => void sync.syncNow()} disabled={sync.state.status === "sync"}><RotateCcw aria-hidden="true" />{tr("Jetzt abgleichen")}</Button>
+                  </div>
+                )}
+                <p className="text-xs text-foreground/70">{tr("Kalenderdaten werden nie gespeichert oder abgeglichen.")}</p>
+              </Panel>
+              <Panel className="space-y-4 p-5">
+                <div className="flex items-start gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-accent2)]/20 text-[var(--mv-accent2)]" aria-hidden="true"><Smartphone className="size-5" /></span>
+                  <div className="min-w-0"><p className="text-base font-semibold">{tr("Auf dem Smartphone nutzen")}</p><p className="text-sm text-foreground/80">{tr("Schick dir den Link aufs Handy und lege ihn auf den Startbildschirm.")}</p></div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => void sendLinkToTeams()}><Send aria-hidden="true" />{tr("Link per Teams an mich")}</Button>
+                  <Button variant="outline" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link per Mail an mich")}</Button>
+                  <Button variant="ghost" onClick={() => { void navigator.clipboard?.writeText(APP_URL).then(() => toast.success(tr("Link kopiert")), () => toast.error(tr("Kopieren nicht möglich"))); }}><Copy aria-hidden="true" />{tr("Link kopieren")}</Button>
+                </div>
+                <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground/85">
+                  <li>{tr("iPhone: Link in Safari öffnen → Teilen → „Zum Home-Bildschirm“.")}</li>
+                  <li>{tr("Android: Link in Chrome öffnen → Menü ⋮ → „Zum Startbildschirm hinzufügen“.")}</li>
+                  <li>{tr("Erinnerungen aufs Handy: Im Planer „Ganze Woche in Outlook eintragen“ – die Outlook-App meldet sich 1 Minute vor jeder Pause.")}</li>
+                </ol>
+              </Panel>
+            </div>
             <p className="flex items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{tr("Kineo ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.")}</p>
             <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
               <DialogContent>

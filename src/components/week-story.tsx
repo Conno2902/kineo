@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Flame, Send, Sparkles, Target, Timer, Trophy } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flame, Mail, Send, Share2, Sparkles, Target, Timer, Trophy } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ModalShortcutBoundary, useAppShortcut, useModalShortcutScope } from "@/components/shortcut-provider";
@@ -14,8 +14,8 @@ export interface StoryData {
 const SLIDE_MS = 5200;
 
 /** Wochenrückblick im Story-Format: animierte Folien, automatisch weiter, antippen zum Blättern. */
-export function WeekStory({ open, onOpenChange, data, onSendTeams, sending }: {
-  open: boolean; onOpenChange: (v: boolean) => void; data: StoryData; onSendTeams: () => void; sending: boolean;
+export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, onShare, sending }: {
+  open: boolean; onOpenChange: (v: boolean) => void; data: StoryData; onSendTeams: () => void; onSendMail?: () => void; onShare?: () => void; sending: boolean;
 }) {
   const [i, setI] = useState(0);
   useEffect(() => { if (open) { setI(0); } }, [open]);
@@ -35,7 +35,7 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, sending }: {
       sub: data.top ? t("Häufigste Übung: {name}", { name: data.top }) : t("Starte heute eine neue Serie.") },
     { key: "end", icon: Sparkles, glow: "var(--primary)", eyebrow: t("Fertig"),
       big: <Sparkles className="mx-auto size-16" aria-hidden="true" />, line: t("Weiter so – nächste Woche geht’s weiter."),
-      sub: t("Speichere den Rückblick in deinem Teams-Chat „Notizen“.") },
+      sub: t("Speichere den Rückblick in Teams, per Mail oder teile ihn.") },
   ];
   const last = slides.length - 1;
   const s = slides[i];
@@ -70,9 +70,13 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, sending }: {
               <p className="text-lg font-medium">{s.line}</p>
               <p className="text-sm text-white/75">{s.sub}</p>
               {i === last && (
-                <Button className="mv-cta mt-4 h-11" onClick={onSendTeams} disabled={sending}>
-                  <span className="mv-shine" aria-hidden="true" /><Send aria-hidden="true" />{sending ? t("Sende …") : t("In Teams speichern")}
-                </Button>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Button className="mv-cta h-11" onClick={onSendTeams} disabled={sending}>
+                    <span className="mv-shine" aria-hidden="true" /><Send aria-hidden="true" />{sending ? t("Sende …") : t("In Teams speichern")}
+                  </Button>
+                  {onSendMail && <Button variant="outline" className="h-11" onClick={onSendMail} disabled={sending}><Mail aria-hidden="true" />{t("Per Mail an mich")}</Button>}
+                  {onShare && <Button variant="outline" className="h-11" onClick={onShare}><Share2 aria-hidden="true" />{t("Teilen")}</Button>}
+                </div>
               )}
             </div>
             <button type="button" className="absolute inset-y-0 left-0 grid w-14 place-items-center text-white/50 hover:text-white disabled:opacity-0" onClick={() => setI((k) => Math.max(0, k - 1))} disabled={i === 0} aria-label={t("Vorige Folie")}><ChevronLeft aria-hidden="true" /></button>

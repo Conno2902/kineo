@@ -481,3 +481,6 @@ html.mv-reduce .mv-tilt { transform: none !important; }
 .mv-story-slide { animation: mv-story-in 0.55s cubic-bezier(.2,.8,.2,1); }
 @keyframes mv-story-in { from { opacity: 0; transform: translateY(18px) scale(0.97); filter: blur(6px); } }
 @media (prefers-reduced-motion: reduce) { .mv-rep, .mv-story-slide { animation: none; } .mv-story-bar > span { animation-duration: 0s !important; } }
+.mv-sit-alert { animation: mv-sit 2.4s ease-in-out infinite; }
+@keyframes mv-sit { 50% { box-shadow: 0 0 18px -2px color-mix(in oklab, var(--danger-fg, #ff5e7a) 60%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .mv-sit-alert { animation: none; } }

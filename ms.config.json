@@ -12,6 +12,14 @@
       "displayName": "Office 365 Users",
       "id": "/providers/Microsoft.PowerApps/apis/shared_office365users"
     },
+    "7342aca2-330e-4f70-91e8-a80804404d2c": {
+      "dataSets": {},
+      "dataSources": [
+        "onedriveforbusiness"
+      ],
+      "displayName": "OneDrive for Business",
+      "id": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness"
+    },
     "b5c17e86-1836-4755-9d6b-ca7e199d013f": {
       "dataSets": {},
       "dataSources": [

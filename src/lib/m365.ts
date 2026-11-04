@@ -1,8 +1,8 @@
 // Microsoft-365-Anbindungen: Profil (Begrüßung) und Teams-Notiz an mich selbst.
 import { useQuery } from "@tanstack/react-query";
-import { MicrosoftTeamsService, Office365UsersService } from "../../generated";
+import { MicrosoftTeamsService, Office365OutlookService, Office365UsersService } from "../../generated";
 
-export interface MyProfile { givenName?: string; displayName?: string }
+export interface MyProfile { givenName?: string; displayName?: string; mail?: string }
 
 /** Lädt Vor- und Anzeigename. Fehler sind unkritisch – die App begrüßt dann neutral. */
 export function useMyProfile() {
@@ -11,9 +11,9 @@ export function useMyProfile() {
     staleTime: 6 * 60 * 60 * 1000,
     retry: 0,
     queryFn: async (): Promise<MyProfile> => {
-      const r = await Office365UsersService.MyProfile_V2("givenName,displayName");
+      const r = await Office365UsersService.MyProfile_V2("givenName,displayName,mail,userPrincipalName");
       if (!r.success || !r.data) { console.warn("profile unavailable"); return {}; }
-      return { givenName: r.data.givenName, displayName: r.data.displayName };
+      return { givenName: r.data.givenName, displayName: r.data.displayName, mail: r.data.mail || r.data.userPrincipalName };
     },
   });
 }
@@ -34,4 +34,11 @@ export async function sendTeamsSelfNote(title: string, lines: string[], link?: {
     (link ? `<p><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : "");
   const r = await MicrosoftTeamsService.PostMessageToSelf({ body: { contentType: "html", content: html } });
   if (!r.success) { console.warn("teams post failed"); throw new Error("teams"); }
+}
+
+/** Schickt eine E-Mail an die eigene Adresse (z. B. Wochenrückblick, App-Link fürs Smartphone). */
+export async function sendMailToSelf(to: string, subject: string, lines: string[], link?: { href: string; label: string }) {
+  const html = `<p>${lines.map(esc).join("<br>")}</p>` + (link ? `<p><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : "");
+  const r = await Office365OutlookService.SendEmailV2({ To: to, Subject: subject, Body: html, Importance: "Low" });
+  if (!r.success) { console.warn("mail failed"); throw new Error("mail"); }
 }
