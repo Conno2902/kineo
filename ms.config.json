@@ -4,6 +4,22 @@
   "buildEntryPoint": "index.html",
   "buildPath": "dist",
   "connectionReferences": {
+    "6642b65e-1802-4e6e-81f8-d2fe132c0792": {
+      "dataSets": {},
+      "dataSources": [
+        "office365users"
+      ],
+      "displayName": "Office 365 Users",
+      "id": "/providers/Microsoft.PowerApps/apis/shared_office365users"
+    },
+    "b5c17e86-1836-4755-9d6b-ca7e199d013f": {
+      "dataSets": {},
+      "dataSources": [
+        "teams"
+      ],
+      "displayName": "Microsoft Teams",
+      "id": "/providers/Microsoft.PowerApps/apis/shared_teams"
+    },
     "cae01a9d-512e-415d-bf33-5714bb86488e": {
       "dataSets": {},
       "dataSources": [

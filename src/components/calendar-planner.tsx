@@ -1,6 +1,7 @@
 import { useMemo, useState, type MouseEvent } from "react";
 import { toast } from "sonner";
-import { CalendarPlus, CalendarCheck2, ChevronLeft, ChevronRight, RefreshCw, ShieldCheck, X, MousePointerClick } from "lucide-react";
+import { CalendarPlus, CalendarCheck2, ChevronLeft, ChevronRight, RefreshCw, ShieldCheck, X, MousePointerClick, Send } from "lucide-react";
+import { sendTeamsSelfNote } from "@/lib/m365";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -47,6 +48,19 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
   const [adding, setAdding] = useState<number | null>(null);
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
   const saveEvent = (start: number, id: string | null) => setEvents((ev) => { const next = { ...ev }; if (id) next[start] = id; else delete next[start]; writeEvents(next); return next; });
+  const [sending, setSending] = useState(false);
+  const sendDayToTeams = async () => {
+    if (!day) return;
+    setSending(true);
+    try {
+      const title = t("{brand} – Bewegungspausen am {day}", { brand, day: new Date(day.d0).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" }) });
+      const lines = day.slots.length ? day.slots.map((s) => t("{time} Uhr · {n} Min Bewegungspause", { time: hm(s.start), n: s.len })) : [t("Keine Pausen geplant.")];
+      await sendTeamsSelfNote(title, lines, { href: APP_URL, label: t("{brand} öffnen", { brand }) });
+      toast.success(t("Tagesplan in deinem Teams-Chat „Notizen“ gespeichert."));
+    } catch {
+      toast.error(t("Teams-Nachricht konnte nicht gesendet werden. Bitte Verbindung prüfen."));
+    } finally { setSending(false); }
+  };
   const bodyText = () => t("Kurze Bewegungspause mit {brand}. App öffnen: {url}", { brand, url: APP_URL });
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => first + i * 864e5).filter((d0) => workdays.includes(new Date(d0).getDay())).map((d0) => {
@@ -180,6 +194,9 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
             <Button className="mv-cta h-11" onClick={() => void addWeek()} disabled={!!bulk || !range.calendar.data}>
               <span className="mv-shine" aria-hidden="true" /><CalendarPlus aria-hidden="true" />
               {bulk ? t("Trage ein … {a}/{b}", { a: bulk.done, b: bulk.total }) : t("Ganze Woche in Outlook eintragen ({n})", { n: weekOpen().length })}
+            </Button>
+            <Button variant="outline" className="h-11" onClick={() => void sendDayToTeams()} disabled={sending || !day}>
+              <Send aria-hidden="true" />{sending ? t("Sende …") : t("Tagesplan an mich in Teams")}
             </Button>
             <dl className="flex gap-2">
               <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{t("Belegt")}</dt><dd className="font-semibold tabular-nums">{dur(day.busyMin)}</dd></div>

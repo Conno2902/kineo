@@ -226,13 +226,14 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; propGroup.add(m); return m;
     };
     let bands: { mesh: THREE.Mesh; a: () => THREE.Vector3; b: () => THREE.Vector3 }[] = [];
+    let followers: (() => void)[] = [];
     let handProps: THREE.Object3D[] = [];
     const handPoint = (h: THREE.Group) => () => h.localToWorld(new THREE.Vector3(0, -0.06, 0));
 
     function buildProps(c: Clip) {
       for (const ch of [...propGroup.children]) { propGroup.remove(ch); const m = ch as THREE.Mesh; m.geometry?.dispose(); }
       for (const hp of handProps) { hp.parent?.remove(hp); (hp as THREE.Mesh).geometry?.dispose(); }
-      handProps = []; bands = [];
+      handProps = []; bands = []; followers = [];
       const ps = new Set(c.props ?? []);
       if (ps.has("chair")) {
         box(0.46, 0.05, 0.44, 0, 0.435, -0.02); box(0.46, 0.5, 0.04, 0, 0.71, -0.25);
@@ -242,6 +243,21 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       if (ps.has("wall")) box(1.6, 2.2, 0.06, 0, 1.1, 1.03, glassMat);
       if (ps.has("wallBack")) box(1.6, 2.2, 0.06, 0, 1.1, -0.2, glassMat);
       if (ps.has("door")) { box(0.08, 2.05, 0.12, 0.56, 1.02, 0); box(0.08, 2.05, 0.12, -0.56, 1.02, 0); box(1.2, 0.08, 0.12, 0, 2.08, 0); }
+      if (ps.has("kettlebell") || ps.has("kettlebellL")) {
+        const kb = new THREE.Group();
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.085, 28, 20), jointMat); ball.castShadow = true; ball.position.y = -0.08; kb.add(ball);
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 10, 28, Math.PI), jointMat); handle.position.y = -0.01; kb.add(handle);
+        propGroup.add(kb);
+        const one = ps.has("kettlebellL");
+        followers.push(() => {
+          const a = rig.handL.localToWorld(new THREE.Vector3(0, -0.07, 0));
+          if (one) kb.position.copy(a); else kb.position.copy(a.add(rig.handR.localToWorld(new THREE.Vector3(0, -0.07, 0))).multiplyScalar(0.5));
+        });
+      }
+      if (ps.has("pullbar")) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.0, 16), jointMat); bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.99, 0.1); bar.castShadow = true; propGroup.add(bar);
+        box(0.06, 0.12, 0.06, 0.5, 1.99, 0.1); box(0.06, 0.12, 0.06, -0.5, 1.99, 0.1);
+      }
       if (ps.has("step")) { box(0.7, 0.165, 0.36, 0, 0.0825, 0.32); box(0.7, 0.165, 0.36, 0, 0.0825 + 0.165, 0.68); }
       if (ps.has("mat")) { const m = box(0.62, 0.012, 1.7, 0, 0.006, 0.05, matMat); m.castShadow = false; }
       if (ps.has("roller")) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 32), bandMat); r.rotation.z = Math.PI / 2; r.position.set(0, 0.075, 0.42); r.castShadow = true; propGroup.add(r); }
@@ -251,6 +267,10 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         }
       }
       const band = (a: () => THREE.Vector3, b: () => THREE.Vector3) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 10), bandMat); m.castShadow = true; propGroup.add(m); bands.push({ mesh: m, a, b }); };
+      if (ps.has("miniband")) {
+        const knee = (j: THREE.Object3D, x: number) => () => j.localToWorld(new THREE.Vector3(x, 0.06, 0.02));
+        band(knee(rig.joints.lKnee, 0.04), knee(rig.joints.rKnee, -0.04));
+      }
       if (ps.has("band")) band(handPoint(rig.handL), handPoint(rig.handR));
       if (ps.has("footBand")) {
         const foot = (a: THREE.Object3D) => () => a.localToWorld(new THREE.Vector3(0, -0.06, 0.06));
@@ -269,6 +289,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     }
     const up = new THREE.Vector3(0, 1, 0);
     function updateBands() {
+      for (const fn of followers) fn();
       for (const b of bands) {
         const a = b.a(), c = b.b(); const d = c.clone().sub(a); const len = Math.max(0.01, d.length());
         b.mesh.position.copy(a).add(c).multiplyScalar(0.5); b.mesh.scale.set(1, len, 1); b.mesh.quaternion.setFromUnitVectors(up, d.normalize());

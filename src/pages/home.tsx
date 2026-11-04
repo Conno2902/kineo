@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   Activity, AlertTriangle, Award, BellRing, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info,
-  PictureInPicture2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap,
+  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -29,6 +29,9 @@ import { PROGRAMS, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type
 import { RoutineBuilder } from "@/components/routine-builder";
 import { OnboardingTour, ShortcutHelp } from "@/components/onboarding-tour";
 import { useBusyDay } from "@/lib/outlook-calendar";
+import { firstName, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
+import { WeekStory } from "@/components/week-story";
+import { APP_URL } from "@/lib/brand";
 import { suggestBreaks } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn } from "@/lib/own-slots";
 import { activityGrid, goalWeekStreak, milestones, workdayStreak } from "@/lib/achievements";
@@ -85,7 +88,7 @@ const PRESETS: Preset[] = [
 ];
 const DURATIONS = [2, 3, 5, 8, 10, 15, 20];
 const FOCI: Region[] = ["ganzkoerper", "nacken", "schultern", "bws", "ruecken", "handgelenke", "huefte", "beine", "sprunggelenke", "entspannung"];
-const ALL_EQUIP: Equip[] = ["stuhl", "tisch", "wand", "band", "hantel", "matte", "rolle", "ball", "treppe"];
+const ALL_EQUIP: Equip[] = ["stuhl", "tisch", "wand", "band", "hantel", "matte", "rolle", "ball", "treppe", "kettlebell", "klimmzug", "miniband"];
 const ALL_TAGS = Object.keys(TAG_LABEL) as Tag[];
 const INT_LABEL = { 1: "Sanft", 2: "Moderat", 3: "Zügig" } as const;
 const POS_LABEL: Record<PosMode, string> = { sitzen: "Sitzen", stehen: "Stehen", gemischt: "Gemischt" };
@@ -267,6 +270,12 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
 
 type Symptom = "atemnot" | "schwindel" | "schmerz" | "taub" | "sonst";
 
+/** Kurzes Vibrationssignal (Smartphone), abschaltbar im Profil. */
+function haptic(p: number | number[]) {
+  if (localStorage.getItem("movelet:haptics") === "0") return;
+  if (typeof navigator !== "undefined" && "vibrate" in navigator) { try { navigator.vibrate(p); } catch { /* nicht unterstützt */ } }
+}
+
 function Player({
   routine, input, posMode, onFinish, onBlock,
 }: {
@@ -287,6 +296,19 @@ function Player({
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem("movelet:voice") !== "0" && speechSupported());
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem("movelet:sound") !== "0");
   const [reps, setReps] = useState(0);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [fs, setFs] = useState(false);
+  useEffect(() => {
+    const el = stageRef.current; if (!el) return;
+    const on = () => setFs(document.fullscreenElement === el);
+    el.addEventListener("fullscreenchange", on);
+    return () => el.removeEventListener("fullscreenchange", on);
+  }, []);
+  const toggleFs = () => {
+    const el = stageRef.current; if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else if (el.requestFullscreen) void el.requestFullscreen().catch(() => toast.error(tr("Vollbild wird hier nicht unterstützt.")));
+  };
   useEffect(() => { localStorage.setItem("movelet:voice", voiceOn ? "1" : "0"); if (!voiceOn) stopSpeaking(); }, [voiceOn]);
   useEffect(() => { localStorage.setItem("movelet:sound", soundOn ? "1" : "0"); }, [soundOn]);
   const scope = useShortcutScope("player");
@@ -356,9 +378,11 @@ function Player({
     const c = coach.current;
     if (!c.running || c.complaintOpen) return;
     if (c.soundOn && left >= 1 && left <= 3) beep(left === 1 ? 990 : 740, 120);
+    if (left >= 1 && left <= 3) haptic(left === 1 ? 60 : 25);
     if (c.phase === "work" && c.bilateral && !c.mirror && c.secs >= 20 && left === Math.floor(c.secs / 2)) {
       if (c.soundOn) beep(620, 220);
       if (c.voiceOn) speak(tr("Seite wechseln."));
+      haptic([80, 60, 80]);
     }
   }, [left]);
 
@@ -431,6 +455,9 @@ function Player({
           </div>
         </div>
         <span className="text-sm tabular-nums text-foreground/85">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
+        <Button variant="outline" size="icon-lg" className="size-11" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
+          {fs ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </Button>
         <Button variant="outline" className="h-11" onClick={() => (pipWin ? pipWin.close() : void openPip())} aria-pressed={!!pipWin} aria-keyshortcuts="P">
           <PictureInPicture2 aria-hidden="true" /><span className="hidden sm:inline">{pipWin ? tr("Fenster schließen") : tr("Schwebendes Fenster")}</span><span className="sm:hidden">{tr("PiP")}</span>
         </Button>
@@ -458,7 +485,15 @@ function Player({
       )}
 
       <div className="grid flex-1 gap-4 p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div className="dark relative min-h-[48vh] text-foreground lg:min-h-0">
+        <div ref={stageRef} className="mv-fs dark relative min-h-[48vh] text-foreground lg:min-h-0">
+          {fs && (
+            <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line-strong bg-black/50 px-3 py-2 backdrop-blur">
+              <span className="px-2 text-2xl font-semibold tabular-nums">{fmt(Math.max(0, left))}</span>
+              <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
+              <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
+              <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={toggleFs} aria-label={tr("Vollbild beenden")}><Minimize2 aria-hidden="true" /></Button>
+            </div>
+          )}
           {pipWin ? (
             <div className="mv-stage absolute inset-0 grid place-items-center rounded-2xl border border-line p-6 text-center">
               <div>
@@ -504,7 +539,7 @@ function Player({
           </div>
           {phase === "work" && info.reps && !still && (
             <p className="mt-4 text-center text-sm tabular-nums text-foreground/85">
-              <span className="text-2xl font-semibold text-foreground">{reps + 1}</span> · {tr("Wiederholung")}{info.mirror ? (reps % 2 === 0 ? ` · ${tr("erste Seite")}` : ` · ${tr("zweite Seite")}`) : ""}
+              <span key={reps} className="mv-rep text-2xl font-semibold text-foreground">{reps + 1}</span> · {tr("Wiederholung")}{info.mirror ? (reps % 2 === 0 ? ` · ${tr("erste Seite")}` : ` · ${tr("zweite Seite")}`) : ""}
             </p>
           )}
           <p className="mt-4 text-lg font-medium leading-snug" aria-live="polite">{exCue(item.ex)}</p>
@@ -829,7 +864,10 @@ export function HomePage() {
   }, [store.a11y.reduceMotion, store.a11y.largeText]);
   const [tourOpen, setTourOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
-  const [prefs, setPrefs] = useState<Record<string, string | null>>(() => Object.fromEntries(["movelet:voice", "movelet:sound", "movelet:countdown"].map((k) => [k, localStorage.getItem(k)])));
+  const me = useMyProfile();
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [storySending, setStorySending] = useState(false);
+  const [prefs, setPrefs] = useState<Record<string, string | null>>(() => Object.fromEntries(["movelet:voice", "movelet:sound", "movelet:countdown", "movelet:haptics"].map((k) => [k, localStorage.getItem(k)])));
   useAppShortcut("mod+/", () => setKeysOpen((v) => !v), { description: tr("Tastenkürzel anzeigen") });
   useEffect(() => { if (store.onboarded && localStorage.getItem("movelet:tour") !== "1") { const id = setTimeout(() => setTourOpen(true), 900); return () => clearTimeout(id); } }, [store.onboarded]);
   const setPref = (k: string, v: string) => { localStorage.setItem(k, v); setPrefs((p) => ({ ...p, [k]: v })); };
@@ -1035,6 +1073,38 @@ export function HomePage() {
   const quickStart = () => { setMinutes(3); setFocus(quickFocus); setEnergy("normal"); setView({ kind: "player" }); };
   const weekSecs = regionSecs(week.flatMap((h) => h.ids.map((id) => byId(id)).filter(Boolean).map((ex) => ({ ex: ex as Exercise, secs: (ex as Exercise).secs }))));
   const weekMin = week.reduce((a, h) => a + h.minutes, 0);
+  const myName = firstName(me.data);
+  const todayDone = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === new Date().toDateString());
+  const nextSlot = todaySlots.find((sl) => sl.start > Date.now() - 60_000);
+  const hour = new Date().getHours();
+  const greet = hour < 11 ? "Guten Morgen" : hour < 17 ? "Hallo" : "Guten Abend";
+  const storyData = (() => {
+    const cnt: Record<string, number> = {};
+    week.forEach((h) => h.ids.forEach((id) => { cnt[id] = (cnt[id] ?? 0) + 1; }));
+    const topId = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const topEx = topId ? byId(topId) : undefined;
+    return {
+      count: week.length, minutes: weekMin, goal: store.weeklyGoal, streak,
+      areas: AREA_GROUPS.filter((g) => g.regions.some((r) => weekRegions.includes(r))).map((g) => areaLabel(g.label)),
+      missing: AREA_GROUPS.filter((g) => !g.regions.some((r) => weekRegions.includes(r))).map((g) => areaLabel(g.label)),
+      top: topEx ? exName(topEx) : undefined,
+    };
+  })();
+  const sendStoryToTeams = async () => {
+    setStorySending(true);
+    try {
+      await sendTeamsSelfNote(tr("{brand} – Wochenrückblick", { brand: BRAND }), [
+        tn(storyData.count, "{n} Bewegungspause in 7 Tagen", "{n} Bewegungspausen in 7 Tagen") + ` (${tr("Ziel")}: ${storyData.goal})`,
+        tr("{n} Minuten Bewegung", { n: storyData.minutes }),
+        tr("Bewegte Bereiche: {list}", { list: storyData.areas.join(", ") || "–" }),
+        ...(storyData.missing.length ? [tr("Nächste Woche drin: {list}", { list: storyData.missing.join(", ") })] : []),
+        tn(storyData.streak, "{n} Arbeitstag in Folge", "{n} Arbeitstage in Folge"),
+      ], { href: APP_URL, label: tr("{brand} öffnen", { brand: BRAND }) });
+      toast.success(tr("Wochenrückblick in deinem Teams-Chat „Notizen“ gespeichert."));
+    } catch {
+      toast.error(tr("Teams-Nachricht konnte nicht gesendet werden. Bitte Verbindung prüfen."));
+    } finally { setStorySending(false); }
+  };
   const insight = (() => {
     const lines: string[] = [];
     const missing = AREA_GROUPS.filter((g) => !g.regions.some((r) => weekRegions.includes(r)));
@@ -1105,6 +1175,19 @@ export function HomePage() {
         <div key={tab} className="mv-enter">
         {tab === "heute" && (
           <div className="space-y-5">
+          <section aria-label={tr("Tagesstatus")} className="mv-glow-card relative flex flex-wrap items-center gap-x-6 gap-y-3 overflow-hidden rounded-2xl border border-line bg-glass px-5 py-4">
+            <span className="pointer-events-none absolute -left-10 -top-16 size-48 rounded-full bg-primary opacity-20 blur-3xl" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium uppercase tracking-[0.16em] text-foreground/70">{new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</p>
+              <p className="mt-0.5 text-xl font-semibold tracking-tight md:text-2xl">{myName ? tr(`${greet}, {name}`, { name: myName }) : tr(greet)}</p>
+            </div>
+            <dl className="flex flex-wrap gap-2">
+              <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Heute")}</dt><dd className="font-semibold tabular-nums">{tn(todayDone.length, "{n} Pause", "{n} Pausen")}</dd></div>
+              <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Serie")}</dt><dd className="flex items-center gap-1 font-semibold tabular-nums"><Flame className="size-3.5 text-primary" aria-hidden="true" />{streak}</dd></div>
+              <div className="rounded-xl border border-line bg-sunken px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Woche")}</dt><dd className="font-semibold tabular-nums">{week.length}/{store.weeklyGoal}</dd></div>
+              <div className="rounded-xl border border-primary/50 bg-primary/10 px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Nächste Lücke")}</dt><dd className="font-semibold tabular-nums">{nextSlot ? tr("{time} Uhr", { time: new Date(nextSlot.start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }) : calOn ? tr("keine mehr") : tr("Kalender aus")}</dd></div>
+            </dl>
+          </section>
           <section aria-labelledby="qs-h">
             <div className="mb-3 flex items-end justify-between gap-3">
               <h2 id="qs-h" className="text-lg font-semibold tracking-tight">{tr("Schnellstart")}</h2>
@@ -1170,9 +1253,9 @@ export function HomePage() {
                 </Panel>
               );
             })() : (
-              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <ul className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
                 {PROGRAMS.map((pg) => (
-                  <li key={pg.id}>
+                  <li key={pg.id} className="w-[260px] shrink-0 snap-start">
                     <div className="mv-glow-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4">
                       <span className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full opacity-40 blur-2xl" style={{ background: pg.glow }} aria-hidden="true" />
                       <span className="text-xs font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("{w} Wochen · {n}× pro Woche", { w: pg.weeks, n: pg.perWeek })}</span>
@@ -1371,7 +1454,11 @@ export function HomePage() {
 
         {tab === "fortschritt" && (
           <section aria-labelledby="rb-h" className="mx-auto max-w-6xl space-y-5">
-            <h1 id="rb-h" className="text-2xl font-semibold tracking-tight">{tr("Fortschritt")}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 id="rb-h" className="text-2xl font-semibold tracking-tight">{tr("Fortschritt")}</h1>
+              <Button className="mv-cta h-11" onClick={() => setStoryOpen(true)}><span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" />{tr("Wochenrückblick ansehen")}</Button>
+            </div>
+            <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={storyData} onSendTeams={() => void sendStoryToTeams()} sending={storySending} />
             <Panel className="relative overflow-hidden p-5">
               <span className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[var(--mv-accent3)] opacity-20 blur-3xl" aria-hidden="true" />
               <div className="flex flex-wrap items-start gap-4">
@@ -1396,7 +1483,11 @@ export function HomePage() {
               </Panel>
               <Panel className="p-5 lg:col-span-2">
                 <Eyebrow>{tr("Vielfalt: {a} von {b} Körperbereichen", { a: AREA_GROUPS.filter((g) => g.regions.some((r) => weekRegions.includes(r))).length, b: AREA_GROUPS.length })}</Eyebrow>
-                <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="mt-3 grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+                <div className="dark relative h-[240px] overflow-hidden rounded-xl border border-line">
+                  <Mannequin3D exerciseId="EX-042" regions={weekRegions} seated={false} view="front" still label={tr("3D-Körperkarte: diese Woche bewegte Bereiche leuchten")} className="absolute inset-0" />
+                </div>
+                <ul className="grid content-start grid-cols-2 gap-2 sm:grid-cols-3">
                   {AREA_GROUPS.map((g) => {
                     const done = g.regions.some((r) => weekRegions.includes(r));
                     return (
@@ -1407,6 +1498,7 @@ export function HomePage() {
                     );
                   })}
                 </ul>
+                </div>
               </Panel>
             </div>
             <div className="grid gap-5 lg:grid-cols-3">
@@ -1528,7 +1620,7 @@ export function HomePage() {
               </div>
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
-                {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")]] as const).map(([k, label, desc]) => (
+                {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
                   <div key={k} className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
                     <Switch id={k} checked={prefs[k] !== "0"} onCheckedChange={(v) => setPref(k, v ? "1" : "0")} />
                     <div><Label htmlFor={k}>{label}</Label><p className="text-xs text-foreground/75">{desc}</p></div>

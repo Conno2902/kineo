@@ -5,7 +5,7 @@ export type Region =
   | "nacken" | "schultern" | "bws" | "ruecken" | "handgelenke"
   | "huefte" | "beine" | "sprunggelenke" | "ganzkoerper" | "entspannung";
 export type Pos = "S" | "St" | "B";
-export type Equip = "stuhl" | "tisch" | "wand" | "band" | "hantel" | "matte" | "rolle" | "ball" | "treppe";
+export type Equip = "stuhl" | "tisch" | "wand" | "band" | "hantel" | "matte" | "rolle" | "ball" | "treppe" | "kettlebell" | "klimmzug" | "miniband";
 export type Tag =
   | "kein_boden" | "nicht_knien" | "knie_schonen" | "kein_ueberkopf" | "schulter_schonen"
   | "handgelenke_schonen" | "kein_einbeinstand" | "keine_rumpfbeuge" | "nacken_sanft" | "keine_schnellen";
@@ -129,6 +129,15 @@ export const EXERCISES: Exercise[] = [
   E({ id: "EX-092", de: "Kurzer Körper-Scan", en: "Short body scan", regions: ["entspannung"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["aus"], secs: 60, cue: "Aufmerksamkeit von den Füßen bis zum Kopf wandern lassen.", steps: ["Bequem sitzen, Augen schließen oder Blick senken.", "Nacheinander Füße, Beine, Bauch, Schultern und Gesicht wahrnehmen.", "Mit jedem Ausatmen etwas loslassen."], contra: [], motion: "breathe", anim: true, discreet: true }),
   E({ id: "EX-093", de: "Seufzer-Atmung", en: "Cyclic sighing", regions: ["entspannung"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["ein", "aus"], secs: 45, cue: "Zweimal einatmen, lang und langsam aus.", steps: ["Bequem sitzen.", "Durch die Nase einatmen, kurz nachatmen.", "Langsam und lang durch den Mund ausatmen, wiederholen."], contra: [], motion: "breathe", anim: true, discreet: true }),
   E({ id: "EX-094", de: "Ganzkörper ausschütteln", en: "Full-body shake-out", regions: ["ganzkoerper", "entspannung"], cat: "Erholung", pos: ["St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "aus"], secs: 30, cue: "Locker in den Knien federn, Arme ausschütteln.", steps: ["Hüftbreit stehen, Knie locker.", "Leicht federn und Arme und Hände ausschütteln.", "Langsam ruhiger werden."], contra: [], motion: "march", anim: true }),
+  // ── Paket 4: Kettlebell, Klimmzugstange, Mini-Band ──
+  E({ id: "EX-095", de: "Goblet-Kniebeuge mit Kettlebell", en: "Kettlebell goblet squat", regions: ["beine", "huefte"], cat: "leichte Kräftigung", pos: ["St"], req: ["kettlebell"], lvl: 2, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 45, cue: "Kettlebell vor der Brust, Hüfte zurück, aufrecht.", steps: ["Leichte Kettlebell mit beiden Händen vor der Brust halten.", "Hüfte nach hinten, halb tief beugen, Brust bleibt aufrecht.", "Kontrolliert aufrichten."], safety: "Nur so tief, wie es für die Knie angenehm ist.", contra: ["knie_schonen"], motion: "squat", anim: true }),
+  E({ id: "EX-096", de: "Kreuzheben mit Kettlebell", en: "Kettlebell deadlift", regions: ["huefte", "ruecken"], cat: "leichte Kräftigung", pos: ["St"], req: ["kettlebell"], lvl: 2, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 45, cue: "Rücken lang, aus der Hüfte beugen, Gewicht nah am Körper.", steps: ["Kettlebell zwischen den Füßen, hüftbreit stehen.", "Mit langem Rücken aus der Hüfte beugen, Knie leicht gebeugt, greifen.", "Durch Hüftstreckung aufrichten, langsam absetzen."], safety: "Leichtes Gewicht wählen. Rücken bleibt lang, keine Schmerzen.", contra: ["keine_rumpfbeuge"], motion: "squat", anim: true }),
+  E({ id: "EX-097", de: "Kettlebell tragen", en: "Kettlebell carry", regions: ["ganzkoerper", "handgelenke"], cat: "leichte Kräftigung", pos: ["St"], req: ["kettlebell"], lvl: 1, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 50, bilateral: true, cue: "Kettlebell seitlich tragen, aufrecht gehen.", steps: ["Kettlebell in einer Hand seitlich halten.", "Aufrecht und langsam gehen, nicht zur Seite kippen.", "Nach der Hälfte die Hand wechseln."], contra: ["handgelenke_schonen"], motion: "march", anim: true }),
+  E({ id: "EX-098", de: "Teilentlastetes Hängen", en: "Supported hang", regions: ["schultern", "bws"], cat: "Dehnung", pos: ["St"], req: ["klimmzug"], lvl: 2, int: 2, risk: 1, ev: "E3", roles: ["haupt"], secs: 30, cue: "Hände an der Stange, Füße am Boden, sanft hängen.", steps: ["Stange schulterbreit greifen, Füße bleiben am Boden.", "Knie beugen, bis die Arme einen Teil des Gewichts tragen.", "Ruhig atmen, 10–20 s halten, aufstehen."], safety: "Nur fest montierte, geprüfte Stange. Füße bleiben am Boden. Bei Schulterschmerz abbrechen.", contra: ["kein_ueberkopf", "schulter_schonen", "handgelenke_schonen"], motion: "stretch", anim: true }),
+  E({ id: "EX-099", de: "Schulterblatt-Züge an der Stange", en: "Scapular pulls on the bar", regions: ["schultern", "bws"], cat: "leichte Kräftigung", pos: ["St"], req: ["klimmzug"], lvl: 3, int: 2, risk: 1, ev: "E3", roles: ["haupt"], secs: 30, cue: "Arme lang, Schulterblätter nach unten ziehen.", steps: ["Stange greifen, Füße am Boden, Knie gebeugt.", "Ohne die Arme zu beugen, Schulterblätter nach unten ziehen.", "Langsam lösen, wiederholen."], safety: "Nur fest montierte, geprüfte Stange. Füße bleiben am Boden.", contra: ["kein_ueberkopf", "schulter_schonen", "handgelenke_schonen"], motion: "shoulders", anim: true }),
+  E({ id: "EX-100", de: "Seitschritte mit Mini-Band", en: "Mini-band lateral walk", regions: ["huefte", "beine"], cat: "leichte Kräftigung", pos: ["St"], req: ["miniband"], lvl: 1, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 45, cue: "Leicht in die Knie, seitlich gegen das Band gehen.", steps: ["Band über den Knien, leicht in die Knie gehen.", "Kleine Schritte zur Seite, Band bleibt gespannt.", "Richtung wechseln."], contra: [], motion: "squat", anim: true }),
+  E({ id: "EX-101", de: "Knie öffnen im Sitzen mit Mini-Band", en: "Seated mini-band abduction", regions: ["huefte"], cat: "leichte Kräftigung", pos: ["S"], req: ["miniband"], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["haupt"], secs: 40, cue: "Band über den Knien, Knie gegen das Band öffnen.", steps: ["Aufrecht sitzen, Band über den Knien.", "Knie langsam gegen das Band nach außen drücken.", "Kurz halten, langsam zurück."], contra: [], motion: "hip", anim: true, discreet: true }),
+  E({ id: "EX-102", de: "Außenrotation mit Mini-Band", en: "Mini-band external rotation", regions: ["schultern"], cat: "leichte Kräftigung", pos: ["S", "St"], req: ["miniband"], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["haupt"], secs: 40, cue: "Ellbogen am Körper, Unterarme gegen das Band öffnen.", steps: ["Band um die Handgelenke, Ellbogen 90° am Körper.", "Unterarme gegen das Band nach außen drehen.", "Langsam zurück."], contra: ["schulter_schonen"], motion: "band", anim: true }),
 ];
 
 export const BREATH_ID = "EX-042";
@@ -140,7 +149,7 @@ export const REGION_LABEL: Record<Region, string> = {
 };
 export const EQUIP_LABEL: Record<Equip, string> = {
   stuhl: "Stuhl ohne Rollen", tisch: "Schreibtisch", wand: "Wand / Türrahmen", band: "Widerstandsband",
-  hantel: "Leichte Kurzhantel", matte: "Gymnastikmatte", rolle: "Faszienrolle", ball: "Kleiner Ball", treppe: "Treppe oder Stufe",
+  hantel: "Leichte Kurzhantel", matte: "Gymnastikmatte", rolle: "Faszienrolle", ball: "Kleiner Ball", treppe: "Treppe oder Stufe", kettlebell: "Kettlebell (leicht)", klimmzug: "Klimmzugstange (Türreck)", miniband: "Mini-Band (Loop)",
 };
 export const TAG_LABEL: Record<Tag, string> = {
   kein_boden: "Nicht auf den Boden", nicht_knien: "Nicht knien", knie_schonen: "Knie schonen",
@@ -546,6 +555,14 @@ export const DETAILS: Record<string, ExerciseDetail> = {
   "EX-092": D("Ruhig und natürlich atmen.", ["Gedanken schweifen ab"], "Freundlich zum nächsten Körperteil zurückkehren."),
   "EX-093": D("Zwei Atemzüge ein durch die Nase, einen langen aus durch den Mund.", ["Zu kräftig einatmen", "Ausatmung zu kurz"], "Ausatmung deutlich länger als die Einatmung.", "EX-042"),
   "EX-094": D(CALM, ["Zu wild schütteln"], "Locker und angenehm, kein Kraftaufwand.", undefined, "EX-087"),
+  "EX-095": D("Beim Absenken ein-, beim Aufrichten ausatmen.", ["Rücken rundet sich", "Knie fallen nach innen"], "Brust aufrecht, Knie zu den Zehen.", "EX-055", undefined),
+  "EX-096": D("Beim Aufrichten ausatmen.", ["Rundrücken", "Gewicht weit vom Körper"], "Rücken lang, Kettlebell nah am Körper.", "EX-031", undefined),
+  "EX-097": D(CALM, ["Oberkörper kippt zur Seite", "Schulter zieht hoch"], "Aufrecht, Schultern auf gleicher Höhe.", "EX-001", undefined),
+  "EX-098": D("Ruhig weiteratmen, nicht pressen.", ["Füße verlieren den Boden", "Schultern sacken schmerzhaft durch"], "Nur so viel Gewicht abgeben, wie es angenehm ist.", "EX-020", "EX-099"),
+  "EX-099": D("Beim Ziehen ausatmen.", ["Arme beugen sich", "Schwung"], "Arme lang, Bewegung nur aus den Schulterblättern.", "EX-098", undefined),
+  "EX-100": D(CALM, ["Knie fallen nach innen", "Oberkörper schwankt"], "Knie zeigen nach außen, Band bleibt gespannt.", "EX-008", undefined),
+  "EX-101": D("Beim Öffnen ausatmen.", ["Rumpf lehnt zurück", "Füße heben ab"], "Aufrecht, Füße bleiben am Boden.", "EX-006", "EX-100"),
+  "EX-102": D("Beim Öffnen ausatmen.", ["Ellbogen lösen sich vom Körper"], "Ellbogen bleiben am Körper.", "EX-013", "EX-026"),
 };
 
 /** Eigene Routine aus einer festen Übungsliste (Reihenfolge wie gewählt). Rollen: erste = Einstieg, letzte = Ausklang. */

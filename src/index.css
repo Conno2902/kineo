@@ -471,3 +471,13 @@ html:not(.dark) .mv-backdrop::before { opacity: 0.55; }
 html.mv-reduce *, html.mv-reduce *::before, html.mv-reduce *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 html.mv-reduce .mv-backdrop::before { animation: none !important; }
 html.mv-reduce .mv-tilt { transform: none !important; }
+
+/* ── Paket 4: Rep-Puls, Vollbild, Story ── */
+.mv-rep { display: inline-block; animation: mv-rep 0.5s cubic-bezier(.2,.9,.3,1.4); }
+@keyframes mv-rep { 0% { transform: scale(1.6); color: var(--primary); text-shadow: 0 0 18px var(--primary); } 100% { transform: scale(1); } }
+.mv-fs:fullscreen { background: #05070d; }
+.mv-story-bar > span { animation: mv-story-fill linear forwards; transform-origin: left; }
+@keyframes mv-story-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.mv-story-slide { animation: mv-story-in 0.55s cubic-bezier(.2,.8,.2,1); }
+@keyframes mv-story-in { from { opacity: 0; transform: translateY(18px) scale(0.97); filter: blur(6px); } }
+@media (prefers-reduced-motion: reduce) { .mv-rep, .mv-story-slide { animation: none; } .mv-story-bar > span { animation-duration: 0s !important; } }

@@ -1,0 +1,37 @@
+// Microsoft-365-Anbindungen: Profil (Begrüßung) und Teams-Notiz an mich selbst.
+import { useQuery } from "@tanstack/react-query";
+import { MicrosoftTeamsService, Office365UsersService } from "../../generated";
+
+export interface MyProfile { givenName?: string; displayName?: string }
+
+/** Lädt Vor- und Anzeigename. Fehler sind unkritisch – die App begrüßt dann neutral. */
+export function useMyProfile() {
+  return useQuery({
+    queryKey: ["m365", "me"],
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: 0,
+    queryFn: async (): Promise<MyProfile> => {
+      const r = await Office365UsersService.MyProfile_V2("givenName,displayName");
+      if (!r.success || !r.data) { console.warn("profile unavailable"); return {}; }
+      return { givenName: r.data.givenName, displayName: r.data.displayName };
+    },
+  });
+}
+
+export function firstName(p?: MyProfile): string | undefined {
+  if (!p) return undefined;
+  if (p.givenName) return p.givenName;
+  const d = p.displayName?.trim();
+  if (!d) return undefined;
+  return d.includes(",") ? d.split(",")[1]?.trim().split(" ")[0] : d.split(" ")[0];
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Schreibt eine Nachricht in den eigenen Teams-Chat („Notizen an mich“). */
+export async function sendTeamsSelfNote(title: string, lines: string[], link?: { href: string; label: string }) {
+  const html = `<p><b>${esc(title)}</b></p><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
+    (link ? `<p><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : "");
+  const r = await MicrosoftTeamsService.PostMessageToSelf({ body: { contentType: "html", content: html } });
+  if (!r.success) { console.warn("teams post failed"); throw new Error("teams"); }
+}

@@ -4,7 +4,7 @@ import { UI_EN } from "../src/i18n/ui-en";
 import { EX_EN } from "../src/i18n/content-en";
 import { EXERCISES, DETAILS } from "../src/data/movelet";
 import { PROGRAMS } from "../src/data/programs";
-const files = ["src/pages/home.tsx", "src/components/mannequin/mannequin-3d.tsx", "src/components/app-shell.tsx", "src/components/calendar-planner.tsx", "src/components/effects.tsx", "src/components/command-palette.tsx", "src/components/routine-builder.tsx", "src/components/onboarding-tour.tsx"];
+const files = ["src/pages/home.tsx", "src/components/mannequin/mannequin-3d.tsx", "src/components/app-shell.tsx", "src/components/calendar-planner.tsx", "src/components/effects.tsx", "src/components/command-palette.tsx", "src/components/routine-builder.tsx", "src/components/onboarding-tour.tsx", "src/components/week-story.tsx"];
 const keys = new Set<string>();
 for (const f of files) {
   const s = readFileSync(f, "utf8");

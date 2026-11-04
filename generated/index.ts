@@ -4,7 +4,11 @@
  */
 
 // Models
+export * as MicrosoftTeamsModel from './models/MicrosoftTeamsModel';
 export * as Office365OutlookModel from './models/Office365OutlookModel';
+export * as Office365UsersModel from './models/Office365UsersModel';
 
 // Services
+export * from './services/MicrosoftTeamsService';
 export * from './services/Office365OutlookService';
+export * from './services/Office365UsersService';
