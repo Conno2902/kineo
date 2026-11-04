@@ -102,8 +102,10 @@ export interface GenInput {
   energy: "erschoepft" | "normal" | "munter"; equipment: Equip[]; chairStable: boolean;
   exclusions: Tag[]; blocked: string[]; experience: 1 | 2 | 3; floorOk: boolean;
   recent: string[]; seed: number;
+  /** Regel R2: nach Beschwerde Intensität je Region für 7 Tage begrenzt */
+  regionCap?: Partial<Record<Region, 1 | 2 | 3>>;
 }
-export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[] }
+export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[]; pos?: Pos }
 export interface Routine { items: Item[]; totalSecs: number; targetSecs: number; notes: string[]; excludedCount: number }
 
 const ENERGY_CAP = { erschoepft: 1, normal: 3, munter: 3 } as const;
@@ -122,6 +124,7 @@ export function hardExclusion(ex: Exercise, i: GenInput): string | null {
   const cap = Math.min(i.intensity, ENERGY_CAP[i.energy]);
   if (ex.int > cap) return "Intensität";
   if (ex.lvl > i.experience) return "Schwierigkeit";
+  if (i.regionCap && ex.regions.some((r) => (i.regionCap?.[r] ?? 3) < ex.int)) return "Nach Beschwerde vorerst sanft";
   if (i.blocked.includes(ex.id)) return "Gesperrt";
   if (ex.chair && !i.chairStable) return "Stuhl nicht standfest";
   if (ex.risk >= 2 && !i.floorOk) return "Zusätzliche Freigabe nötig";
@@ -210,18 +213,36 @@ export function generate(i: GenInput): Routine {
   const main = chosen.filter((c) => c.role === "haupt").sort((a, b) =>
     (posOf(a.ex, i.posMode) === "S" ? 0 : 1) - (posOf(b.ex, i.posMode) === "S" ? 0 : 1) || a.ex.int - b.ex.int);
   const ordered = [...chosen.filter((c) => c.role === "ein"), ...main, ...chosen.filter((c) => c.role === "aus")];
-  // Letzte Übung immer sanft
+  // Letzte Übung immer sanft (Regel 14.7): notfalls ruhige Atmung anhängen
   const last = ordered[ordered.length - 1];
-  if (last && last.ex.int > 1) notes.push("Ausklang angepasst.");
+  if (last && last.ex.int > 1) {
+    const calm = pool.find((e) => e.id === BREATH_ID) ?? pool.find((e) => e.int === 1 && e.roles.includes("aus") && !used.has(e.id));
+    const any = calm ?? pool.find((e) => e.int === 1 && !used.has(e.id));
+    if (any) { used.add(any.id); ordered.push({ ex: any, role: "aus", why: ["ruhiger Ausklang"] }); }
+  }
 
   const target = i.minutes * 60;
-  const build = (factor: number, list: typeof ordered): Item[] =>
-    list.map((c, idx) => {
-      const prev = list[idx - 1];
-      const transition = idx === 0 ? 0 : posOf(c.ex, i.posMode) !== posOf(prev.ex, i.posMode) ? 10 : c.ex.req.some((r) => !prev.ex.req.includes(r)) && c.ex.req.length ? 15 : 5;
-      const secs = itemSecs(c.ex, factor);
-      return { ex: c.ex, role: c.role, secs, total: secs + transition, transition, why: c.why };
+  // Flexible Übungen (Sitzen oder Stehen) übernehmen die Position der vorigen Übung: weniger Positionswechsel (Regel 14.6)
+  const positions = (list: typeof ordered): Pos[] => {
+    const fixed = list.map((c) => posOf(c.ex, i.posMode));
+    if (i.posMode !== "gemischt") return fixed;
+    const firstFixed = list.find((c) => !(c.ex.pos.includes("S") && c.ex.pos.includes("St")));
+    let prev: Pos = firstFixed ? posOf(firstFixed.ex, i.posMode) : "S";
+    return list.map((c) => {
+      const flex = c.ex.pos.includes("S") && c.ex.pos.includes("St");
+      const p = flex ? prev : posOf(c.ex, i.posMode);
+      prev = p; return p;
     });
+  };
+  const build = (factor: number, list: typeof ordered): Item[] => {
+    const ps = positions(list);
+    return list.map((c, idx) => {
+      const prev = list[idx - 1];
+      const transition = idx === 0 ? 0 : ps[idx] !== ps[idx - 1] ? 10 : c.ex.req.some((r) => !prev.ex.req.includes(r)) && c.ex.req.length ? 15 : 5;
+      const secs = itemSecs(c.ex, factor);
+      return { ex: c.ex, role: c.role, secs, total: secs + transition, transition, why: c.why, pos: ps[idx] };
+    });
+  };
   let list = ordered;
   let best: Item[] = build(1, list);
   const sum = (it: Item[]) => it.reduce((a, b) => a + b.total, 0);
@@ -254,6 +275,16 @@ export function generate(i: GenInput): Routine {
     if (idx < 0) break;
     list = list.filter((_, k) => k !== idx);
     best = build(1, list);
+  }
+  // Regel 14.7 nach der Zeitanpassung erneut sichern: sanfteste Übung ans Ende
+  if (best.length && best[best.length - 1].ex.int > 1) {
+    const k = list.map((c) => c.ex.int).lastIndexOf(1);
+    if (k >= 0) {
+      list = [...list.slice(0, k), ...list.slice(k + 1), list[k]];
+      let fixed = build(1, list);
+      for (let f = 1.6; f >= 0.5; f -= 0.05) { const it = build(f, list); if (sum(it) <= target + 10) { fixed = it; break; } }
+      best = fixed;
+    }
   }
   if (sum(best) < target - 20) notes.push(`Mit deinen Einstellungen passen nur ${fmt(sum(best))} Minuten. Die Routine ist kürzer.`);
   return { items: best, totalSecs: sum(best), targetSecs: target, notes, excludedCount };

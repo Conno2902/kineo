@@ -22,7 +22,8 @@ import {
 interface Profile { posMode: PosMode; equipment: Equip[]; chairStable: boolean; experience: 1 | 2 | 3; exclusions: Tag[]; floorOk: boolean }
 interface Entry { at: string; minutes: number; ids: string[]; completed: boolean; fit?: "nein" | "teils" | "ja"; intensity?: "zu leicht" | "passend" | "zu viel"; complaint?: boolean }
 interface Reminders { on: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
-interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number }
+interface Adapt { intensity: 1 | 2 | 3; regionLowUntil: Partial<Record<Region, string>>; dismissedOffer?: string }
+interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt }
 
 const KEY = "movelet:v1";
 const DEFAULT: Store = {
@@ -32,6 +33,7 @@ const DEFAULT: Store = {
   history: [],
   reminders: { on: false, mode: "zeiten", times: ["10:00", "13:00", "16:00"], interval: 60, max: 4, from: "08:30", to: "17:30" },
   weeklyGoal: 8,
+  adapt: { intensity: 1, regionLowUntil: {} },
 };
 
 function useStore() {
@@ -341,7 +343,7 @@ function Player({
         </div>
 
         <div className="flex flex-col">
-          <p className="text-[clamp(3rem,8vw,5rem)] font-semibold leading-none tabular-nums" aria-label={`Noch ${left} Sekunden`}>{fmt(Math.max(0, left))}</p>
+          <p className="text-[clamp(3rem,8vw,5rem)] font-semibold leading-none tabular-nums"><span aria-hidden="true">{fmt(Math.max(0, left))}</span><span className="sr-only">Noch {Math.max(0, left)} Sekunden</span></p>
           <p className="mt-1 text-sm">{phase === "transition" ? "Übergang" : `${ROLE_LABEL[item.role]}${item.ex.bilateral ? " · beide Seiten" : ""}`}</p>
           <p className="mt-5 text-lg font-medium leading-snug" aria-live="polite">{item.ex.cue}</p>
           {item.ex.safety && <p className="mt-2 flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{item.ex.safety}</p>}
@@ -549,6 +551,8 @@ type View = { kind: "home" } | { kind: "player" } | { kind: "feedback"; routine:
 
 export function HomePage() {
   const [store, setStore] = useStore();
+  // Inhalte sind deutsch: Sprache für Screenreader und Silbentrennung setzen
+  useEffect(() => { document.documentElement.lang = "de"; }, []);
   const [tab, setTab] = useState<Tab>("jetzt");
   const [view, setView] = useState<View>({ kind: "home" });
   const [minutes, setMinutes] = useState(3);
@@ -556,7 +560,13 @@ export function HomePage() {
   const [posMode, setPosMode] = useState<PosMode>(store.profile.posMode);
   const lastAt = store.history[store.history.length - 1]?.at;
   const returning = !!lastAt && Date.now() - new Date(lastAt).getTime() > 14 * 864e5;
-  const [intensity, setIntensity] = useState<1 | 2 | 3>(1);
+  const intensity = store.adapt.intensity;
+  const setIntensity = (v: 1 | 2 | 3) => setStore((s) => ({ ...s, adapt: { ...s.adapt, intensity: v } }));
+  const regionCap = useMemo(() => {
+    const out: Partial<Record<Region, 1 | 2 | 3>> = {};
+    for (const [r, until] of Object.entries(store.adapt.regionLowUntil)) if (until && new Date(until).getTime() > Date.now()) out[r as Region] = 1;
+    return out;
+  }, [store.adapt.regionLowUntil]);
   const [energy, setEnergy] = useState<GenInput["energy"]>("normal");
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1e6));
   const [swaps, setSwaps] = useState<Record<number, Item>>({});
@@ -568,8 +578,8 @@ export function HomePage() {
   const recent = useMemo(() => store.history.filter((h) => Date.now() - new Date(h.at).getTime() < 3 * 864e5).flatMap((h) => h.ids), [store.history]);
   const input: GenInput = useMemo(() => ({
     minutes, focus, posMode, intensity, energy, equipment: store.profile.equipment, chairStable: store.profile.chairStable,
-    exclusions: store.profile.exclusions, blocked: store.blocked, experience: store.profile.experience, floorOk: store.profile.floorOk, recent, seed,
-  }), [minutes, focus, posMode, intensity, energy, store.profile, store.blocked, recent, seed]);
+    exclusions: store.profile.exclusions, blocked: store.blocked, experience: store.profile.experience, floorOk: store.profile.floorOk, recent, seed, regionCap,
+  }), [minutes, focus, posMode, intensity, energy, store.profile, store.blocked, recent, seed, regionCap]);
   const base = useMemo(() => generate(input), [input]);
   useEffect(() => { setSwaps({}); }, [base]);
   const routine: Routine = useMemo(() => {
@@ -621,7 +631,12 @@ export function HomePage() {
           onBlock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.includes(id) ? s.blocked : [...s.blocked, id] }))}
           onFinish={(r, completed, complaint) => {
             if (complaint && (complaint.symptom === "atemnot" || complaint.symptom === "schwindel")) setStopToday(today);
-            if (complaint) setStore((s) => ({ ...s, blocked: s.blocked.includes(complaint.ex.id) ? s.blocked : [...s.blocked, complaint.ex.id] }));
+            if (complaint) setStore((s) => {
+              const until = new Date(Date.now() + 7 * 864e5).toISOString();
+              const low = { ...s.adapt.regionLowUntil };
+              complaint.ex.regions.forEach((r) => { low[r] = until; });
+              return { ...s, blocked: s.blocked.includes(complaint.ex.id) ? s.blocked : [...s.blocked, complaint.ex.id], adapt: { ...s.adapt, intensity: 1, regionLowUntil: low } };
+            });
             setView({ kind: "feedback", routine: r, completed, complaint });
           }} />
       </div>
@@ -637,16 +652,26 @@ export function HomePage() {
             history: [...s.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: !!e.completed, fit: e.fit, intensity: e.intensity, complaint: e.complaint }],
             blocked: [...new Set([...s.blocked, ...less])],
           }));
-          if (e.intensity === "zu viel") setIntensity(1);
+          if (e.intensity === "zu viel") setIntensity(Math.max(1, intensity - 1) as 1 | 2 | 3);
           setSeed((x) => x + 1); setView({ kind: "home" }); setTab("rueckblick");
         }} />
       </div>
     );
   }
 
+  /* Regel P1: Steigerung nur anbieten, nie automatisch; Regel H7: Stufe 2 nach 5 Routinen ohne Beschwerde anbieten */
+  const last3 = store.history.slice(-3);
+  const noComplaint = !store.history.some((h) => h.complaint);
+  const offer: { key: string; text: string; cta: string; apply: () => void } | null =
+    last3.length === 3 && last3.every((h) => h.intensity === "zu leicht") && !last3.some((h) => h.complaint) && intensity < 3
+      ? { key: `int-${store.history.length}`, text: `Deine letzten drei Routinen waren dir zu leicht. Möchtest du es mit „${INT_LABEL[(intensity + 1) as 1 | 2 | 3]}“ versuchen?`, cta: "Ja, etwas mehr", apply: () => setIntensity((intensity + 1) as 1 | 2 | 3) }
+      : store.profile.experience === 1 && noComplaint && store.history.filter((h) => h.completed).length >= 5
+        ? { key: "lvl2", text: "Du hast fünf Routinen ohne Beschwerden gemacht. Sollen auch Übungen der Stufe 2 vorkommen?", cta: "Ja, Stufe 2 freischalten", apply: () => setStore((s) => ({ ...s, profile: { ...s.profile, experience: 2 } })) }
+        : null;
+
   /* Ableitungen für die Vorbereitung */
   const eqNeeded = [...new Set(routine.items.flatMap((x) => x.ex.req))];
-  const positions = [...new Set(routine.items.map((x) => (posMode === "sitzen" ? "Sitzen" : posMode === "stehen" ? "Stehen" : x.ex.pos.includes("St") && !x.ex.pos.includes("S") ? "Stehen" : x.ex.pos.includes("B") && x.ex.pos.length === 1 ? "Boden" : "Sitzen")))];
+  const positions = routine.items.map((x) => ({ S: "Sitzen", St: "Stehen", B: "Boden" }[x.pos ?? "S"])).filter((p, k, a) => k === 0 || a[k - 1] !== p);
   const maxInt = Math.max(...routine.items.map((x) => x.ex.int), 1) as 1 | 2 | 3;
   const hint = routine.items.some((x) => x.ex.balance) ? "Halte für Gleichgewichtsübungen eine Stütze in Griffweite."
     : eqNeeded.includes("band") ? "Prüfe das Band vor dem Start auf Risse."
@@ -693,6 +718,14 @@ export function HomePage() {
               </div>
               {blockedToday && <p role="status" className="mt-3 text-sm">Nach deiner Beschwerde schlagen wir heute keine Routinen mehr vor.</p>}
               {routine.notes.map((n) => <p key={n} role="status" className="mt-3 text-sm">{n}</p>)}
+              {offer && store.adapt.dismissedOffer !== offer.key && (
+                <div role="status" className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border p-3 text-sm">
+                  <span className="min-w-0 flex-1">{offer.text}</span>
+                  <Button size="sm" onClick={() => { offer.apply(); setStore((s) => ({ ...s, adapt: { ...s.adapt, dismissedOffer: offer.key } })); }}>{offer.cta}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setStore((s) => ({ ...s, adapt: { ...s.adapt, dismissedOffer: offer.key } }))}>Nein, danke</Button>
+                </div>
+              )}
+              {Object.keys(regionCap).length > 0 && <p role="status" className="mt-3 text-sm">Nach deiner Beschwerde bleiben {Object.keys(regionCap).map((r) => REGION_LABEL[r as Region]).join(", ")} bis zu 7 Tage bei sanften Übungen.</p>}
 
               {/* Zeitleiste der Routine */}
               <div className="mt-5">
@@ -721,14 +754,14 @@ export function HomePage() {
                           <p className="font-medium">{x.ex.de}</p>
                           <p className="text-sm">{ROLE_LABEL[x.role]} · {fmt(x.secs)}{x.ex.bilateral ? " · beide Seiten" : ""}</p>
                           {openWhy === `${k}` && (
-                            <div className="mt-2 rounded-md bg-muted p-2.5 text-sm">
+                            <div id={`why-${k}`} className="mt-2 rounded-md bg-muted p-2.5 text-sm">
                               <p>{x.why.join(" · ")}</p>
                               <p className="mt-1">Evidenz {x.ex.ev}: {EV_LABEL[x.ex.ev]}</p>
                             </div>
                           )}
                         </div>
                         <div className="flex shrink-0 gap-1">
-                          <Button variant="ghost" size="sm" aria-expanded={openWhy === `${k}`} onClick={() => setOpenWhy(openWhy === `${k}` ? null : `${k}`)}>Warum?</Button>
+                          <Button variant="ghost" size="sm" aria-expanded={openWhy === `${k}`} aria-controls={`why-${k}`} onClick={() => setOpenWhy(openWhy === `${k}` ? null : `${k}`)}>Warum?</Button>
                           <Button variant="ghost" size="sm" onClick={() => {
                             const alt = alternative(routine, k, input, false);
                             if (alt) setSwaps((s) => ({ ...s, [k]: alt })); else toast("Keine passende Alternative gefunden.");

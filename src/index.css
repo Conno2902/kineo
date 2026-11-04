@@ -285,5 +285,6 @@ body {
 }
 @media (forced-colors: active) {
   .mv-fig { forced-color-adjust: auto; }
+  button[aria-pressed="true"], [aria-current="page"], [aria-current="true"] { outline: 3px solid Highlight; outline-offset: 1px; }
   .mv-seg { border: 1px solid CanvasText; }
 }
