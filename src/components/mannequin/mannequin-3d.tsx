@@ -1,0 +1,393 @@
+import { useEffect, useRef } from "react";
+import * as THREE from "three";
+import { cn } from "@/lib/utils";
+import type { Region } from "@/data/movelet";
+import { applyPose, arrToPose, buildRig, JOINT_INDEX, mirrorPose, poseToArr, type Joint, type Part, type Pose, type Rig, type Vec3 } from "./rig";
+import { CLIPS, clipFor, fullKeys, type Clip, type View } from "./clips";
+
+export type { View };
+
+const ACCENT = new THREE.Color("#f2a23a");
+const REGION_PARTS: Record<Region, Part[]> = {
+  nacken: ["neck", "head"],
+  schultern: ["shoulderL", "shoulderR", "upperArmL", "upperArmR"],
+  bws: ["chest"],
+  ruecken: ["abdomen", "chest"],
+  handgelenke: ["handL", "handR", "forearmL", "forearmR"],
+  huefte: ["pelvis", "thighL", "thighR"],
+  beine: ["thighL", "thighR", "shinL", "shinR"],
+  sprunggelenke: ["footL", "footR", "shinL", "shinR"],
+  ganzkoerper: [],
+  entspannung: ["chest", "abdomen"],
+};
+
+/**
+ * Bewegungskurve durch alle Schlüsselposen (monotone kubische Hermite-Spline):
+ * fließt durch Zwischenposen, bremst weich an Umkehrpunkten und Haltephasen, schießt nie über.
+ */
+function tangents(keys: number[][]): number[][] {
+  const n = keys.length;
+  return keys.map((k, i) => {
+    const prev = keys[(i - 1 + n) % n], next = keys[(i + 1) % n];
+    return k.map((v, d) => {
+      const a = v - prev[d], b = next[d] - v;
+      if (a * b <= 0 || Math.abs(a) < 0.05 || Math.abs(b) < 0.05) return 0; // Umkehr- oder Haltepunkt
+      const m = 0.5 * (a + b);
+      const lim = 3 * Math.min(Math.abs(a), Math.abs(b));
+      return Math.sign(m) * Math.min(Math.abs(m), lim);
+    });
+  });
+}
+function hermite(p0: number[], p1: number[], m0: number[], m1: number[], t: number, out: number[]) {
+  const t2 = t * t, t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+  for (let d = 0; d < p0.length; d++) out[d] = h00 * p0[d] + h10 * m0[d] + h01 * p1[d] + h11 * m1[d];
+  return out;
+}
+/** Gelenke, die der Bewegung leicht nachschwingen (Sekunden Verzögerung). */
+const LAG: [Joint, number][] = [["lElbow", 0.07], ["rElbow", 0.07], ["lWrist", 0.13], ["rWrist", 0.13], ["neck", 0.06], ["head", 0.1], ["lAnkle", 0.05], ["rAnkle", 0.05]];
+
+interface Props {
+  exerciseId: string;
+  regions: Region[];
+  seated: boolean;
+  view?: View;
+  speed?: number;
+  playing?: boolean;
+  still?: boolean;
+  ghost?: boolean;
+  label: string;
+  className?: string;
+  /** Wird bei jeder abgeschlossenen Wiederholung der Animation aufgerufen. */
+  onCycle?: (n: number) => void;
+}
+
+export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, playing = true, still = false, ghost = true, label, className, onCycle }: Props) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const live = useRef({ speed, playing, still, ghost, view, onCycle });
+  live.current = { speed, playing, still, ghost, view, onCycle };
+  const orbitRef = useRef<(() => void) | null>(null);
+  const sceneRef = useRef<{
+    setClip: (id: string, regions: Region[], seated: boolean) => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current, wrap = wrapRef.current;
+    if (!canvas || !wrap) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: false });
+    } catch {
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
+    const disposables: { dispose: () => void }[] = [];
+    const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x; };
+
+    scene.add(new THREE.HemisphereLight(0xdde6ff, 0x14171d, 0.55));
+    const key = new THREE.DirectionalLight(0xffffff, 2.3);
+    key.position.set(2.4, 4.2, 3.2); key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -2; key.shadow.camera.right = 2; key.shadow.camera.top = 2.5; key.shadow.camera.bottom = -1; key.shadow.radius = 6; key.shadow.bias = -0.0005;
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(ACCENT, 2.2); rim.position.set(-3, 2.6, -3.2); scene.add(rim);
+    const rim2 = new THREE.DirectionalLight(0x7fb6ff, 0.9); rim2.position.set(3.2, 1.8, -2.5); scene.add(rim2);
+
+    // Plattform mit Leuchtringen
+    const floorMat = track(new THREE.MeshStandardMaterial({ color: 0x0f1218, roughness: 0.85, metalness: 0.2 }));
+    const floor = new THREE.Mesh(track(new THREE.CircleGeometry(2.4, 96)), floorMat);
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+    [0.55, 0.9, 1.35, 1.9].forEach((r, i) => {
+      const ring = new THREE.Mesh(track(new THREE.RingGeometry(r, r + (i === 0 ? 0.012 : 0.006), 128)),
+        track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: i === 0 ? 0.55 : 0.16 - i * 0.03 })));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; scene.add(ring);
+    });
+
+    // Studio-Umgebung für realistische Reflexe (Softboxen in einem Raum, vorgefiltert)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new THREE.Scene();
+    const roomGeo = new THREE.BoxGeometry(1, 1, 1);
+    const roomBox = new THREE.Mesh(roomGeo, new THREE.MeshStandardMaterial({ color: 0x3a3f48, side: THREE.BackSide, roughness: 1 }));
+    roomBox.scale.set(14, 8, 14); roomBox.position.y = 3; room.add(roomBox);
+    room.add(new THREE.AmbientLight(0xffffff, 0.6));
+    const panel = (c: number, i: number, p: Vec3, sc: Vec3) => { const m = new THREE.Mesh(roomGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(...p); m.scale.set(...sc); room.add(m); };
+    panel(0xffffff, 9, [0, 6.8, 0], [5, 0.1, 3]);
+    panel(0xfff1dc, 6, [-6.8, 3, 1], [0.1, 3, 4]);
+    panel(0xdde9ff, 4, [6.8, 2.6, -1], [0.1, 2.5, 3]);
+    panel(0xf2a23a, 3, [0, 2.4, -6.8], [5, 1.2, 0.1]);
+    const envRT = pmrem.fromScene(room, 0.03);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.55;
+    room.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) (m.material as THREE.Material).dispose(); });
+    roomGeo.dispose(); pmrem.dispose();
+    disposables.push(envRT);
+
+    // Haut mit leichtem Streulicht-Effekt (Sheen), Funktionskleidung, Schuhe
+    const skin = track(new THREE.MeshPhysicalMaterial({ color: 0xc89474, roughness: 0.52, metalness: 0, sheen: 0.45, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.5, clearcoat: 0.08, clearcoatRoughness: 0.6 }));
+    const shirt = track(new THREE.MeshPhysicalMaterial({ color: 0xe6e9ee, roughness: 0.82, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 }));
+    const pants = track(new THREE.MeshPhysicalMaterial({ color: 0x2f3746, roughness: 0.7, sheen: 0.8, sheenColor: new THREE.Color(0x9fb3d1), sheenRoughness: 0.45 }));
+    const shoe = track(new THREE.MeshPhysicalMaterial({ color: 0xf4f5f7, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.3 }));
+    const sole = track(new THREE.MeshStandardMaterial({ color: ACCENT, roughness: 0.5, emissive: ACCENT, emissiveIntensity: 0.15 }));
+    const hair = track(new THREE.MeshPhysicalMaterial({ color: 0x2b211b, roughness: 0.62, sheen: 1, sheenColor: new THREE.Color(0x8a6a50), sheenRoughness: 0.3 }));
+    const eye = track(new THREE.MeshPhysicalMaterial({ color: 0x15171c, roughness: 0.05, clearcoat: 1 }));
+    const jointMat = track(new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.45, metalness: 0.45 }));
+    const ghostMat = track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.12, depthWrite: false }));
+
+    const rig: Rig = buildRig({ skin, shirt, pants, shoe, sole, hair, eye });
+    scene.add(rig.root);
+    const ghostRig: Rig = buildRig(ghostMat);
+    ghostRig.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
+    scene.add(ghostRig.root);
+    rig.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) track(m.geometry); });
+    ghostRig.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) track(m.geometry); });
+
+    // Requisiten
+    const propGroup = new THREE.Group(); scene.add(propGroup);
+    const propMat = track(new THREE.MeshStandardMaterial({ color: 0x3a4250, roughness: 0.6, metalness: 0.35 }));
+    const glassMat = track(new THREE.MeshPhysicalMaterial({ color: 0x8fa3c2, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.28 }));
+    const matMat = track(new THREE.MeshStandardMaterial({ color: 0x1f2a3a, roughness: 0.9 }));
+    const bandMat = track(new THREE.MeshStandardMaterial({ color: ACCENT, roughness: 0.4, emissive: ACCENT, emissiveIntensity: 0.25 }));
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material = propMat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; propGroup.add(m); return m;
+    };
+    let bands: { mesh: THREE.Mesh; a: () => THREE.Vector3; b: () => THREE.Vector3 }[] = [];
+    let handProps: THREE.Object3D[] = [];
+    const handPoint = (h: THREE.Group) => () => h.localToWorld(new THREE.Vector3(0, -0.06, 0));
+
+    function buildProps(c: Clip) {
+      for (const ch of [...propGroup.children]) { propGroup.remove(ch); const m = ch as THREE.Mesh; m.geometry?.dispose(); }
+      for (const hp of handProps) { hp.parent?.remove(hp); (hp as THREE.Mesh).geometry?.dispose(); }
+      handProps = []; bands = [];
+      const ps = new Set(c.props ?? []);
+      if (ps.has("chair")) {
+        box(0.46, 0.05, 0.44, 0, 0.435, -0.02); box(0.46, 0.5, 0.04, 0, 0.71, -0.25);
+        for (const [x, z] of [[0.2, 0.17], [-0.2, 0.17], [0.2, -0.21], [-0.2, -0.21]]) box(0.03, 0.41, 0.03, x, 0.205, z);
+      }
+      if (ps.has("desk")) { box(0.9, 0.04, 0.5, -0.15, 1.02, 0.62, glassMat); box(0.04, 1.0, 0.04, -0.55, 0.5, 0.62); box(0.04, 1.0, 0.04, 0.25, 0.5, 0.62); }
+      if (ps.has("wall")) box(1.6, 2.2, 0.06, 0, 1.1, 1.03, glassMat);
+      if (ps.has("wallBack")) box(1.6, 2.2, 0.06, 0, 1.1, -0.2, glassMat);
+      if (ps.has("door")) { box(0.08, 2.05, 0.12, 0.56, 1.02, 0); box(0.08, 2.05, 0.12, -0.56, 1.02, 0); box(1.2, 0.08, 0.12, 0, 2.08, 0); }
+      if (ps.has("mat")) { const m = box(0.62, 0.012, 1.7, 0, 0.006, 0.05, matMat); m.castShadow = false; }
+      if (ps.has("roller")) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 32), bandMat); r.rotation.z = Math.PI / 2; r.position.set(0, 0.075, 0.42); r.castShadow = true; propGroup.add(r); }
+      if (ps.has("dumbbells")) {
+        for (const h of [rig.handL, rig.handR]) {
+          const d = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.2, 20), jointMat); d.rotation.x = Math.PI / 2; d.position.set(0, -0.06, 0); h.add(d); handProps.push(d);
+        }
+      }
+      const band = (a: () => THREE.Vector3, b: () => THREE.Vector3) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 10), bandMat); m.castShadow = true; propGroup.add(m); bands.push({ mesh: m, a, b }); };
+      if (ps.has("band")) band(handPoint(rig.handL), handPoint(rig.handR));
+      if (ps.has("anchorBand")) {
+        const anchor = () => new THREE.Vector3(0, 1.3, 1.25);
+        box(0.06, 0.06, 0.06, 0, 1.3, 1.25); box(0.9, 2.1, 0.05, 0, 1.05, 1.3, glassMat);
+        band(handPoint(rig.handL), anchor); band(handPoint(rig.handR), anchor);
+      }
+    }
+    const up = new THREE.Vector3(0, 1, 0);
+    function updateBands() {
+      for (const b of bands) {
+        const a = b.a(), c = b.b(); const d = c.clone().sub(a); const len = Math.max(0.01, d.length());
+        b.mesh.position.copy(a).add(c).multiplyScalar(0.5); b.mesh.scale.set(1, len, 1); b.mesh.quaternion.setFromUnitVectors(up, d.normalize());
+      }
+    }
+
+    // Clip-Zustand
+    let clip: Clip | null = null;
+    let keys: Pose[] = [];
+    let arrKeys: number[][] = [];
+    let tans: number[][] = [];
+    const scratch: number[] = [];
+    const scratch2: number[] = [];
+    let durs: number[] = [];
+    let total = 1;
+    let peak: Pose | null = null;
+    let base = "stand";
+    let t = 0;
+    let hotMeshes: THREE.Mesh[] = [];
+    let hotMats: THREE.MeshPhysicalMaterial[] = [];
+    function setClip(id: string, regs: Region[], sit: boolean) {
+      const r = clipFor(id, sit);
+      for (const m of hotMeshes) m.material = m.userData.orig as THREE.Material;
+      for (const hm of hotMats) hm.dispose();
+      hotMeshes = []; hotMats = [];
+      if (!r) { clip = null; return; }
+      clip = r.clip; base = r.clip.base;
+      keys = fullKeys(r.clip, r.base, sit && CLIPS[id]?.base === "stand" && r.clip.base === "sit");
+      const n = keys.length;
+      durs = Array.isArray(r.clip.dur) ? r.clip.dur : new Array(n).fill(r.clip.dur);
+      total = durs.reduce((a, b) => a + b, 0);
+      peak = keys[Math.min(r.clip.peak ?? 1, n - 1)] ?? keys[0];
+      arrKeys = keys.map(poseToArr); tans = tangents(arrKeys);
+      t = 0; cycle = 0;
+      buildProps(r.clip);
+      const parts = new Set(regs.flatMap((g) => REGION_PARTS[g]));
+      const clones = new Map<THREE.Material, THREE.MeshPhysicalMaterial>();
+      for (const p of parts) for (const m of rig.parts[p] ?? []) {
+        const orig = m.material as THREE.Material;
+        let c = clones.get(orig);
+        if (!c) {
+          c = (orig as THREE.MeshPhysicalMaterial).clone();
+          c.emissive = ACCENT.clone();
+          clones.set(orig, c); hotMats.push(c);
+        }
+        m.userData.orig = orig; m.material = c; hotMeshes.push(m);
+      }
+      ghostRig.root.visible = n > 1;
+      if (peak) applyPose(ghostRig, peak, !!r.clip.ground);
+    }
+    sceneRef.current = { setClip };
+
+    // Kamera
+    const camPos = new THREE.Vector3(2.3, 1.4, 2.6), camTarget = new THREE.Vector3(0, 0.9, 0);
+    let camInit = false;
+    function camGoal(v: View): [THREE.Vector3, THREE.Vector3] {
+      const ty = base === "sit" ? 0.78 : base === "quad" || base === "longsit" ? 0.38 : 0.98;
+      const tgt = new THREE.Vector3(0, ty, base === "quad" ? 0.1 : 0.08);
+      switch (v) {
+        case "front": return [new THREE.Vector3(0.15, ty + 0.2, 3.6), tgt];
+        case "side": return [new THREE.Vector3(3.5, ty + 0.25, 0.35), tgt];
+        case "high": return [new THREE.Vector3(2.0, ty + 1.35, 2.7), tgt];
+        case "close": { const c = new THREE.Vector3(0, base === "sit" ? 0.85 : 1.2, 0.35); return [new THREE.Vector3(1.0, c.y + 0.3, 1.9), c]; }
+        default: return [new THREE.Vector3(2.4, ty + 0.45, 2.75), tgt];
+      }
+    }
+
+    // Fenster des Canvas (kann das schwebende Bild-im-Bild-Fenster sein)
+    const win = (canvas.ownerDocument.defaultView ?? window) as Window & typeof globalThis;
+
+    /* Freies Drehen/Zoomen: Ziehen dreht, Mausrad/Zwei-Finger zoomt, Doppelklick setzt zurück */
+    const orbit = { on: false, yaw: 0, pitch: 0.2, dist: 3.4 };
+    const ptrs = new Map<number, { x: number; y: number }>();
+    let pinch = 0;
+    const startOrbit = () => {
+      if (orbit.on) return;
+      const d = camPos.clone().sub(camTarget);
+      orbit.dist = d.length(); orbit.yaw = Math.atan2(d.x, d.z); orbit.pitch = Math.asin(THREE.MathUtils.clamp(d.y / orbit.dist, -1, 1)); orbit.on = true;
+    };
+    const onDown = (e: PointerEvent) => { if (e.button > 0) return; ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); wrap.setPointerCapture?.(e.pointerId); };
+    const onMove = (e: PointerEvent) => {
+      const p = ptrs.get(e.pointerId); if (!p) return;
+      if (ptrs.size === 2) {
+        p.x = e.clientX; p.y = e.clientY;
+        const [a, b] = [...ptrs.values()]; const dd = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch) { startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (pinch / dd), 1.2, 6); }
+        pinch = dd; return;
+      }
+      const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if (Math.abs(dx) + Math.abs(dy) < 0.5) return;
+      startOrbit();
+      orbit.yaw -= dx * 0.008;
+      if (e.pointerType === "mouse") orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.006, -0.15, 1.3);
+    };
+    const onUp = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; };
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.1), 1.2, 6); };
+    const onDbl = () => { orbit.on = false; };
+    wrap.addEventListener("pointerdown", onDown); wrap.addEventListener("pointermove", onMove);
+    wrap.addEventListener("pointerup", onUp); wrap.addEventListener("pointercancel", onUp);
+    wrap.addEventListener("wheel", onWheel, { passive: false }); wrap.addEventListener("dblclick", onDbl);
+
+    const ro = new win.ResizeObserver(() => {
+      const w = wrap.clientWidth, h = wrap.clientHeight;
+      if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    });
+    ro.observe(wrap);
+
+    const reduce = win.matchMedia("(prefers-reduced-motion: reduce)");
+    let raf = 0; let last = performance.now(); let cycle = 0;
+    const loop = (now: number) => {
+      raf = win.requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const L = live.current;
+      if (clip && keys.length) {
+        const still = L.still || reduce.matches;
+        let pose: Pose;
+        if (still || keys.length === 1) pose = peak ?? keys[0];
+        else {
+          if (L.playing) t += dt * L.speed;
+          if (t >= total) { t -= total; cycle++; L.onCycle?.(cycle); }
+          const sample = (time: number, out: number[]) => {
+            let tt = ((time % total) + total) % total, i = 0;
+            while (i < durs.length - 1 && tt > durs[i]) { tt -= durs[i]; i++; }
+            const nxt = (i + 1) % arrKeys.length;
+            return hermite(arrKeys[i], arrKeys[nxt], tans[i], tans[nxt], Math.min(1, tt / durs[i]), out);
+          };
+          const cur = sample(t, scratch);
+          if (!reduce.matches) for (const [jn, lag] of LAG) {
+            const lagged = sample(t - lag / Math.max(0.25, L.speed), scratch2);
+            const o = JOINT_INDEX[jn];
+            cur[o] = lagged[o]; cur[o + 1] = lagged[o + 1]; cur[o + 2] = lagged[o + 2];
+          }
+          pose = arrToPose(cur);
+          if (clip.mirror && cycle % 2 === 1) pose = mirrorPose(pose);
+        }
+        if (!still) {
+          // Natürliche Mikrobewegungen: Atmung, leichtes Ausbalancieren, Kopf stabilisiert
+          const br = Math.sin(now / 760);
+          const sway = Math.sin(now / 1900), sway2 = Math.sin(now / 1370 + 1.3);
+          const j = { ...pose.j };
+          j.chest = [j.chest[0] - br * 0.6, j.chest[1], j.chest[2]];
+          j.neck = [j.neck[0] + br * 0.4, j.neck[1], j.neck[2] - sway * 0.25];
+          j.lShoulder = [j.lShoulder[0], j.lShoulder[1], j.lShoulder[2] + br * 0.5];
+          j.rShoulder = [j.rShoulder[0], j.rShoulder[1], j.rShoulder[2] - br * 0.5];
+          const standing = base === "stand";
+          pose = {
+            ...pose, j, chestScale: pose.chestScale * (1 + br * 0.012),
+            root: standing ? { ...pose.root, rz: pose.root.rz + sway * 0.35, x: pose.root.x + sway2 * 0.004 } : pose.root,
+          };
+        }
+        applyPose(rig, pose, !!clip.ground);
+        const bl = (now % 4300) / 4300;
+        const lid = bl > 0.965 ? Math.abs(Math.cos(((bl - 0.965) / 0.035) * Math.PI)) : 1;
+        for (const e of rig.eyes) e.scale.y = 0.008 * Math.max(0.1, lid);
+        if (peak) {
+          ghostRig.root.visible = L.ghost && keys.length > 1;
+          const gp = clip.mirror && cycle % 2 === 1 ? mirrorPose(peak) : peak;
+          applyPose(ghostRig, gp, !!clip.ground);
+        }
+        const glow = 0.16 + 0.12 * Math.sin(now / 420);
+        for (const hm of hotMats) hm.emissiveIntensity = glow;
+        updateBands();
+      }
+      const [gp, gt] = camGoal(L.view ?? clip?.view ?? "three");
+      if (orbit.on) {
+        const cp = Math.cos(orbit.pitch);
+        gp.copy(gt).add(new THREE.Vector3(Math.sin(orbit.yaw) * cp, Math.sin(orbit.pitch), Math.cos(orbit.yaw) * cp).multiplyScalar(orbit.dist));
+      }
+      if (!camInit) { camPos.copy(gp); camTarget.copy(gt); camInit = true; }
+      const k = orbit.on ? 0.35 : 0.08;
+      camPos.lerp(gp, k); camTarget.lerp(gt, 0.08);
+      camera.position.copy(camPos); camera.lookAt(camTarget);
+      renderer.render(scene, camera);
+    };
+    raf = win.requestAnimationFrame(loop);
+    orbitRef.current = () => { orbit.on = false; };
+
+    return () => {
+      win.cancelAnimationFrame(raf);
+      wrap.removeEventListener("pointerdown", onDown); wrap.removeEventListener("pointermove", onMove);
+      wrap.removeEventListener("pointerup", onUp); wrap.removeEventListener("pointercancel", onUp);
+      wrap.removeEventListener("wheel", onWheel); wrap.removeEventListener("dblclick", onDbl); ro.disconnect(); sceneRef.current = null;
+      for (const ch of [...propGroup.children]) (ch as THREE.Mesh).geometry?.dispose();
+      for (const d of disposables) d.dispose();
+      for (const hm of hotMats) hm.dispose();
+      renderer.dispose();
+    };
+  }, []);
+
+  useEffect(() => { sceneRef.current?.setClip(exerciseId, regions, seated); }, [exerciseId, seated, regions]);
+  // Andere Übung oder gewählte Ansicht: freie Kamera zurücksetzen
+  useEffect(() => { orbitRef.current?.(); }, [exerciseId, view]);
+
+  return (
+    <div ref={wrapRef} className={cn("cursor-grab touch-pan-y select-none active:cursor-grabbing", className)} role="img" aria-label={`${label} Ziehen dreht die Ansicht, Mausrad zoomt, Doppelklick setzt zurück.`}>
+      <canvas ref={canvasRef} data-aether-canvas-purpose="non-drawing" className="block h-full w-full" />
+    </div>
+  );
+}

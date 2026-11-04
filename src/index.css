@@ -288,3 +288,23 @@ body {
   button[aria-pressed="true"], [aria-current="page"], [aria-current="true"] { outline: 3px solid Highlight; outline-offset: 1px; }
   .mv-seg { border: 1px solid CanvasText; }
 }
+
+/* Movelet – Bühne und Raster */
+.mv-backdrop {
+  background:
+    radial-gradient(1100px 600px at 12% -10%, color-mix(in oklch, var(--primary) 16%, transparent), transparent 60%),
+    radial-gradient(900px 600px at 105% 10%, oklch(0.45 0.12 255 / 0.22), transparent 60%),
+    var(--background);
+}
+.mv-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.mv-stage {
+  background:
+    radial-gradient(60% 55% at 50% 62%, color-mix(in oklch, var(--primary) 14%, transparent), transparent 70%),
+    radial-gradient(80% 80% at 50% 0%, oklch(0.32 0.04 255 / 0.55), transparent 70%),
+    oklch(0.13 0.01 255);
+}

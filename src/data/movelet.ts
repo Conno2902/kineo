@@ -320,6 +320,9 @@ export function alternative(r: Routine, idx: number, i: GenInput, easier: boolea
   const inRoutine = new Set(r.items.map((x) => x.ex.id));
   const pool = EXERCISES.filter((e) => !hardExclusion(e, i) && !inRoutine.has(e.id) && e.roles.includes(cur.role)
     && (easier ? e.int < cur.ex.int || (e.int === cur.ex.int && e.lvl < cur.ex.lvl) || e.int === 1 : e.int <= cur.ex.int));
+  const curated = easier ? DETAILS[cur.ex.id]?.easier : undefined;
+  const curatedEx = curated ? pool.find((e) => e.id === curated) : undefined;
+  if (curatedEx) { const secs = itemSecs(curatedEx); return { ex: curatedEx, role: cur.role, secs, total: secs + cur.transition, transition: cur.transition, why: ["leichtere Variante"], pos: cur.pos }; }
   const sameRegion = pool.filter((e) => e.regions.some((g) => cur.ex.regions.includes(g)));
   const pickFrom = sameRegion.length ? sameRegion : pool;
   if (!pickFrom.length) return null;
@@ -342,3 +345,55 @@ export const AREA_GROUPS: { label: string; regions: Region[] }[] = [
   { label: "Beine", regions: ["beine"] },
   { label: "Sprunggelenke", regions: ["sprunggelenke"] },
 ];
+
+/* ───────── Ergänzende Übungsinhalte (Datenmodell 15.1): Atmung, typische Fehler, Korrektur, Varianten ─────────
+   Fachlicher Entwurf des Produktteams – vor Veröffentlichung durch Physiotherapie zu prüfen. */
+export interface ExerciseDetail { breath: string; errors: string[]; fix: string; easier?: string; harder?: string }
+const D = (breath: string, errors: string[], fix: string, easier?: string, harder?: string): ExerciseDetail => ({ breath, errors, fix, easier, harder });
+const CALM = "Ruhig und gleichmäßig weiteratmen, nicht pressen.";
+export const DETAILS: Record<string, ExerciseDetail> = {
+  "EX-001": D(CALM, ["Zu schnelles Tempo", "Blick auf das Handy"], "Tempo so wählen, dass Sprechen leicht möglich ist.", "EX-037"),
+  "EX-002": D(CALM, ["Oberkörper schwankt", "Knie zu hoch gerissen"], "Bauch leicht fest, Knie nur locker anheben.", "EX-037", "EX-005"),
+  "EX-003": D("Beim Heben ausatmen, beim Senken einatmen.", ["Gewicht auf den Außenkanten", "Fersen fallen ab"], "Gewicht über den großen Zeh, langsam absenken.", "EX-037"),
+  "EX-004": D("Beim Absenken einatmen, beim Aufrichten ausatmen.", ["Knie fallen nach innen", "Fersen heben ab", "Rücken rundet sich"], "Knie zeigen in Richtung Fußspitzen, Gewicht auf die ganze Sohle.", "EX-007", undefined),
+  "EX-005": D(CALM, ["Rumpf kippt nach hinten", "Standbein knickt ein"], "Aufrecht bleiben, Hand am Tisch zur Sicherheit.", "EX-002"),
+  "EX-006": D("Beim Anspannen ausatmen.", ["Luft anhalten", "Hohlkreuz"], "Atmung fließen lassen, Becken neutral.", undefined, "EX-004"),
+  "EX-007": D("Beim Aufstehen ausatmen.", ["Schwung holen", "Knie fallen nach innen"], "Füße hüftbreit, langsam und ohne Schwung.", "EX-006", "EX-004"),
+  "EX-008": D(CALM, ["Füße überkreuzen", "Zu große Schritte"], "Kleine Schritte, Füße parallel.", "EX-002"),
+  "EX-009": D(CALM, ["Kopf schiebt nach vorn", "Arme schwingen aktiv mit"], "Kopf lang machen, nur die Schultern kreisen.", "EX-014", "EX-013"),
+  "EX-010": D("In der Dehnung langsam ausatmen.", ["Schulter zieht mit hoch", "Kopf dreht statt neigt"], "Schulter aktiv sinken lassen, Blick bleibt vorn.", "EX-014"),
+  "EX-011": D(CALM, ["Zu schnell", "Kinn hebt sich"], "Langsam drehen, Kinn bleibt waagerecht.", "EX-010"),
+  "EX-012": D(CALM, ["Kinn senkt sich zur Brust", "Schultern ziehen hoch"], "Kinn waagerecht nach hinten schieben, wie ein Doppelkinn.", "EX-014"),
+  "EX-013": D("Beim Zusammenziehen ausatmen.", ["Schultern ziehen zu den Ohren", "Hohlkreuz"], "Schulterblätter nach hinten-unten, Rippen bleiben unten.", "EX-009", "EX-024"),
+  "EX-014": D("Beim Fallenlassen ausatmen.", ["Zu wenig lösen"], "Schultern wirklich fallen lassen."),
+  "EX-015": D("In der Dehnung langsam ausatmen.", ["Ellbogen über Schulterhöhe", "Hohlkreuz"], "Ellbogen auf Schulterhöhe, Bauch leicht fest.", "EX-016"),
+  "EX-016": D("Beim Öffnen einatmen.", ["Kopf drückt nach vorn", "Hohlkreuz"], "Hände nur locker am Kopf, Brustbein hebt sich.", "EX-013", "EX-015"),
+  "EX-017": D("Beim Öffnen einatmen, beim Schließen ausatmen.", ["Becken dreht mit", "Arm wird über Schulterhöhe gerissen"], "Becken bleibt nach vorn, Bewegung aus der Brust.", "EX-018"),
+  "EX-018": D("Beim Drehen ausatmen.", ["Becken dreht mit", "Zug an der Stuhllehne mit Schwung"], "Füße flach, Becken ruhig, sanft drehen.", "EX-016", "EX-017"),
+  "EX-019": D("Rund beim Ausatmen, lang beim Einatmen.", ["Nur der Kopf bewegt sich"], "Bewegung aus der ganzen Wirbelsäule.", "EX-042", "EX-043"),
+  "EX-020": D("Beim Strecken einatmen.", ["Hohlkreuz", "Schultern ziehen hoch"], "Rippen bleiben unten, Schultern weg von den Ohren.", "EX-016", "EX-022"),
+  "EX-021": D("Beim Neigen ausatmen.", ["Oberkörper kippt nach vorn"], "Nur zur Seite neigen, wie zwischen zwei Glasscheiben.", "EX-018"),
+  "EX-022": D(CALM, ["Rücken löst sich von der Wand", "Arme werden erzwungen"], "Nur so weit, wie Rücken und Arme an der Wand bleiben.", "EX-016"),
+  "EX-023": D("Beim Absenken einatmen, beim Wegdrücken ausatmen.", ["Hüfte knickt ein", "Ellbogen weit seitlich"], "Körper gerade, Ellbogen schräg nach hinten.", "EX-016"),
+  "EX-024": D("Beim Auseinanderziehen ausatmen.", ["Schultern ziehen hoch", "Band schnellt zurück"], "Schultern unten, langsam zurückführen.", "EX-013", "EX-025"),
+  "EX-025": D("Beim Ziehen ausatmen.", ["Rumpf lehnt nach hinten", "Schultern ziehen hoch"], "Rumpf ruhig, Ellbogen nah am Körper.", "EX-024"),
+  "EX-026": D(CALM, ["Ellbogen löst sich vom Körper"], "Handtuch zwischen Ellbogen und Körper klemmen.", "EX-013"),
+  "EX-027": D("Beim Heben ausatmen.", ["Kreisen statt gerade heben", "Kopf schiebt vor"], "Gerade nach oben und unten, Kopf lang.", "EX-014"),
+  "EX-028": D("Beim Heben ausatmen.", ["Über Schulterhöhe", "Schwung"], "Nur bis Schulterhöhe, langsam.", "EX-026"),
+  "EX-029": D("In der Dehnung langsam ausatmen.", ["Hohlkreuz", "Schritt zu kurz"], "Becken aufrichten, Gesäß leicht anspannen.", "EX-030"),
+  "EX-030": D("In der Dehnung langsam ausatmen.", ["Hohlkreuz"], "Becken aufrichten, aufrecht sitzen.", "EX-006", "EX-029"),
+  "EX-031": D("Beim Vorneigen ausatmen.", ["Rücken rundet sich", "Knie durchgestreckt"], "Rücken lang, Knie locker.", "EX-032"),
+  "EX-032": D("In der Dehnung langsam ausatmen.", ["Rücken rundet sich", "Knie wird durchgedrückt"], "Aus der Hüfte neigen, Knie locker.", undefined, "EX-031"),
+  "EX-033": D("In der Dehnung langsam ausatmen.", ["Hohlkreuz", "Knie zeigt nach vorn"], "Knie zeigt nach unten, Becken aufrichten.", "EX-030"),
+  "EX-034": D("In der Dehnung langsam ausatmen.", ["Rücken rundet sich"], "Mit langem Rücken neigen, nur bis zu angenehmem Zug.", "EX-006"),
+  "EX-035": D(CALM, ["Oberkörper kreist mit"], "Oberkörper ruhig, nur das Becken bewegt sich.", "EX-019"),
+  "EX-036": D(CALM, ["Zu schnell"], "Langsame, große Kreise.", "EX-037"),
+  "EX-037": D(CALM, ["Nur kleine Bewegung"], "Ganzen Bewegungsumfang nutzen.", undefined, "EX-003"),
+  "EX-038": D(CALM, ["Schultern ziehen hoch"], "Schultern locker, nur die Handgelenke bewegen.", "EX-040", "EX-039"),
+  "EX-039": D("In der Dehnung langsam ausatmen.", ["Zu starker Zug", "Ellbogen gebeugt"], "Nur sanft ziehen, Arm lang.", "EX-038"),
+  "EX-040": D(CALM, ["Faust zu fest"], "Locker schließen, weit öffnen.", undefined, "EX-038"),
+  "EX-041": D(CALM, ["Hüfte kippt seitlich", "Luft anhalten"], "Becken waagerecht, Finger an der Stütze.", "EX-036"),
+  "EX-042": D("Etwa 4 Sekunden ein, 6 Sekunden aus.", ["Zu tief einatmen", "Schultern heben sich"], "Ruhig in den Bauch atmen, Ausatmung länger."),
+  "EX-043": D("Rund beim Ausatmen, lang beim Einatmen.", ["Handgelenke abgeknickt belastet", "Bewegung nur im Nacken"], "Hände unter den Schultern, Bewegung aus der ganzen Wirbelsäule.", "EX-019"),
+  "EX-044": D(CALM, ["Zu schnell rollen", "Auf schmerzhaften Stellen verharren"], "Langsam rollen, Druck über die Arme dosieren.", "EX-032"),
+};

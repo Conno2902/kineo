@@ -2,7 +2,7 @@
 // Start: bun qa/safety-check.ts   (Exit-Code 0 = alle Prüfungen bestanden)
 import { readFileSync } from "node:fs";
 import {
-  EXERCISES, MAX_POS_CHANGES, alternative, generate, hardExclusion,
+  DETAILS, EXERCISES, MAX_POS_CHANGES, alternative, generate, hardExclusion,
   type Equip, type GenInput, type PosMode, type Region, type Tag,
 } from "../src/data/movelet";
 
@@ -19,7 +19,7 @@ const subset = <T,>(a: T[], p: number) => a.filter(() => r() < p);
 
 const fails: Record<string, number> = {};
 const examples: Record<string, string> = {};
-const fail = (k: string, msg: string) => { fails[k] = (fails[k] ?? 0) + 1; examples[k] ??= msg; };
+const fail = (k: string, msg: string) => { fails[k] = (fails[k] ?? 0) + 1; if (!examples[k]) examples[k] = msg; else if (examples[k].length < 300) examples[k] += " | " + msg; };
 const warn: Record<string, number> = {};
 
 const N = 10000;
@@ -78,6 +78,19 @@ for (const e of EXERCISES) {
   if (e.steps.length < 3) fail("Ausführung unvollständig", e.id);
   if (e.risk >= 2 && !e.pos.includes("B") && !e.req.includes("rolle")) fail("Risikoklasse inkonsistent", e.id);
   if (e.balance && e.risk < 1) fail("Gleichgewicht ohne R1", e.id);
+}
+for (const e of EXERCISES) {
+  const d = DETAILS[e.id];
+  if (!d) { fail("Inhalt: Details fehlen", e.id); continue; }
+  if (d.errors.length === 0 || !d.fix || !d.breath) fail("Inhalt: Details unvollständig", e.id);
+  for (const [kind, id] of [["easier", d.easier], ["harder", d.harder]] as const) {
+    if (!id) continue;
+    const v = EXERCISES.find((x) => x.id === id);
+    if (!v) { fail("Inhalt: Variante existiert nicht", `${e.id} → ${id}`); continue; }
+    if (v.id === e.id) fail("Inhalt: Variante verweist auf sich selbst", e.id);
+    if (kind === "easier" && (v.int > e.int || v.risk > e.risk)) fail("Inhalt: leichtere Variante ist nicht leichter", `${e.id} → ${id}`);
+    if (kind === "harder" && v.int < e.int && v.lvl <= e.lvl) fail("Inhalt: anspruchsvollere Variante ist nicht anspruchsvoller", `${e.id} → ${id}`);
+  }
 }
 if (EXERCISES.length < 40) fail("Bibliothek < 40 Übungen", String(EXERCISES.length));
 
