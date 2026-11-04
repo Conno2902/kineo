@@ -104,6 +104,8 @@ export interface GenInput {
   recent: string[]; seed: number;
   /** Regel R2: nach Beschwerde Intensität je Region für 7 Tage begrenzt */
   regionCap?: Partial<Record<Region, 1 | 2 | 3>>;
+  /** Regel V2: in dieser Woche bereits bewegte Regionen (für Abwechslung bei Ganzkörper) */
+  weekRegions?: Region[];
 }
 export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[]; pos?: Pos }
 export interface Routine { items: Item[]; totalSecs: number; targetSecs: number; notes: string[]; excludedCount: number }
@@ -136,6 +138,8 @@ function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
+
+export const MAX_POS_CHANGES: Record<number, number> = { 2: 0, 3: 1, 5: 1, 8: 2, 10: 2, 15: 3, 20: 3 };
 
 const SLOT_PLAN: Record<number, [number, number, number]> = {
   2: [1, 1, 1], 3: [1, 3, 1], 5: [1, 4, 1], 8: [2, 6, 2], 10: [2, 8, 2], 15: [3, 8, 2], 20: [4, 10, 3],
@@ -172,6 +176,9 @@ export function generate(i: GenInput): Routine {
       const fresh = ex.regions.some((r) => !covered.has(r));
       f = fresh ? 1 : 0.4;
       if (fresh) why.push(`ergänzt ${REGION_LABEL[ex.regions[0]]}`);
+      if (i.weekRegions && ex.regions.some((r) => r !== "ganzkoerper" && r !== "entspannung" && !i.weekRegions!.includes(r))) {
+        f = Math.min(1, f + 0.3); why.unshift("diese Woche noch nicht bewegt");
+      }
     } else if (ex.regions.some((r) => focusSet.has(r))) { f = 1; why.push(`passt zu Fokus ${REGION_LABEL[i.focus]}`); }
     else if (ex.regions.some((r) => neighbor.has(r))) f = 0.6;
     const phase = ex.roles.includes(role) ? 1 : 0;
@@ -243,6 +250,23 @@ export function generate(i: GenInput): Routine {
       return { ex: c.ex, role: c.role, secs, total: secs + transition, transition, why: c.why, pos: ps[idx] };
     });
   };
+  // Regel 14.6: höchstens so viele Positionswechsel wie für die Dauer vorgesehen.
+  // Übungen mit abweichender fester Position werden durch zulässige Übungen der vorherrschenden Position ersetzt.
+  const changes = (l: typeof ordered) => { const ps = positions(l); return ps.filter((p, k) => k > 0 && p !== ps[k - 1]).length; };
+  const maxChanges = MAX_POS_CHANGES[i.minutes] ?? 2;
+  if (i.posMode === "gemischt" && changes(ordered) > maxChanges) {
+    const ps = positions(ordered);
+    const dominant: Pos = ps.filter((p) => p === "S").length >= ps.filter((p) => p === "St").length ? "S" : "St";
+    for (let k = 0; k < ordered.length && changes(ordered) > maxChanges; k++) {
+      const c = ordered[k];
+      const flex = c.ex.pos.includes("S") && c.ex.pos.includes("St");
+      if (flex || posOf(c.ex, i.posMode) === dominant) continue;
+      const repl = pool
+        .filter((e) => !used.has(e.id) && e.roles.includes(c.role) && e.int <= c.ex.int && e.pos.includes(dominant))
+        .sort((a, b) => Number(b.regions.some((r) => c.ex.regions.includes(r))) - Number(a.regions.some((r) => c.ex.regions.includes(r))))[0];
+      if (repl) { used.add(repl.id); ordered[k] = { ex: repl, role: c.role, why: ["weniger Positionswechsel"] }; }
+    }
+  }
   let list = ordered;
   let best: Item[] = build(1, list);
   const sum = (it: Item[]) => it.reduce((a, b) => a + b.total, 0);
@@ -308,3 +332,13 @@ export function fmt(secs: number) {
   const m = Math.floor(secs / 60); const s = secs % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
+
+/** Sechs Körperbereiche für die Vielfaltsregel V2 */
+export const AREA_GROUPS: { label: string; regions: Region[] }[] = [
+  { label: "Nacken und Schultern", regions: ["nacken", "schultern"] },
+  { label: "Brustwirbelsäule und Rücken", regions: ["bws", "ruecken"] },
+  { label: "Handgelenke", regions: ["handgelenke"] },
+  { label: "Hüfte", regions: ["huefte"] },
+  { label: "Beine", regions: ["beine"] },
+  { label: "Sprunggelenke", regions: ["sprunggelenke"] },
+];

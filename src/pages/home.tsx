@@ -6,6 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -13,7 +14,7 @@ import {
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { cn } from "@/lib/utils";
 import {
-  EQUIP_LABEL, EXERCISES, REGION_LABEL, TAG_LABEL, alternative, fmt, generate, hardExclusion,
+  AREA_GROUPS, EQUIP_LABEL, EXERCISES, REGION_LABEL, TAG_LABEL, alternative, fmt, generate, hardExclusion,
   type Equip, type Exercise, type GenInput, type Item, type PosMode, type Region, type Routine, type Tag,
 } from "@/data/movelet";
 
@@ -468,7 +469,47 @@ function sourcesFor(ex: Exercise): string[] {
   return out;
 }
 
+type ReviewStatus = "ausstehend" | "freigegeben" | "änderung";
+interface Review { status: ReviewStatus; role: string; note: string; date: string }
+const REVIEW_KEY = "movelet:reviews:v1";
+const REVIEW_LABEL: Record<ReviewStatus, string> = { ausstehend: "Prüfung ausstehend", freigegeben: "Fachlich freigegeben", "änderung": "Änderung nötig" };
+const REVIEW_TONE: Record<ReviewStatus, string> = {
+  ausstehend: "bg-muted text-foreground",
+  freigegeben: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200",
+  "änderung": "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+};
+function useReviews() {
+  const [rv, setRv] = useState<Record<string, Review>>(() => { try { return JSON.parse(localStorage.getItem(REVIEW_KEY) ?? "{}"); } catch { return {}; } });
+  useEffect(() => { try { localStorage.setItem(REVIEW_KEY, JSON.stringify(rv)); } catch { /* ignorieren */ } }, [rv]);
+  return [rv, setRv] as const;
+}
+
+function ReviewPanel({ ex, review, onSave }: { ex: Exercise; review?: Review; onSave: (r: Review) => void }) {
+  const [status, setStatus] = useState<ReviewStatus>(review?.status ?? "ausstehend");
+  const [role, setRole] = useState(review?.role ?? "Physiotherapie");
+  const [note, setNote] = useState(review?.note ?? "");
+  useEffect(() => { setStatus(review?.status ?? "ausstehend"); setRole(review?.role ?? "Physiotherapie"); setNote(review?.note ?? ""); }, [ex.id, review]);
+  return (
+    <div className="space-y-3 rounded-lg border border-border p-3">
+      <h3 className="font-medium">Fachliche Prüfung</h3>
+      <Field label="Status">{(["ausstehend", "freigegeben", "änderung"] as ReviewStatus[]).map((st) => <Chip key={st} pressed={status === st} onClick={() => setStatus(st)}>{REVIEW_LABEL[st]}</Chip>)}</Field>
+      <Field label="Rolle">{["Physiotherapie", "Sportwissenschaft", "Arbeitsmedizin"].map((r) => <Chip key={r} pressed={role === r} onClick={() => setRole(r)}>{r}</Chip>)}</Field>
+      <div className="space-y-1.5">
+        <Label htmlFor={`note-${ex.id}`}>Anmerkung (z. B. Gelenkwinkel, Dosierung, Ausschlüsse)</Label>
+        <Textarea id={`note-${ex.id}`} value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" disabled={status === "änderung" && note.trim() === ""} onClick={() => { onSave({ status, role, note: note.trim(), date: new Date().toISOString() }); toast("Prüfung gespeichert"); }}>Prüfung speichern</Button>
+        {status === "änderung" && note.trim() === "" && <span className="text-sm">Bitte beschreibe die nötige Änderung.</span>}
+        {review && <span className="text-sm">Zuletzt: {REVIEW_LABEL[review.status]}, {review.role}, {new Date(review.date).toLocaleDateString("de-DE")}</span>}
+      </div>
+    </div>
+  );
+}
+
 function Library({ input, onUnblock }: { input: GenInput; onUnblock: (id: string) => void }) {
+  const [reviews, setReviews] = useReviews();
+  const [reviewMode, setReviewMode] = useState(false);
   const [q, setQ] = useState("");
   const [region, setRegion] = useState<Region | "alle">("alle");
   const [sel, setSel] = useState<string>(EXERCISES[0].id);
@@ -488,13 +529,32 @@ function Library({ input, onUnblock }: { input: GenInput; onUnblock: (id: string
           <Chip pressed={region === "alle"} onClick={() => setRegion("alle")}>Alle</Chip>
           {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <Chip key={f} pressed={region === f} onClick={() => setRegion(f)}>{REGION_LABEL[f]}</Chip>)}
         </Field>
+        <div className="flex items-center gap-3">
+          <Switch id="review-mode" checked={reviewMode} onCheckedChange={setReviewMode} />
+          <Label htmlFor="review-mode">Prüfmodus für Fachleute</Label>
+        </div>
+        {reviewMode && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="tabular-nums">{Object.values(reviews).filter((r) => r.status === "freigegeben").length} von {EXERCISES.length} freigegeben</span>
+            <Button size="sm" variant="outline" onClick={() => {
+              const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+              const rows = [["ID", "Übung", "Evidenz", "Risiko", "Status", "Rolle", "Datum", "Anmerkung"].join(";"),
+                ...EXERCISES.map((e) => { const r = reviews[e.id]; return [e.id, esc(e.de), e.ev, `R${e.risk}`, REVIEW_LABEL[r?.status ?? "ausstehend"], r?.role ?? "", r ? new Date(r.date).toLocaleDateString("de-DE") : "", esc(r?.note ?? "")].join(";"); })];
+              const a = document.createElement("a"); a.href = `data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + rows.join("\r\n"))}`; a.download = "movelet-pruefprotokoll.csv"; a.click();
+            }}><Download aria-hidden="true" />Prüfprotokoll (CSV)</Button>
+          </div>
+        )}
         <p className="text-sm tabular-nums" role="status">{list.length} Übungen</p>
         <ul className="max-h-[60vh] divide-y divide-border overflow-auto rounded-xl border border-border">
           {list.map((e) => (
             <li key={e.id}>
               <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id)}
                 className={cn("flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring", ex?.id === e.id ? "bg-muted font-medium" : "hover:bg-muted")}>
-                <span>{e.de}</span><span className="shrink-0 tabular-nums">{e.id}</span>
+                <span>{e.de}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {reviewMode && <span className={cn("rounded-full px-2 py-0.5 text-xs", REVIEW_TONE[reviews[e.id]?.status ?? "ausstehend"])}>{REVIEW_LABEL[reviews[e.id]?.status ?? "ausstehend"]}</span>}
+                  <span className="tabular-nums">{e.id}</span>
+                </span>
               </button>
             </li>
           ))}
@@ -535,8 +595,9 @@ function Library({ input, onUnblock }: { input: GenInput; onUnblock: (id: string
               <h3 className="mb-1 font-medium">Evidenz {ex.ev}</h3>
               <p className="text-sm">{EV_LABEL[ex.ev]}.{ex.ev === "E3" ? " Für diese Übung wird keine spezifische Wirkung behauptet." : ""}</p>
               <ul className="mt-1.5 space-y-1 text-sm">{sourcesFor(ex).map((s) => <li key={s}>{s}: {SOURCES[s]}</li>)}</ul>
-              <p className="mt-2 text-sm">Fachliche Prüfung: ausstehend</p>
+              <p className="mt-2 text-sm">{REVIEW_LABEL[reviews[ex.id]?.status ?? "ausstehend"]}{reviews[ex.id] ? ` (${reviews[ex.id].role}, ${new Date(reviews[ex.id].date).toLocaleDateString("de-DE")})` : ""}</p>
             </div>
+            {reviewMode && <ReviewPanel ex={ex} review={reviews[ex.id]} onSave={(r) => setReviews((m) => ({ ...m, [ex.id]: r }))} />}
           </div>
         </article>
       )}
@@ -575,11 +636,13 @@ export function HomePage() {
   const [stopToday, setStopToday] = useState<string | null>(null);
   const [notifState, setNotifState] = useState<string>(() => (typeof Notification === "undefined" ? "nicht unterstützt" : Notification.permission));
 
+  const weekRegions = useMemo(() => [...new Set(store.history.filter((h) => h.completed && Date.now() - new Date(h.at).getTime() < 7 * 864e5)
+    .flatMap((h) => h.ids.flatMap((id) => byId(id)?.regions ?? [])))], [store.history]);
   const recent = useMemo(() => store.history.filter((h) => Date.now() - new Date(h.at).getTime() < 3 * 864e5).flatMap((h) => h.ids), [store.history]);
   const input: GenInput = useMemo(() => ({
     minutes, focus, posMode, intensity, energy, equipment: store.profile.equipment, chairStable: store.profile.chairStable,
-    exclusions: store.profile.exclusions, blocked: store.blocked, experience: store.profile.experience, floorOk: store.profile.floorOk, recent, seed, regionCap,
-  }), [minutes, focus, posMode, intensity, energy, store.profile, store.blocked, recent, seed, regionCap]);
+    exclusions: store.profile.exclusions, blocked: store.blocked, experience: store.profile.experience, floorOk: store.profile.floorOk, recent, seed, regionCap, weekRegions: focus === "ganzkoerper" ? weekRegions : undefined,
+  }), [minutes, focus, posMode, intensity, energy, store.profile, store.blocked, recent, seed, regionCap, weekRegions]);
   const base = useMemo(() => generate(input), [input]);
   useEffect(() => { setSwaps({}); }, [base]);
   const routine: Routine = useMemo(() => {
@@ -854,6 +917,15 @@ export function HomePage() {
                 </div>
               </div>
               <Field label="Persönliches Wochenziel">{[5, 8, 10, 15].map((g) => <Chip key={g} pressed={store.weeklyGoal === g} onClick={() => setStore((s) => ({ ...s, weeklyGoal: g }))}>{g}</Chip>)}</Field>
+              <div>
+                <p className="text-sm font-medium">Vielfalt: {AREA_GROUPS.filter((g) => g.regions.some((r) => weekRegions.includes(r))).length} von {AREA_GROUPS.length} Körperbereichen</p>
+                <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+                  {AREA_GROUPS.map((g) => {
+                    const done = g.regions.some((r) => weekRegions.includes(r));
+                    return <li key={g.label} className={cn("rounded-full border px-2.5 py-0.5", done ? "border-primary" : "border-neutral-500")}>{done ? "✓ " : ""}{g.label}<span className="sr-only">{done ? " – diese Woche bewegt" : " – noch offen"}</span></li>;
+                  })}
+                </ul>
+              </div>
               <BodyMap secs={weekSecs} title="Bewegte Regionen diese Woche" />
             </div>
             <div className="space-y-3">
@@ -914,11 +986,11 @@ export function HomePage() {
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Alle Daten löschen?</DialogTitle>
-                  <DialogDescription>Profil, Verlauf, Sperrliste und Erinnerungen werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.</DialogDescription>
+                  <DialogDescription>Profil, Verlauf, Sperrliste, Erinnerungen und Prüfvermerke werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.</DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="gap-2 sm:gap-2">
                   <Button variant="outline" onClick={() => setConfirmReset(false)}>Abbrechen</Button>
-                  <Button variant="destructive" onClick={() => { localStorage.removeItem(KEY); setStore(DEFAULT); setConfirmReset(false); setTab("jetzt"); }}>Alles löschen</Button>
+                  <Button variant="destructive" onClick={() => { Object.keys(localStorage).filter((k) => k.startsWith("movelet:")).forEach((k) => localStorage.removeItem(k)); setStore(DEFAULT); setConfirmReset(false); setTab("jetzt"); }}>Alles löschen</Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>

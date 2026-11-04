@@ -2,7 +2,7 @@
 // Start: bun qa/safety-check.ts   (Exit-Code 0 = alle Prüfungen bestanden)
 import { readFileSync } from "node:fs";
 import {
-  EXERCISES, alternative, generate, hardExclusion,
+  EXERCISES, MAX_POS_CHANGES, alternative, generate, hardExclusion,
   type Equip, type GenInput, type PosMode, type Region, type Tag,
 } from "../src/data/movelet";
 
@@ -11,7 +11,6 @@ const FOCI: Region[] = ["ganzkoerper", "nacken", "schultern", "bws", "ruecken", 
 const POS: PosMode[] = ["sitzen", "stehen", "gemischt"];
 const EQ: Equip[] = ["stuhl", "tisch", "wand", "band", "hantel", "matte", "rolle", "ball"];
 const TAGS: Tag[] = ["kein_boden", "nicht_knien", "knie_schonen", "kein_ueberkopf", "schulter_schonen", "handgelenke_schonen", "kein_einbeinstand", "keine_rumpfbeuge", "nacken_sanft", "keine_schnellen"];
-const MAX_POS_CHANGES: Record<number, number> = { 2: 0, 3: 1, 5: 1, 8: 2, 10: 2, 15: 3, 20: 3 };
 
 let s = 12345;
 const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -53,7 +52,7 @@ for (let n = 0; n < N; n++) {
   const ids = rt.items.map((x) => x.ex.id).filter((id) => id !== "EX-042");
   if (new Set(ids).size !== ids.length) fail("H12 Doppelung", `${ids.join(",")} (${ctx})`);
   for (let k = 1; k < rt.items.length; k++) if (Math.abs(rt.items[k].ex.int - rt.items[k - 1].ex.int) > 1) fail("14.7 Intensitätssprung", `${ctx}`);
-  const changes = rt.items.filter((x, k) => k > 0 && x.transition === 10).length;
+  const changes = rt.items.filter((x, k) => k > 0 && x.pos !== rt.items[k - 1].pos).length;
   if (changes > MAX_POS_CHANGES[i.minutes]) warn["14.6 mehr Positionswechsel als vorgesehen"] = (warn["14.6 mehr Positionswechsel als vorgesehen"] ?? 0) + 1;
   // Alternativen respektieren harte Regeln
   rt.items.forEach((_, k) => {
