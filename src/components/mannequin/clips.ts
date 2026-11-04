@@ -305,10 +305,79 @@ export const CLIPS: Record<string, Clip> = {
     { chestScale: 1.07, j: { lClav: [0, 0, 5], rClav: [0, 0, -5], head: [-4, 0, 0] } },
     { chestScale: 1 },
   ], peak: 1 },
+  // ── Paket 2 ──
+  "EX-065": { base: "stand", view: "high", dur: [1.6, 1.4, 1.6, 0.5], mirror: true, ground: true, keys: [
+    { j: { ...crossed, ...hips([-6, 0, 6], 8) } }, { j: { ...crossed, ...hips([-6, 0, 6], 8), chest: [0, 34, 0], spine: [0, 14, 0], head: [0, 20, 0] } }, { j: { ...crossed, ...hips([-6, 0, 6], 8), chest: [0, 34, 0], spine: [0, 14, 0], head: [0, 20, 0] } }, { j: { ...crossed, ...hips([-6, 0, 6], 8) } },
+  ], peak: 1 },
+  "EX-066": { base: "sit", view: "front", dur: [1.4, 2.0, 1.4, 0.4], mirror: true, props: ["chair"], keys: [
+    {}, { j: { lShoulder: [0, 0, 165], lElbow: [0, 0, 10], spine: [0, 0, 12], chest: [0, 0, 14], head: [0, 0, 6] } }, { j: { lShoulder: [0, 0, 165], lElbow: [0, 0, 10], spine: [0, 0, 12], chest: [0, 0, 14], head: [0, 0, 6] } }, {},
+  ], peak: 1 },
+  "EX-067": { base: "stand", view: "side", dur: 0.75, mirror: true, ground: true, props: ["desk"], keys: [
+    { j: { lHip: [-38, 0, 2], lKnee: [12, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } }, { j: { lHip: [16, 0, 2], lKnee: [12, 0, 0], lAnkle: [12, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+  ] },
+  "EX-068": { base: "stand", view: "front", dur: 0.75, mirror: true, ground: true, props: ["desk"], keys: [
+    { j: { lHip: [-10, 0, 26], lKnee: [6, 0, 0], ...arms([-40, 0, 10], [-30, 0, 0]) } }, { j: { lHip: [-14, 0, -14], lKnee: [6, 0, 0], ...arms([-40, 0, 10], [-30, 0, 0]) } },
+  ] },
+  "EX-069": { base: "stand", view: "side", dur: [1.6, 2.4, 1.2], mirror: true, ground: true, props: ["wall"], keys: [
+    { root: { rx: 6, z: 0.38 }, j: { ...arms([-72, 0, 10], [-12, 0, 0]), rHip: [-32, 0, -2], rKnee: [36, 0, 0], rAnkle: [-12, 0, 0], lHip: [14, 0, 2], lKnee: [0, 0, 0], lAnkle: [-26, 0, 0] } },
+    { root: { rx: 6, z: 0.38 }, j: { ...arms([-72, 0, 10], [-4, 0, 0]), rHip: [-36, 0, -2], rKnee: [44, 0, 0], rAnkle: [-16, 0, 0], lHip: [16, 0, 2], lKnee: [0, 0, 0], lAnkle: [-30, 0, 0] } },
+    { root: { rx: 6, z: 0.38 }, j: { ...arms([-72, 0, 10], [-12, 0, 0]), rHip: [-32, 0, -2], rKnee: [36, 0, 0], rAnkle: [-12, 0, 0], lHip: [14, 0, 2], lKnee: [0, 0, 0], lAnkle: [-26, 0, 0] } },
+  ], peak: 1 },
+  "EX-070": { base: "stand", view: "front", dur: 0.35, keys: [
+    { j: { ...arms([-16, 0, 84], [0, 0, 0]) } }, { j: { ...arms([0, 0, 96], [0, 0, 0]) } }, { j: { ...arms([16, 0, 84], [0, 0, 0]) } }, { j: { ...arms([0, 0, 72], [0, 0, 0]) } },
+  ], peak: 1 },
+  "EX-071": { base: "stand", view: "three", dur: [1.6, 2.4, 1.6, 0.6], mirror: true, keys: [
+    {}, { j: { neck: [16, -8, -10], head: [22, -26, -10], rClav: [0, 0, 4] } }, { j: { neck: [16, -8, -10], head: [22, -26, -10], rClav: [0, 0, 4] } }, {},
+  ] },
+  "EX-072": { base: "stand", view: "side", dur: [1.4, 2.0, 1.4, 0.4], keys: [
+    { j: { ...arms([10, 0, 8], [-10, 0, 0]) } }, { j: { ...arms([34, 0, -14], [-10, 0, 0]), lClav: [0, 14, -2], rClav: [0, -14, 2], chest: [-10, 0, 0], head: [-4, 0, 0] } }, { j: { ...arms([34, 0, -14], [-10, 0, 0]), lClav: [0, 14, -2], rClav: [0, -14, 2], chest: [-10, 0, 0], head: [-4, 0, 0] } }, { j: { ...arms([10, 0, 8], [-10, 0, 0]) } },
+  ], peak: 1 },
+  "EX-073": { base: "stand", view: "side", dur: [1.4, 1.2, 1.4, 0.4], ground: true, keys: [
+    { j: { ...handsOnHips } }, { root: { z: 0.03 }, j: { ...handsOnHips, spine: [-12, 0, 0], chest: [-10, 0, 0], neck: [-4, 0, 0], ...hips([6, 0, 6], 4) } }, { root: { z: 0.03 }, j: { ...handsOnHips, spine: [-12, 0, 0], chest: [-10, 0, 0], neck: [-4, 0, 0], ...hips([6, 0, 6], 4) } }, { j: { ...handsOnHips } },
+  ], peak: 1 },
+  "EX-074": { base: "stand", view: "front", dur: [2.2, 2.2], ground: true, props: ["desk"], keys: [
+    { root: { x: 0.01 }, j: { lHip: [-12, 0, -5], rHip: [8, 0, 5], lAnkle: [10, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } }, { root: { x: -0.01, rz: 1 }, j: { lHip: [-12, 0, -5], rHip: [8, 0, 5], lAnkle: [10, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+  ] },
+  "EX-075": { base: "stand", view: "three", dur: [1.0, 1.6, 1.6, 1.0, 0.4], mirror: true, ground: true, props: ["desk"], keys: [
+    { j: { rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+    { root: { x: -0.03 }, j: { lHip: [-20, 0, 0], lKnee: [60, 0, 0], lAnkle: [10, 0, 0], neck: [0, 16, 0], head: [0, 34, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+    { root: { x: -0.03 }, j: { lHip: [-20, 0, 0], lKnee: [60, 0, 0], lAnkle: [10, 0, 0], neck: [0, -16, 0], head: [0, -34, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+    { root: { x: -0.03 }, j: { lHip: [-20, 0, 0], lKnee: [60, 0, 0], lAnkle: [10, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+    { j: { rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+  ], peak: 1 },
+  "EX-076": { base: "stand", view: "front", dur: [1.2, 1.0, 1.4, 0.4], mirror: true, ground: true, props: ["desk"], keys: [
+    { j: { ...arms([-40, 0, 10], [-30, 0, 0]) } }, { root: { x: -0.03 }, j: { lHip: [0, 0, 30], ...arms([-40, 0, 10], [-30, 0, 0]), spine: [0, 0, -3] } }, { root: { x: -0.03 }, j: { lHip: [0, 0, 30], ...arms([-40, 0, 10], [-30, 0, 0]), spine: [0, 0, -3] } }, { j: { ...arms([-40, 0, 10], [-30, 0, 0]) } },
+  ], peak: 1 },
+  "EX-077": { base: "stand", view: "three", dur: 0.8, ground: true, keys: [
+    { j: { lHip: [-95, 0, -6], lKnee: [90, 0, 0], ...arms([-10, 0, 120], [0, 0, 120]), rShoulder: [-60, 0, -40], rElbow: [0, 0, -120], chest: [40, 35, 0], spine: [20, 18, 0] } },
+    { j: { rHip: [-95, 0, 6], rKnee: [90, 0, 0], ...arms([-10, 0, 120], [0, 0, 120]), lShoulder: [-60, 0, 40], lElbow: [0, 0, 120], chest: [40, -35, 0], spine: [20, -18, 0] } },
+  ] },
+  "EX-078": { base: "stand", view: "side", dur: [1.4, 1.4], ground: true, props: ["desk"], keys: [
+    { root: { z: 0.05 }, j: { lAnkle: [-6, 0, 0], rAnkle: [-6, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } }, { root: { z: -0.04 }, j: { lAnkle: [5, 0, 0], rAnkle: [5, 0, 0], rShoulder: [-35, 0, -10], rElbow: [-30, 0, 0] } },
+  ] },
+  "EX-079": { base: "stand", view: "three", dur: 0.8, ground: true, keys: [
+    { j: { lHip: [-20, 0, -3], lKnee: [24, 0, 0], rHip: [8, 0, 3], rKnee: [6, 0, 0], ...arms([12, 0, 22], [-15, 0, 0]) } },
+    { j: { rHip: [-20, 0, 3], rKnee: [24, 0, 0], lHip: [8, 0, -3], lKnee: [6, 0, 0], ...arms([12, 0, 22], [-15, 0, 0]) } },
+  ] },
+  "EX-080": { base: "stand", view: "close", dur: [1.4, 2.2, 1.4], keys: [
+    { j: { ...arms([-50, -38, 16], [-100, 0, 0]) } }, { j: { ...arms([-28, -50, 30], [-118, 0, 0]), lWrist: [-30, 0, 0], rWrist: [-30, 0, 0] } }, { j: { ...arms([-50, -38, 16], [-100, 0, 0]) } },
+  ], peak: 1 },
+  "EX-081": { base: "stand", view: "close", dur: [0.7, 0.7, 0.7], keys: [
+    { j: { ...arms([-50, 0, 12], [-62, 0, 0]) }, handScale: 1.18 }, { j: { ...arms([-50, 0, 12], [-62, 0, 0]), lWrist: [6, 0, 0], rWrist: [6, 0, 0] }, handScale: 0.95 }, { j: { ...arms([-50, 0, 12], [-62, 0, 0]) }, handScale: 0.8 },
+  ] },
+  "EX-082": { base: "stand", view: "close", dur: 0.9, keys: [
+    { j: { ...arms([-6, 0, 8], [-90, 0, 0]), lWrist: [0, 70, 0], rWrist: [0, -70, 0] } }, { j: { ...arms([-6, 0, 8], [-90, 0, 0]), lWrist: [0, -70, 0], rWrist: [0, 70, 0] } },
+  ] },
+  "EX-083": { base: "sit", view: "side", dur: [1.0, 1.2], props: ["chair", "dumbbells"], keys: [
+    { j: { lWrist: [-35, 0, 0], rWrist: [-35, 0, 0] } }, { j: { lWrist: [40, 0, 0], rWrist: [40, 0, 0] } },
+  ] },
+  "EX-084": { base: "stand", view: "front", dur: 0.18, keys: [
+    { j: { ...arms([-22, 0, 12], [-35, 0, 0]), lWrist: [28, 0, 0], rWrist: [28, 0, 0] } }, { j: { ...arms([-24, 0, 12], [-35, 0, 0]), lWrist: [-28, 0, 0], rWrist: [-28, 0, 0] } },
+  ] },
 };
 
 /** Sitzend ausführbare Übungen, die als Steh-Clip definiert sind, im Sitz-Modus auf den Stuhl setzen. */
-export const SEATED_OK = new Set(["EX-045", "EX-046", "EX-048", "EX-049", "EX-050", "EX-006", "EX-009", "EX-010", "EX-011", "EX-012", "EX-013", "EX-014", "EX-016", "EX-020", "EX-024", "EX-025", "EX-026", "EX-038", "EX-039", "EX-040", "EX-042"]);
+export const SEATED_OK = new Set(["EX-070", "EX-071", "EX-072", "EX-080", "EX-081", "EX-082", "EX-084", "EX-045", "EX-046", "EX-048", "EX-049", "EX-050", "EX-006", "EX-009", "EX-010", "EX-011", "EX-012", "EX-013", "EX-014", "EX-016", "EX-020", "EX-024", "EX-025", "EX-026", "EX-038", "EX-039", "EX-040", "EX-042"]);
 
 export function clipFor(id: string, seated: boolean): { clip: Clip; base: Pose } | null {
   const clip = CLIPS[id];
