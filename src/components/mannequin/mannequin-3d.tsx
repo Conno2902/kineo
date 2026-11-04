@@ -204,6 +204,15 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       }
       const band = (a: () => THREE.Vector3, b: () => THREE.Vector3) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 10), bandMat); m.castShadow = true; propGroup.add(m); bands.push({ mesh: m, a, b }); };
       if (ps.has("band")) band(handPoint(rig.handL), handPoint(rig.handR));
+      if (ps.has("footBand")) {
+        const foot = (a: THREE.Object3D) => () => a.localToWorld(new THREE.Vector3(0, -0.06, 0.06));
+        band(handPoint(rig.handL), foot(rig.joints.lAnkle)); band(handPoint(rig.handR), foot(rig.joints.rAnkle));
+      }
+      if (ps.has("backBand")) {
+        const back = (x: number) => () => rig.chestMesh.localToWorld(new THREE.Vector3(x, 0.16, -0.13));
+        band(handPoint(rig.handL), back(0.12)); band(handPoint(rig.handR), back(-0.12));
+        band(back(0.12), back(-0.12));
+      }
       if (ps.has("anchorBand")) {
         const anchor = () => new THREE.Vector3(0, 1.3, 1.25);
         box(0.06, 0.06, 0.06, 0, 1.3, 1.25); box(0.9, 2.1, 0.05, 0, 1.05, 1.3, glassMat);

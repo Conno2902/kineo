@@ -71,8 +71,10 @@ function useStore() {
   return [store, setStore] as const;
 }
 
-interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string }
+interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string; posMode?: PosMode; discreet?: boolean; goal?: "kraft" }
 const PRESETS: Preset[] = [
+  { id: "meeting-live", title: "Im Meeting", desc: "Unauffällig im Sitzen, auch mit Kamera", minutes: 3, focus: "ganzkoerper", energy: "normal", icon: Eye, glow: "linear-gradient(135deg,#5ee7ff,#2b8cff)", posMode: "sitzen", discreet: true },
+  { id: "kraft", title: "Kraft-Snack", desc: "Kurze Kräftigung, ideal mit Band", minutes: 3, focus: "schultern", energy: "normal", icon: Gauge, glow: "linear-gradient(135deg,#ff8a5e,#ff3d77)", goal: "kraft" },
   { id: "nacken", title: "Nacken-Reset", desc: "Verspannungen vom Bildschirm lösen", minutes: 2, focus: "nacken", energy: "normal", icon: RotateCcw, glow: "linear-gradient(135deg,#5ee7ff,#8b7bff)" },
   { id: "meeting", title: "Nach dem Meeting", desc: "Aufstehen, Brustkorb öffnen, durchatmen", minutes: 3, focus: "bws", energy: "normal", icon: Activity, glow: "linear-gradient(135deg,#f2a23a,#ff5e7a)" },
   { id: "boost", title: "Energie-Boost", desc: "Kreislauf anregen gegen das Tief", minutes: 5, focus: "ganzkoerper", energy: "munter", icon: Zap, glow: "linear-gradient(135deg,#ffd28a,#f2a23a)" },
@@ -630,6 +632,9 @@ const SOURCES: Record<string, string> = {
   "SRC-11": "Konrad et al. 2024, J Sport Health Sci: Dehnen und Beweglichkeit (Metaanalyse)",
   "SRC-14": "Chen et al. 2018, Phys Ther: Übungen am Arbeitsplatz bei Nackenbeschwerden (Metaanalyse)",
   "SRC-20": "BAuA: Mehr Gesundheit im Büro durch Sitz-Steh-Dynamik (Praxisleitfaden)",
+  "SRC-21": "Andersen et al. 2011, Pain: Täglich 2 oder 12 Minuten Krafttraining mit elastischem Band bei Nacken-/Schulterbeschwerden (RCT)",
+  "SRC-22": "Andersen et al. 2012, Br J Sports Med: Verteilung von 1 Stunde Krafttraining pro Woche bei Büroangestellten (RCT)",
+  "SRC-23": "Waongenngarm et al. 2018, Appl Ergon: Pausen bei Büroarbeit (systematische Übersicht)",
 };
 const DIRECT_E1 = new Set(["EX-001", "EX-003", "EX-004", "EX-005", "EX-006"]);
 function sourcesFor(ex: Exercise): string[] {
@@ -638,6 +643,9 @@ function sourcesFor(ex: Exercise): string[] {
   if (ex.cat === "Dehnung") out.push("SRC-11");
   if (ex.cat === "leichte Kräftigung" && ex.regions.some((r) => r === "schultern" || r === "nacken")) out.push("SRC-14");
   if (ex.cat === "Haltungswechsel") out.push("SRC-20");
+  if (ex.cat === "leichte Kräftigung" && ex.req.includes("band")) out.push("SRC-21");
+  if (ex.cat === "leichte Kräftigung") out.push("SRC-22");
+  if (ex.discreet) out.push("SRC-23");
   return out;
 }
 
@@ -649,6 +657,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const [fEq, setFEq] = useState<"alle" | "ohne" | "mit">("alle");
   const [fLen, setFLen] = useState<"alle" | "kurz" | "mittel" | "lang">("alle");
   const [favOnly, setFavOnly] = useState(false);
+  const [discreetOnly, setDiscreetOnly] = useState(false);
   const [q, setQ] = useState("");
   const [region, setRegion] = useState<Region | "alle">(initialRegion);
   const [sel, setSel] = useState<string>(initialSel);
@@ -657,6 +666,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
     && (fEq === "alle" || (fEq === "ohne" ? e.req.length === 0 : e.req.length > 0))
     && (fLen === "alle" || (fLen === "kurz" ? itemSecs(e) <= 30 : fLen === "mittel" ? itemSecs(e) > 30 && itemSecs(e) <= 60 : itemSecs(e) > 60))
     && (!favOnly || favorites.includes(e.id))
+    && (!discreetOnly || !!e.discreet)
     && (q.trim() === "" || `${e.de} ${e.en} ${e.cat} ${catLabel(e.cat)}`.toLowerCase().includes(q.trim().toLowerCase())));
   const ex = EXERCISES.find((e) => e.id === sel) ?? list[0];
   const reason = ex ? hardExclusion(ex, input) : null;
@@ -687,7 +697,10 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
         </details>
         <div className="mt-3 flex items-center justify-between">
           <p className="text-xs tabular-nums text-foreground/75" role="status">{list.length} {tr("Übungen")}</p>
+          <span className="flex gap-1.5">
+          <Toggle pressed={discreetOnly} onClick={() => setDiscreetOnly((v) => !v)}><Eye className="size-3.5" aria-hidden="true" />{tr("Meeting-tauglich")}</Toggle>
           <Toggle pressed={favOnly} onClick={() => setFavOnly((v) => !v)}><Heart className={cn("size-3.5", favOnly && "fill-current")} aria-hidden="true" />{tr("Favoriten")}</Toggle>
+          </span>
         </div>
         <ul className="-mx-1 mt-2 flex-1 space-y-1 overflow-auto px-1">
           {list.map((e) => {
@@ -715,7 +728,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
           </div>
           <Panel className="space-y-5 p-5">
             <div>
-              <Eyebrow>{catLabel(ex.cat)} · {ex.id}</Eyebrow>
+              <Eyebrow>{catLabel(ex.cat)} · {ex.id}{ex.discreet ? ` · ${tr("Meeting-tauglich")}` : ""}</Eyebrow>
               <h2 id="ex-h" className="mt-1 text-2xl font-semibold tracking-tight">{exName(ex)}</h2>
               <p className="text-sm text-foreground/80">{getLang() === "en" ? ex.de : ex.en}</p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -1071,7 +1084,7 @@ export function HomePage() {
               {PRESETS.map((pr) => (
                 <li key={pr.id} className="w-[200px] shrink-0">
                   <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
-                    onClick={() => { setMinutes(pr.minutes); setFocus(pr.focus); setEnergy(pr.energy); setView({ kind: "player" }); }}
+                    onClick={() => setView({ kind: "player", custom: generate({ ...input, minutes: pr.minutes, focus: pr.focus, energy: pr.energy, posMode: pr.posMode ?? input.posMode, discreet: pr.discreet, goal: pr.goal, seed: Math.floor(Math.random() * 1e6) }) })}
                     className="mv-tilt mv-glow-card group relative flex h-full w-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
                     <span className="absolute -right-6 -top-6 size-20 rounded-full opacity-40 blur-2xl transition-opacity group-hover:opacity-80" style={{ background: pr.glow }} aria-hidden="true" />
                     <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: pr.glow }} aria-hidden="true"><pr.icon className="size-5" /></span>
