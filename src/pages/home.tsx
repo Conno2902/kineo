@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
-  Activity, AlertTriangle, BellRing, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info,
+  Activity, AlertTriangle, Award, BellRing, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info,
   PictureInPicture2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,10 +17,24 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import { Mannequin3D, type View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
+import { useThemePref, type ThemePref } from "@/lib/theme";
+import { prefersReduced } from "@/lib/motion";
+import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
+import { CalendarPlanner } from "@/components/calendar-planner";
+import { BRAND } from "@/lib/brand";
+import { BrandMark, BrandWordmark } from "@/components/brand-logo";
+import { BreathOrb, Celebration, CountUp, StartCountdown } from "@/components/effects";
+import { CommandPalette, type PaletteItem } from "@/components/command-palette";
+import { RoutineBuilder } from "@/components/routine-builder";
+import { OnboardingTour, ShortcutHelp } from "@/components/onboarding-tour";
+import { useBusyDay } from "@/lib/outlook-calendar";
+import { suggestBreaks } from "@/lib/slots";
+import { dayKey, effectiveSlots, readLen, readMode, readOwn } from "@/lib/own-slots";
+import { activityGrid, goalWeekStreak, milestones, workdayStreak } from "@/lib/achievements";
 import { Eyebrow, Panel, RingTimer, Segmented, Stat, Toggle, ToggleGroupField } from "@/components/movelet-ui";
 import { cn } from "@/lib/utils";
 import {
-  AREA_GROUPS, DETAILS, EQUIP_LABEL, EXERCISES, REGION_LABEL, TAG_LABEL, alternative, fmt, generate, hardExclusion,
+  AREA_GROUPS, EXERCISES, buildCustomRoutine, itemSecs, type Pos, REGION_LABEL, TAG_LABEL, alternative, fmt, generate, hardExclusion,
   type Equip, type Exercise, type GenInput, type Item, type PosMode, type Region, type Routine, type Tag,
 } from "@/data/movelet";
 
@@ -27,9 +42,10 @@ import {
 
 interface Profile { posMode: PosMode; equipment: Equip[]; chairStable: boolean; experience: 1 | 2 | 3; exclusions: Tag[]; floorOk: boolean }
 interface Entry { at: string; minutes: number; ids: string[]; completed: boolean; fit?: "nein" | "teils" | "ja"; intensity?: "zu leicht" | "passend" | "zu viel"; complaint?: boolean }
-interface Reminders { on: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
+interface Reminders { on: boolean; calendar?: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
 interface Adapt { intensity: 1 | 2 | 3; regionLowUntil: Partial<Record<Region, string>>; dismissedOffer?: string }
-interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt }
+interface CustomRoutine { id: string; name: string; ids: string[] }
+interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; a11y: { reduceMotion: boolean; largeText: boolean } }
 
 const KEY = "movelet:v1";
 const DEFAULT: Store = {
@@ -39,6 +55,11 @@ const DEFAULT: Store = {
   history: [],
   reminders: { on: false, mode: "zeiten", times: ["10:00", "13:00", "16:00"], interval: 60, max: 4, from: "08:30", to: "17:30" },
   weeklyGoal: 8,
+  favorites: [],
+  customRoutines: [],
+  workdays: [1, 2, 3, 4, 5],
+  lunch: { on: true, from: "12:00", to: "13:00" },
+  a11y: { reduceMotion: false, largeText: false },
   adapt: { intensity: 1, regionLowUntil: {} },
 };
 
@@ -50,6 +71,15 @@ function useStore() {
   return [store, setStore] as const;
 }
 
+interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string }
+const PRESETS: Preset[] = [
+  { id: "nacken", title: "Nacken-Reset", desc: "Verspannungen vom Bildschirm lösen", minutes: 2, focus: "nacken", energy: "normal", icon: RotateCcw, glow: "linear-gradient(135deg,#5ee7ff,#8b7bff)" },
+  { id: "meeting", title: "Nach dem Meeting", desc: "Aufstehen, Brustkorb öffnen, durchatmen", minutes: 3, focus: "bws", energy: "normal", icon: Activity, glow: "linear-gradient(135deg,#f2a23a,#ff5e7a)" },
+  { id: "boost", title: "Energie-Boost", desc: "Kreislauf anregen gegen das Tief", minutes: 5, focus: "ganzkoerper", energy: "munter", icon: Zap, glow: "linear-gradient(135deg,#ffd28a,#f2a23a)" },
+  { id: "ruecken", title: "Rücken entlasten", desc: "Mobilisieren nach langem Sitzen", minutes: 5, focus: "ruecken", energy: "normal", icon: Shuffle, glow: "linear-gradient(135deg,#7cf5b0,#2bb3a3)" },
+  { id: "hand", title: "Hände & Handgelenke", desc: "Für viel Tippen und Maus", minutes: 2, focus: "handgelenke", energy: "normal", icon: Feather, glow: "linear-gradient(135deg,#ff9ad5,#8b7bff)" },
+  { id: "feierabend", title: "Feierabend-Entspannung", desc: "Runterfahren und abschalten", minutes: 5, focus: "entspannung", energy: "erschoepft", icon: Flame, glow: "linear-gradient(135deg,#8b7bff,#3b4cca)" },
+];
 const DURATIONS = [2, 3, 5, 8, 10, 15, 20];
 const FOCI: Region[] = ["ganzkoerper", "nacken", "schultern", "bws", "ruecken", "handgelenke", "huefte", "beine", "sprunggelenke", "entspannung"];
 const ALL_EQUIP: Equip[] = ["stuhl", "tisch", "wand", "band", "hantel", "matte", "rolle", "ball"];
@@ -76,21 +106,21 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
   const [ghost, setGhost] = useState(true);
   useEffect(() => { setView(undefined); }, [ex.id]);
   return (
-    <div className={cn("mv-stage relative overflow-hidden rounded-2xl border border-white/10", className)}>
+    <div className={cn("mv-stage dark relative overflow-hidden rounded-2xl border border-line text-foreground", className)}>
       <Mannequin3D exerciseId={ex.id} regions={ex.regions} seated={seated} view={view} speed={speed} playing={playing} still={still} ghost={ghost} onCycle={onCycle}
-        label={`Animation: ${ex.de}. ${ex.steps.join(" ")}`} className="absolute inset-0" />
+        label={`Animation: ${exName(ex)}. ${exSteps(ex).join(" ")}`} className="absolute inset-0" />
       <div className={cn("absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2", compact && "inset-x-2 bottom-2")}>
-        <div className="flex gap-1 rounded-xl border border-white/10 bg-black/45 p-1 backdrop-blur" role="group" aria-label="Kameraansicht">
+        <div className="flex gap-1 rounded-xl border border-line bg-black/45 p-1 backdrop-blur" role="group" aria-label={tr("Kameraansicht")}>
           {(["three", "front", "side", "high"] as CamView[]).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(view === v ? undefined : v)}
-              className={cn("h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", view === v ? "bg-white/15 text-foreground" : "text-foreground/80 hover:text-foreground")}>
-              {VIEW_LABEL[v]}
+              className={cn("h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", view === v ? "bg-fill text-foreground" : "text-foreground/80 hover:text-foreground")}>
+              {tr(VIEW_LABEL[v])}
             </button>
           ))}
         </div>
         <button type="button" aria-pressed={ghost} onClick={() => setGhost((g) => !g)}
-          className={cn("flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-black/45 px-3 text-xs font-medium backdrop-blur focus-visible:outline-2 focus-visible:outline-ring", ghost ? "text-foreground" : "text-foreground/80")}>
-          <Eye className="size-3.5" aria-hidden="true" />Zielposition
+          className={cn("flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium backdrop-blur focus-visible:outline-2 focus-visible:outline-ring", ghost ? "text-foreground" : "text-foreground/80")}>
+          <Eye className="size-3.5" aria-hidden="true" />{tr("Zielposition")}
         </button>
       </div>
     </div>
@@ -98,17 +128,17 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
 }
 
 /** Körperkarte: Anteil der Bewegungszeit je Region (Farbe ist hier die Information). */
-function BodyMap({ secs, title }: { secs: Partial<Record<Region, number>>; title: string }) {
+function BodyMap({ secs, title, onPick }: { secs: Partial<Record<Region, number>>; title: string; onPick?: (r: Region) => void }) {
   const max = Math.max(1, ...Object.values(secs).map((v) => v ?? 0));
   const op = (r: Region) => 0.1 + 0.9 * ((secs[r] ?? 0) / max);
-  const shape = (r: Region, el: ReactNode) => <g key={r} style={{ opacity: op(r) }} className="fill-primary">{el}</g>;
+  const shape = (r: Region, el: ReactNode) => <g key={r} style={{ opacity: op(r) }} onClick={onPick ? () => onPick(r) : undefined} className={cn("fill-primary transition-opacity", onPick && "cursor-pointer hover:!opacity-100")}>{el}</g>;
   const rows = (Object.keys(REGION_LABEL) as Region[]).filter((r) => (secs[r] ?? 0) > 0).sort((a, b) => (secs[b] ?? 0) - (secs[a] ?? 0));
   return (
     <figure className="flex items-start gap-5">
       <svg viewBox="0 0 120 230" className="h-52 w-auto shrink-0" role="img" aria-labelledby="bm-t bm-d">
         <title id="bm-t">{title}</title>
-        <desc id="bm-d">{rows.length ? rows.map((r) => `${REGION_LABEL[r]} ${fmt(secs[r] ?? 0)}`).join(", ") : "Noch keine Bewegungszeit"}</desc>
-        <g className="fill-none stroke-white/20" strokeWidth="1.5">
+        <desc id="bm-d">{rows.length ? rows.map((r) => `${regionLabel(r)} ${fmt(secs[r] ?? 0)}`).join(", ") : tr("Noch keine Bewegungszeit")}</desc>
+        <g className="fill-none stroke-line-strong" strokeWidth="1.5">
           <circle cx="60" cy="22" r="14" /><path d="M36 48h48l8 70H28z" /><path d="M40 120h40l-4 100H44z" />
         </g>
         {shape("nacken", <rect x="53" y="36" width="14" height="10" rx="3" />)}
@@ -119,19 +149,24 @@ function BodyMap({ secs, title }: { secs: Partial<Record<Region, number>>; title
         {shape("huefte", <rect x="38" y="114" width="44" height="16" rx="4" />)}
         {shape("beine", <g><rect x="42" y="132" width="16" height="70" rx="5" /><rect x="62" y="132" width="16" height="70" rx="5" /></g>)}
         {shape("sprunggelenke", <g><rect x="42" y="204" width="16" height="12" rx="3" /><rect x="62" y="204" width="16" height="12" rx="3" /></g>)}
-        <path d="M30 48l-12 70M90 48l12 70" className="stroke-white/20" strokeWidth="6" strokeLinecap="round" />
+        <path d="M30 48l-12 70M90 48l12 70" className="stroke-line-strong" strokeWidth="6" strokeLinecap="round" />
       </svg>
       <figcaption className="min-w-0 flex-1">
         <p className="mb-2 text-sm font-medium">{title}</p>
-        {rows.length === 0 ? <p className="text-sm">Noch keine Bewegungszeit.</p> : (
+        {rows.length === 0 ? <p className="text-sm">{tr("Noch keine Bewegungszeit.")}</p> : (
           <ul className="space-y-1.5 text-sm">
             {rows.map((r) => (
-              <li key={r} className="flex justify-between gap-3 border-b border-white/10 pb-1.5">
-                <span>{REGION_LABEL[r]}</span><span className="tabular-nums">{fmt(secs[r] ?? 0)}</span>
+              <li key={r} className="border-b border-line pb-1.5">
+                {onPick ? (
+                  <button type="button" onClick={() => onPick(r)} className="flex w-full justify-between gap-3 rounded text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
+                    <span>{regionLabel(r)}</span><span className="tabular-nums">{fmt(secs[r] ?? 0)}</span>
+                  </button>
+                ) : (<span className="flex justify-between gap-3"><span>{regionLabel(r)}</span><span className="tabular-nums">{fmt(secs[r] ?? 0)}</span></span>)}
               </li>
             ))}
           </ul>
         )}
+        {onPick && <p className="mt-2 text-xs text-foreground/75">{tr("Region antippen, um passende Übungen zu sehen.")}</p>}
       </figcaption>
     </figure>
   );
@@ -149,60 +184,60 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:py-14">
       <div className="flex flex-col">
-        <div className="mb-8 flex items-center gap-3"><Logo /><span className="text-lg font-semibold tracking-tight">Movelet</span></div>
-        <ol className="mb-8 flex gap-2" aria-label="Fortschritt">
-          {["Sicherheit", "Deine Bedingungen", "Vermeiden"].map((s, k) => (
-            <li key={s} aria-current={k === step ? "step" : undefined} className={cn("h-1 flex-1 rounded-full transition-colors", k <= step ? "bg-primary shadow-[0_0_12px_var(--primary)]" : "bg-white/10")}>
+        <div className="mb-8 flex items-center gap-3"><BrandMark className="size-11" /><BrandWordmark /></div>
+        <ol className="mb-8 flex gap-2" aria-label={tr("Fortschritt")}>
+          {[tr("Sicherheit"), tr("Deine Bedingungen"), tr("Vermeiden")].map((s, k) => (
+            <li key={s} aria-current={k === step ? "step" : undefined} className={cn("h-1 flex-1 rounded-full transition-colors", k <= step ? "bg-primary shadow-[0_0_12px_var(--primary)]" : "bg-track")}>
               <span className="sr-only">{s}</span>
             </li>
           ))}
         </ol>
         {step === 0 && (
           <section className="space-y-6">
-            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none md:text-4xl">Bewegungspausen, die in deinen Arbeitstag passen</h1>
+            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none md:text-4xl">{tr("Bewegungspausen, die in deinen Arbeitstag passen")}</h1>
             <Panel className="p-5 text-[15px] leading-relaxed">
-              <p className="mb-3 flex items-center gap-2 font-medium"><Info className="size-4 text-primary" aria-hidden="true" />Bevor du startest</p>
-              <p>Movelet bietet sanfte Bewegungspausen für gesunde Erwachsene. Es ersetzt keine ärztliche oder physiotherapeutische Beratung.</p>
-              <p className="mt-2">Starte keine Routine bei akuten Schmerzen, Fieber, frischen Verletzungen oder wenn dir ärztlich von Bewegung abgeraten wurde.</p>
-              <p className="mt-2">Brich sofort ab bei Schmerz, Schwindel, Atemnot, Druck in der Brust, Taubheit oder Kribbeln. Lass anhaltende Beschwerden ärztlich abklären.</p>
+              <p className="mb-3 flex items-center gap-2 font-medium"><Info className="size-4 text-primary" aria-hidden="true" />{tr("Bevor du startest")}</p>
+              <p>{tr("Kineo bietet sanfte Bewegungspausen für gesunde Erwachsene. Es ersetzt keine ärztliche oder physiotherapeutische Beratung.")}</p>
+              <p className="mt-2">{tr("Starte keine Routine bei akuten Schmerzen, Fieber, frischen Verletzungen oder wenn dir ärztlich von Bewegung abgeraten wurde.")}</p>
+              <p className="mt-2">{tr("Brich sofort ab bei Schmerz, Schwindel, Atemnot, Druck in der Brust, Taubheit oder Kribbeln. Lass anhaltende Beschwerden ärztlich abklären.")}</p>
             </Panel>
-            <Button size="lg" className="h-12 px-6 text-base" onClick={() => setStep(1)}>Verstanden</Button>
+            <Button size="lg" className="h-12 px-6 text-base" onClick={() => setStep(1)}>{tr("Verstanden")}</Button>
           </section>
         )}
         {step === 1 && (
           <section className="space-y-6">
-            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Wo und womit bewegst du dich?</h1>
-            <Segmented label="Meistens im" value={p.posMode} onChange={(v) => setP({ ...p, posMode: v })}
-              options={(["sitzen", "stehen", "gemischt"] as PosMode[]).map((m) => ({ value: m, label: POS_LABEL[m] }))} />
-            <ToggleGroupField label="Griffbereit">
-              {ALL_EQUIP.map((e) => <Toggle key={e} pressed={p.equipment.includes(e)} onClick={() => setP({ ...p, equipment: toggle(p.equipment, e) })}>{EQUIP_LABEL[e]}</Toggle>)}
+            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{tr("Wo und womit bewegst du dich?")}</h1>
+            <Segmented label={tr("Meistens im")} value={p.posMode} onChange={(v) => setP({ ...p, posMode: v })}
+              options={(["sitzen", "stehen", "gemischt"] as PosMode[]).map((m) => ({ value: m, label: tr(POS_LABEL[m]) }))} />
+            <ToggleGroupField label={tr("Griffbereit")}>
+              {ALL_EQUIP.map((e) => <Toggle key={e} pressed={p.equipment.includes(e)} onClick={() => setP({ ...p, equipment: toggle(p.equipment, e) })}>{equipLabel(e)}</Toggle>)}
             </ToggleGroupField>
             <div className="flex items-center gap-3">
               <Switch id="chair" checked={p.chairStable} onCheckedChange={(v) => setP({ ...p, chairStable: v, equipment: v && !p.equipment.includes("stuhl") ? [...p.equipment, "stuhl"] : p.equipment })} />
-              <Label htmlFor="chair">Mein Stuhl ist standfest und hat keine Rollen</Label>
+              <Label htmlFor="chair">{tr("Mein Stuhl ist standfest und hat keine Rollen")}</Label>
             </div>
-            <Segmented label="Bewegungserfahrung" value={p.experience} onChange={(v) => setP({ ...p, experience: v })}
-              options={([1, 2, 3] as const).map((x) => ({ value: x, label: ["Wenig", "Mittel", "Viel"][x - 1] }))} />
+            <Segmented label={tr("Bewegungserfahrung")} value={p.experience} onChange={(v) => setP({ ...p, experience: v })}
+              options={([1, 2, 3] as const).map((x) => ({ value: x, label: tr(["Wenig", "Mittel", "Viel"][x - 1]) }))} />
             <div className="flex gap-2">
-              <Button variant="outline" size="lg" onClick={() => setStep(0)}>Zurück</Button>
-              <Button size="lg" onClick={() => setStep(2)}>Weiter</Button>
+              <Button variant="outline" size="lg" onClick={() => setStep(0)}>{tr("Zurück")}</Button>
+              <Button size="lg" onClick={() => setStep(2)}>{tr("Weiter")}</Button>
             </div>
           </section>
         )}
         {step === 2 && (
           <section className="space-y-6">
-            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Gibt es Bewegungen, die du vermeiden möchtest?</h1>
-            <ToggleGroupField label="Freiwillig, jederzeit änderbar">
-              {ALL_TAGS.map((t) => <Toggle key={t} pressed={p.exclusions.includes(t)} onClick={() => setP({ ...p, exclusions: toggle(p.exclusions, t) })}>{TAG_LABEL[t]}</Toggle>)}
+            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{tr("Gibt es Bewegungen, die du vermeiden möchtest?")}</h1>
+            <ToggleGroupField label={tr("Freiwillig, jederzeit änderbar")}>
+              {ALL_TAGS.map((t) => <Toggle key={t} pressed={p.exclusions.includes(t)} onClick={() => setP({ ...p, exclusions: toggle(p.exclusions, t) })}>{tagLabel(t)}</Toggle>)}
             </ToggleGroupField>
             <div className="flex items-center gap-3">
               <Switch id="floor" checked={p.floorOk} disabled={p.exclusions.includes("kein_boden")} onCheckedChange={(v) => setP({ ...p, floorOk: v })} />
-              <Label htmlFor="floor">Bodenübungen auf der Matte sind für mich in Ordnung</Label>
+              <Label htmlFor="floor">{tr("Bodenübungen auf der Matte sind für mich in Ordnung")}</Label>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="lg" onClick={() => setStep(1)}>Zurück</Button>
-              <Button size="lg" onClick={() => onDone(p, true)}><Play aria-hidden="true" />3-Minuten-Routine starten</Button>
-              <Button variant="ghost" size="lg" onClick={() => onDone(p, false)}>Später</Button>
+              <Button variant="outline" size="lg" onClick={() => setStep(1)}>{tr("Zurück")}</Button>
+              <Button size="lg" onClick={() => onDone(p, true)}><Play aria-hidden="true" />{tr("3-Minuten-Routine starten")}</Button>
+              <Button variant="ghost" size="lg" onClick={() => onDone(p, false)}>{tr("Später")}</Button>
             </div>
           </section>
         )}
@@ -212,16 +247,6 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
   );
 }
 
-function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" className="size-9" aria-hidden="true">
-      <defs><linearGradient id="mvg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="var(--primary)" /><stop offset="1" stopColor="oklch(0.62 0.14 40)" /></linearGradient></defs>
-      <rect x="1" y="1" width="30" height="30" rx="9" fill="url(#mvg)" />
-      <circle cx="16" cy="9" r="2.8" className="fill-primary-foreground" />
-      <path d="M8.5 15.5c3.5-2 11.5-2 15 0M16 13.5v6.5l-4.5 6M16 20l4.5 6" className="stroke-primary-foreground" strokeWidth="2.2" strokeLinecap="round" fill="none" />
-    </svg>
-  );
-}
 
 /* ───────────── Player ───────────── */
 
@@ -239,6 +264,7 @@ function Player({
   const [phase, setPhase] = useState<"transition" | "work">("work");
   const [left, setLeft] = useState(routine.items[0]?.secs ?? 0);
   const [running, setRunning] = useState(true);
+  const [intro, setIntro] = useState(() => localStorage.getItem("movelet:countdown") !== "0");
   const [speed, setSpeed] = useState(1);
   const [still, setStill] = useState(false);
   const [complaintOpen, setComplaintOpen] = useState(false);
@@ -270,7 +296,7 @@ function Player({
         }
         w.document.documentElement.className = document.documentElement.className;
         w.document.documentElement.lang = "de";
-        w.document.title = "Movelet";
+        w.document.title = BRAND;
         w.addEventListener("pagehide", () => setPipWin(null), { once: true });
         setPipWin(w);
         return;
@@ -283,11 +309,11 @@ function Player({
         video.srcObject = canvas.captureStream(30);
         await video.play();
         await video.requestPictureInPicture();
-        toast("Die Figur läuft im schwebenden Fenster. Timer und Ansagen laufen hier weiter.");
+        toast(tr("Die Figur läuft im schwebenden Fenster. Timer und Ansagen laufen hier weiter."));
         return;
       } catch { /* nicht erlaubt */ }
     }
-    toast("Dein Browser erlaubt hier kein schwebendes Fenster. Am besten klappt es in Edge oder Chrome.");
+    toast(tr("Dein Browser erlaubt hier kein schwebendes Fenster. Am besten klappt es in Edge oder Chrome."));
   };
   useEffect(() => () => {
     pipWin?.close();
@@ -304,10 +330,10 @@ function Player({
   const info = clipInfo(item.ex.id);
   useEffect(() => { setReps(0); }, [idx, item.ex.id]);
   useEffect(() => {
-    if (!voiceOn) return;
-    if (phase === "transition") speak(`Als Nächstes: ${item.ex.de}.`);
-    else speak(`${item.ex.de}. ${item.ex.cue}`);
-  }, [phase, idx, item.ex.id, item.ex.de, item.ex.cue, voiceOn]);
+    if (!voiceOn || intro) return;
+    if (phase === "transition") speak(tr("Als Nächstes: {name}.", { name: exName(item.ex) }));
+    else speak(`${exName(item.ex)}. ${exCue(item.ex)}`);
+  }, [phase, idx, item.ex, voiceOn, intro]);
   useEffect(() => { if (!running) stopSpeaking(); }, [running]);
   const coach = useRef({ running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs });
   coach.current = { running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs };
@@ -317,7 +343,7 @@ function Player({
     if (c.soundOn && left >= 1 && left <= 3) beep(left === 1 ? 990 : 740, 120);
     if (c.phase === "work" && c.bilateral && !c.mirror && c.secs >= 20 && left === Math.floor(c.secs / 2)) {
       if (c.soundOn) beep(620, 220);
-      if (c.voiceOn) speak("Seite wechseln.");
+      if (c.voiceOn) speak(tr("Seite wechseln."));
     }
   }, [left]);
 
@@ -330,10 +356,10 @@ function Player({
   }, [r, idx, onFinish]);
 
   useEffect(() => {
-    if (!running || complaintOpen) return;
+    if (!running || complaintOpen || intro) return;
     const t = setInterval(() => setLeft((s) => s - 1), 1000);
     return () => clearInterval(t);
-  }, [running, complaintOpen]);
+  }, [running, complaintOpen, intro]);
 
   useEffect(() => {
     if (left > 0) return;
@@ -343,25 +369,25 @@ function Player({
 
   const replace = (easier: boolean) => {
     const alt = alternative(r, idx, { ...input, blocked: [...input.blocked] }, easier);
-    if (!alt) { toast("Keine passende Alternative gefunden."); return; }
+    if (!alt) { toast(tr("Keine passende Alternative gefunden.")); return; }
     const items = r.items.map((x, k) => (k === idx ? alt : x));
     setR({ ...r, items, totalSecs: items.reduce((a, b) => a + b.total, 0) });
     setPhase("work"); setLeft(alt.secs);
-    toast(`${easier ? "Leichter" : "Getauscht"}: ${alt.ex.de}`);
+    toast(`${easier ? tr("Leichter") : tr("Getauscht")}: ${exName(alt.ex)}`);
   };
   const complain = () => { setRunning(false); setComplaintOpen(true); };
 
-  useAppShortcut("space", () => setRunning((v) => !v), { scope, description: "Pause / Weiter" });
-  useAppShortcut("arrowright", () => goto(idx + 1), { scope, description: "Nächste Übung" });
-  useAppShortcut("arrowleft", () => goto(idx - 1), { scope, description: "Vorige Übung" });
-  useAppShortcut("l", () => replace(true), { scope, description: "Leichter" });
-  useAppShortcut("t", () => replace(false), { scope, description: "Tauschen" });
-  useAppShortcut("b", complain, { scope, description: "Beschwerde" });
-  useAppShortcut("escape", () => onFinish(r, false), { scope, description: "Beenden", enabled: !complaintOpen });
-  useAppShortcut("s", () => setStill((v) => !v), { scope, description: "Standbild" });
-  useAppShortcut("v", () => setVoiceOn((v) => !v), { scope, description: "Sprachansage an/aus" });
-  useAppShortcut("m", () => setSoundOn((v) => !v), { scope, description: "Töne an/aus" });
-  useAppShortcut("p", () => (pipWin ? pipWin.close() : void openPip()), { scope, description: "Schwebendes Fenster" });
+  useAppShortcut("space", () => setRunning((v) => !v), { scope, description: tr("Pause / Weiter") });
+  useAppShortcut("arrowright", () => goto(idx + 1), { scope, description: tr("Nächste Übung") });
+  useAppShortcut("arrowleft", () => goto(idx - 1), { scope, description: tr("Vorige Übung") });
+  useAppShortcut("l", () => replace(true), { scope, description: tr("Leichter") });
+  useAppShortcut("t", () => replace(false), { scope, description: tr("Tauschen") });
+  useAppShortcut("b", complain, { scope, description: tr("Beschwerde") });
+  useAppShortcut("escape", () => onFinish(r, false), { scope, description: tr("Beenden"), enabled: !complaintOpen });
+  useAppShortcut("s", () => setStill((v) => !v), { scope, description: tr("Standbild") });
+  useAppShortcut("v", () => setVoiceOn((v) => !v), { scope, description: tr("Sprachansage an/aus") });
+  useAppShortcut("m", () => setSoundOn((v) => !v), { scope, description: tr("Töne an/aus") });
+  useAppShortcut("p", () => (pipWin ? pipWin.close() : void openPip()), { scope, description: tr("Schwebendes Fenster") });
 
   const pickSymptom = (s: Symptom) => {
     if (s === "atemnot" || s === "schwindel") { setComplaintOpen(false); onFinish(r, false, { symptom: s, ex: item.ex }); return; }
@@ -373,16 +399,16 @@ function Player({
   const seated = seatedFor(item.ex, posMode, item.pos);
   const phaseTotal = phase === "work" ? item.secs : item.transition;
   return (
-    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex min-h-screen flex-col outline-none" aria-label="Routine-Player">
+    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex min-h-screen flex-col outline-none" aria-label={tr("Routine-Player")}>
       {/* Kopfleiste */}
       <header className="flex flex-wrap items-center gap-4 px-4 pt-4 md:px-6">
-        <Button variant="ghost" className="h-11" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape"><X aria-hidden="true" />Beenden</Button>
+        <Button variant="ghost" className="h-11" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape"><X aria-hidden="true" />{tr("Beenden")}</Button>
         <div className="min-w-0 flex-1">
-          <div className="flex gap-1" role="progressbar" aria-label="Fortschritt der Routine" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.max(0, elapsed) / total) * 100)}>
+          <div className="flex gap-1" role="progressbar" aria-label={tr("Fortschritt der Routine")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.max(0, elapsed) / total) * 100)}>
             {r.items.map((x, k) => {
               const fill = k < idx ? 1 : k > idx ? 0 : phase === "transition" ? 0 : Math.min(1, (x.secs - left) / x.secs);
               return (
-                <div key={k} className="h-1.5 overflow-hidden rounded-full bg-white/10" style={{ flex: x.total }}>
+                <div key={k} className="h-1.5 overflow-hidden rounded-full bg-track" style={{ flex: x.total }}>
                   <div className="h-full rounded-full bg-primary shadow-[0_0_10px_var(--primary)] transition-[width] duration-1000 ease-linear" style={{ width: `${fill * 100}%` }} />
                 </div>
               );
@@ -391,61 +417,63 @@ function Player({
         </div>
         <span className="text-sm tabular-nums text-foreground/85">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
         <Button variant="outline" className="h-11" onClick={() => (pipWin ? pipWin.close() : void openPip())} aria-pressed={!!pipWin} aria-keyshortcuts="P">
-          <PictureInPicture2 aria-hidden="true" /><span className="hidden sm:inline">{pipWin ? "Fenster schließen" : "Schwebendes Fenster"}</span><span className="sm:hidden">PiP</span>
+          <PictureInPicture2 aria-hidden="true" /><span className="hidden sm:inline">{pipWin ? tr("Fenster schließen") : tr("Schwebendes Fenster")}</span><span className="sm:hidden">{tr("PiP")}</span>
         </Button>
       </header>
       <video ref={videoRef} className="sr-only" muted playsInline aria-hidden="true" tabIndex={-1} />
       {pipWin && createPortal(
         <div className="dark flex h-screen flex-col gap-2 bg-background p-3 text-foreground" lang="de">
           <div className="flex items-baseline justify-between gap-2">
-            <p className="min-w-0 truncate text-base font-semibold">{phase === "transition" ? `Gleich: ${item.ex.de}` : item.ex.de}</p>
+            <p className="min-w-0 truncate text-base font-semibold">{phase === "transition" ? tr("Gleich: {name}", { name: exName(item.ex) }) : exName(item.ex)}</p>
             <span className="text-2xl font-semibold tabular-nums">{fmt(Math.max(0, left))}</span>
           </div>
-          <div className="h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full bg-primary" style={{ width: `${Math.min(100, (Math.max(0, elapsed) / total) * 100)}%` }} /></div>
+          <div className="h-1 overflow-hidden rounded-full bg-track"><div className="h-full bg-primary" style={{ width: `${Math.min(100, (Math.max(0, elapsed) / total) * 100)}%` }} /></div>
           <div className="relative min-h-0 flex-1">
             <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={setReps} compact />
           </div>
-          <p className="line-clamp-2 text-sm">{item.ex.cue}</p>
+          <p className="line-clamp-2 text-sm">{exCue(item.ex)}</p>
           <div className="flex items-center justify-center gap-2">
-            <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label="Zurück"><SkipBack aria-hidden="true" /></Button>
-            <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? "Pause" : "Weiter"}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
-            <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx + 1)} aria-label="Überspringen"><SkipForward aria-hidden="true" /></Button>
-            <Button variant="outline" className="h-11 border-red-400/70 text-red-300" onClick={() => { pipWin.close(); complain(); }}><AlertTriangle aria-hidden="true" />Beschwerde</Button>
+            <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
+            <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
+            <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
+            <Button variant="outline" className="h-11 border-danger-fg/70 text-danger-fg" onClick={() => { pipWin.close(); complain(); }}><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
           </div>
         </div>,
         pipWin.document.body,
       )}
 
       <div className="grid flex-1 gap-4 p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div className="relative min-h-[48vh] lg:min-h-0">
+        <div className="dark relative min-h-[48vh] text-foreground lg:min-h-0">
           {pipWin ? (
-            <div className="mv-stage absolute inset-0 grid place-items-center rounded-2xl border border-white/10 p-6 text-center">
+            <div className="mv-stage absolute inset-0 grid place-items-center rounded-2xl border border-line p-6 text-center">
               <div>
                 <PictureInPicture2 className="mx-auto size-10 text-primary" aria-hidden="true" />
-                <p className="mt-3 text-lg font-semibold">Die Übung läuft im schwebenden Fenster</p>
-                <p className="mt-1 text-sm text-foreground/80">Du kannst nebenbei in Teams oder Outlook weiterarbeiten.</p>
-                <Button variant="outline" className="mt-4 h-11" onClick={() => pipWin.close()}>Zurück in die App holen</Button>
+                <p className="mt-3 text-lg font-semibold">{tr("Die Übung läuft im schwebenden Fenster")}</p>
+                <p className="mt-1 text-sm text-foreground/80">{tr("Du kannst nebenbei in Teams oder Outlook weiterarbeiten.")}</p>
+                <Button variant="outline" className="mt-4 h-11" onClick={() => pipWin.close()}>{tr("Zurück in die App holen")}</Button>
               </div>
             </div>
           ) : (
             <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={setReps} />
           )}
           <div className="pointer-events-none absolute left-4 top-4 max-w-[70%]">
-            <Eyebrow>Übung {idx + 1} von {r.items.length} · {ROLE_LABEL[item.role]}</Eyebrow>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl" aria-live="polite">{item.ex.de}</h1>
+            <Eyebrow>{tr("Übung {a} von {b}", { a: idx + 1, b: r.items.length })} · {tr(ROLE_LABEL[item.role])}</Eyebrow>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl" aria-live="polite">{exName(item.ex)}</h1>
           </div>
+          {intro && !pipWin && <StartCountdown onDone={() => setIntro(false)} />}
+          {!intro && !pipWin && item.ex.id === "EX-042" && phase === "work" && !still && <BreathOrb running={running} />}
           {phase === "transition" && (
             <div className="absolute inset-0 grid place-items-center rounded-2xl bg-black/55 backdrop-blur-sm">
               <div className="text-center">
-                <Eyebrow>Gleich geht es weiter mit</Eyebrow>
-                <p className="mt-2 text-3xl font-semibold">{item.ex.de}</p>
-                <p className="mt-2 text-sm">{seated ? "Im Sitzen" : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? "Auf der Matte" : "Im Stehen"}{item.ex.req.length ? ` · ${item.ex.req.map((q) => EQUIP_LABEL[q]).join(", ")}` : ""}</p>
+                <Eyebrow>{tr("Gleich geht es weiter mit")}</Eyebrow>
+                <p className="mt-2 text-3xl font-semibold">{exName(item.ex)}</p>
+                <p className="mt-2 text-sm">{seated ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen")}{item.ex.req.length ? ` · ${item.ex.req.map((q) => equipLabel(q)).join(", ")}` : ""}</p>
               </div>
             </div>
           )}
         </div>
 
-        <Panel as="aside" className="flex flex-col p-5" aria-label="Anleitung und Steuerung"
+        <Panel as="aside" className="flex flex-col p-5" aria-label={tr("Anleitung und Steuerung")}
           onTouchStart={(e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; }}
           onTouchEnd={(e) => {
             const s0 = touch.current; touch.current = null; if (!s0) return;
@@ -455,87 +483,87 @@ function Player({
           <div className="flex justify-center">
             <RingTimer left={Math.max(0, left)} total={phaseTotal} size={210}>
               <span aria-hidden="true" className="block text-5xl font-semibold tabular-nums tracking-tight">{fmt(Math.max(0, left))}</span>
-              <span className="sr-only">Noch {Math.max(0, left)} Sekunden</span>
-              <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? "Übergang" : item.ex.bilateral ? "beide Seiten" : running ? "läuft" : "pausiert"}</span>
+              <span className="sr-only">{tr("Noch {n} Sekunden", { n: Math.max(0, left) })}</span>
+              <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? tr("Übergang") : item.ex.bilateral ? tr("beide Seiten") : running ? tr("läuft") : tr("pausiert")}</span>
             </RingTimer>
           </div>
           {phase === "work" && info.reps && !still && (
             <p className="mt-4 text-center text-sm tabular-nums text-foreground/85">
-              <span className="text-2xl font-semibold text-foreground">{reps + 1}</span> · Wiederholung{info.mirror ? (reps % 2 === 0 ? " · erste Seite" : " · zweite Seite") : ""}
+              <span className="text-2xl font-semibold text-foreground">{reps + 1}</span> · {tr("Wiederholung")}{info.mirror ? (reps % 2 === 0 ? ` · ${tr("erste Seite")}` : ` · ${tr("zweite Seite")}`) : ""}
             </p>
           )}
-          <p className="mt-4 text-lg font-medium leading-snug" aria-live="polite">{item.ex.cue}</p>
-          {DETAILS[item.ex.id] && phase === "work" && <p className="mt-3 text-sm"><span className="font-semibold text-primary">Achte auf </span>{DETAILS[item.ex.id].fix}</p>}
-          {item.ex.safety && <p className="mt-3 flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{item.ex.safety}</p>}
+          <p className="mt-4 text-lg font-medium leading-snug" aria-live="polite">{exCue(item.ex)}</p>
+          {detailFor(item.ex.id) && phase === "work" && <p className="mt-3 text-sm"><span className="font-semibold text-primary">{tr("Achte auf")} </span>{detailFor(item.ex.id)?.fix}</p>}
+          {exSafety(item.ex) && <p className="mt-3 flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(item.ex)}</p>}
           {next && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-sm">
-              <span className="min-w-0 truncate"><span className="text-foreground/75">Danach </span>{next.ex.de}</span>
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-sm">
+              <span className="min-w-0 truncate"><span className="text-foreground/75">{tr("Danach")} </span>{exName(next.ex)}</span>
               <span className="tabular-nums text-foreground/75">{fmt(next.secs)}</span>
             </div>
           )}
 
           <div className="mt-auto space-y-3 pt-6">
             <div className="flex items-center justify-center gap-3">
-              <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label="Zurück" aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" /></Button>
-              <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? "Pause" : "Weiter"} aria-keyshortcuts="Space">
+              <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")} aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" /></Button>
+              <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")} aria-keyshortcuts="Space">
                 {running ? <Pause className="size-6" aria-hidden="true" /> : <Play className="size-6" aria-hidden="true" />}
               </Button>
-              <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label="Überspringen" aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" /></Button>
+              <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" /></Button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <Button variant="outline" className="h-11" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />Leichter</Button>
-              <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />Tauschen</Button>
-              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-red-400/70 text-red-300 hover:bg-red-950/60 hover:text-red-200"><AlertTriangle aria-hidden="true" />Beschwerde</Button>
+              <Button variant="outline" className="h-11" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />{tr("Leichter")}</Button>
+              <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
+              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
             </div>
             <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-              <Segmented label="Tempo der Animation" hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
-              <Button variant="outline" className="h-11" aria-pressed={still} onClick={() => setStill((v) => !v)} aria-keyshortcuts="S">Standbild</Button>
+              <Segmented label={tr("Tempo der Animation")} hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
+              <Button variant="outline" className="h-11" aria-pressed={still} onClick={() => setStill((v) => !v)} aria-keyshortcuts="S">{tr("Standbild")}</Button>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Button variant="outline" className={cn("h-11", voiceOn && "border-primary/70 bg-primary/10")} aria-pressed={voiceOn} disabled={!speechSupported()} onClick={() => setVoiceOn((v) => !v)} aria-keyshortcuts="V">
-                {voiceOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}Sprachansage
+                {voiceOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}{tr("Sprachansage")}
               </Button>
               <Button variant="outline" className={cn("h-11", soundOn && "border-primary/70 bg-primary/10")} aria-pressed={soundOn} onClick={() => setSoundOn((v) => !v)} aria-keyshortcuts="M">
-                <BellRing aria-hidden="true" />Signaltöne
+                <BellRing aria-hidden="true" />{tr("Signaltöne")}
               </Button>
             </div>
-            <p className="hidden text-center text-xs text-foreground/70 md:block">Tastatur: Leertaste Pause · ← → Übung · L leichter · T tauschen · S Standbild · V Sprache · M Töne · P Fenster · Esc beenden</p>
-            <p className="text-center text-xs text-foreground/70 md:hidden">Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.</p>
+            <p className="hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · T tauschen · S Standbild · V Sprache · M Töne · P Fenster · Esc beenden")}</p>
+            <p className="text-center text-xs text-foreground/70 md:hidden">{tr("Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.")}</p>
           </div>
         </Panel>
       </div>
 
       <Dialog open={complaintOpen} onOpenChange={(o) => { if (!o) { setComplaintOpen(false); setAfterComplaint(null); } }}>
-        <DialogContent className="dark">
+        <DialogContent>
           {afterComplaint === null ? (
             <>
               <DialogHeader>
-                <DialogTitle>Brich die Übung ab. Was spürst du?</DialogTitle>
-                <DialogDescription>Die Routine ist pausiert.</DialogDescription>
+                <DialogTitle>{tr("Brich die Übung ab. Was spürst du?")}</DialogTitle>
+                <DialogDescription>{tr("Die Routine ist pausiert.")}</DialogDescription>
               </DialogHeader>
               <div className="grid gap-2">
-                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("atemnot")}>Atemnot oder Druck in der Brust</Button>
-                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("schwindel")}>Starker Schwindel</Button>
-                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("schmerz")}>Schmerz</Button>
-                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("taub")}>Taubheit oder Kribbeln</Button>
-                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("sonst")}>Etwas anderes</Button>
+                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("atemnot")}>{tr("Atemnot oder Druck in der Brust")}</Button>
+                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("schwindel")}>{tr("Starker Schwindel")}</Button>
+                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("schmerz")}>{tr("Schmerz")}</Button>
+                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("taub")}>{tr("Taubheit oder Kribbeln")}</Button>
+                <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("sonst")}>{tr("Etwas anderes")}</Button>
               </div>
             </>
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>„{item.ex.de}" ist vorsorglich gesperrt</DialogTitle>
-                <DialogDescription>Du kannst sie im Profil wieder freigeben.</DialogDescription>
+                <DialogTitle>{tr("„{name}“ ist vorsorglich gesperrt", { name: exName(item.ex) })}</DialogTitle>
+                <DialogDescription>{tr("Du kannst sie im Profil wieder freigeben.")}</DialogDescription>
               </DialogHeader>
-              <p className="text-sm">Wenn Beschwerden anhalten oder wiederkehren, lass sie ärztlich oder physiotherapeutisch abklären.</p>
+              <p className="text-sm">{tr("Wenn Beschwerden anhalten oder wiederkehren, lass sie ärztlich oder physiotherapeutisch abklären.")}</p>
               <DialogFooter className="gap-2 sm:gap-2">
-                <Button variant="outline" onClick={() => { setComplaintOpen(false); onFinish(r, false, { symptom: afterComplaint, ex: item.ex }); }}>Routine beenden</Button>
+                <Button variant="outline" onClick={() => { setComplaintOpen(false); onFinish(r, false, { symptom: afterComplaint, ex: item.ex }); }}>{tr("Routine beenden")}</Button>
                 <Button onClick={() => {
                   const alt = alternative(r, idx, { ...input, blocked: [...input.blocked, item.ex.id] }, true);
                   setComplaintOpen(false); setAfterComplaint(null);
                   if (alt) { const items = r.items.map((x, k) => (k === idx ? alt : x)); setR({ ...r, items }); setPhase("work"); setLeft(alt.secs); setRunning(true); }
                   else goto(idx + 1);
-                }}>Mit leichterer Übung weiter</Button>
+                }}>{tr("Mit leichterer Übung weiter")}</Button>
               </DialogFooter>
             </>
           )}
@@ -562,32 +590,32 @@ function Feedback({ routine, completed, complaint, onSave }: {
     <div className="mx-auto w-full max-w-2xl px-4 py-12">
       <Panel className="space-y-7 p-6 md:p-8">
         {urgent ? (
-          <div role="alert" className="rounded-xl border border-red-400/70 bg-red-950/40 p-5">
-            <h1 ref={h} tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold outline-none"><AlertTriangle className="size-5" aria-hidden="true" />Routine beendet</h1>
-            <p className="mt-2">Setz oder leg dich hin und atme ruhig. Wenn die Beschwerden stark sind oder nicht nachlassen, ruf <strong>112</strong> oder hol ärztliche Hilfe.</p>
-            <p className="mt-2 text-sm">Heute schlagen wir dir keine weiteren Routinen vor.</p>
+          <div role="alert" className="rounded-xl border border-danger-fg/70 bg-danger-bg p-5">
+            <h1 ref={h} tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold outline-none"><AlertTriangle className="size-5" aria-hidden="true" />{tr("Routine beendet")}</h1>
+            <p className="mt-2">{tr("Setz oder leg dich hin und atme ruhig. Wenn die Beschwerden stark sind oder nicht nachlassen, ruf")} <strong>112</strong> {tr("oder hol ärztliche Hilfe.")}</p>
+            <p className="mt-2 text-sm">{tr("Heute schlagen wir dir keine weiteren Routinen vor.")}</p>
           </div>
         ) : (
           <div className="flex items-center gap-5">
-            <RingTimer left={completed ? 1 : 0.5} total={1} size={96}><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[10px] uppercase tracking-[0.16em]">Min</span></RingTimer>
-            <h1 ref={h} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{completed ? "Geschafft." : "Routine beendet"}</h1>
+            <div className="relative">{completed && <Celebration />}<RingTimer left={completed ? 1 : 0.5} total={1} size={96}><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[10px] uppercase tracking-[0.16em]">{tr("Min")}</span></RingTimer></div>
+            <h1 ref={h} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{completed ? tr("Geschafft.") : tr("Routine beendet")}</h1>
           </div>
         )}
-        {complaint && !urgent && <p className="text-sm">„{complaint.ex.de}" ist vorsorglich gesperrt. Bei anhaltenden Beschwerden lass sie ärztlich abklären.</p>}
+        {complaint && !urgent && <p className="text-sm">{tr("„{name}“ ist vorsorglich gesperrt. Bei anhaltenden Beschwerden lass sie ärztlich abklären.", { name: exName(complaint.ex) })}</p>}
         {!urgent && (
           <>
-            <Segmented label="Wie passend war die Routine?" value={fit} onChange={setFit}
-              options={[{ value: "nein", label: "Nicht passend" }, { value: "teils", label: "Teils" }, { value: "ja", label: "Passend" }]} />
-            <Segmented label="Wie war die Intensität?" value={intensity} onChange={setIntensity}
-              options={[{ value: "zu leicht", label: "Zu leicht" }, { value: "passend", label: "Passend" }, { value: "zu viel", label: "Zu viel" }]} />
-            <ToggleGroupField label="Eine Übung künftig seltener zeigen?">
+            <Segmented label={tr("Wie passend war die Routine?")} value={fit} onChange={setFit}
+              options={[{ value: "nein", label: tr("Nicht passend") }, { value: "teils", label: tr("Teils") }, { value: "ja", label: tr("Passend") }]} />
+            <Segmented label={tr("Wie war die Intensität?")} value={intensity} onChange={setIntensity}
+              options={[{ value: "zu leicht", label: tr("Zu leicht") }, { value: "passend", label: tr("Passend") }, { value: "zu viel", label: tr("Zu viel") }]} />
+            <ToggleGroupField label={tr("Eine Übung künftig seltener zeigen?")}>
               {routine.items.filter((x, k, a) => a.findIndex((y) => y.ex.id === x.ex.id) === k).map((x) => (
-                <Toggle key={x.ex.id} pressed={less.includes(x.ex.id)} onClick={() => setLess((l) => (l.includes(x.ex.id) ? l.filter((y) => y !== x.ex.id) : [...l, x.ex.id]))}>{x.ex.de}</Toggle>
+                <Toggle key={x.ex.id} pressed={less.includes(x.ex.id)} onClick={() => setLess((l) => (l.includes(x.ex.id) ? l.filter((y) => y !== x.ex.id) : [...l, x.ex.id]))}>{exName(x.ex)}</Toggle>
               ))}
             </ToggleGroupField>
           </>
         )}
-        <Button size="lg" className="h-12 w-full text-base" onClick={() => onSave({ fit: fit || undefined, intensity: intensity || undefined, complaint: !!complaint, completed }, less)}>Fertig</Button>
+        <Button size="lg" className="h-12 w-full text-base" onClick={() => onSave({ fit: fit || undefined, intensity: intensity || undefined, complaint: !!complaint, completed }, less)}>{tr("Fertig")}</Button>
       </Panel>
     </div>
   );
@@ -613,29 +641,54 @@ function sourcesFor(ex: Exercise): string[] {
   return out;
 }
 
-function Library({ input, posMode, onUnblock }: { input: GenInput; posMode: PosMode; onUnblock: (id: string) => void }) {
+function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel = "EX-017", favorites, onToggleFav, builder, onAdd }: {
+  input: GenInput; posMode: PosMode; onUnblock: (id: string) => void; initialRegion?: Region | "alle"; initialSel?: string;
+  favorites: string[]; onToggleFav: (id: string) => void; builder: ReactNode; onAdd: (id: string) => void;
+}) {
+  const [fPos, setFPos] = useState<"alle" | Pos>("alle");
+  const [fEq, setFEq] = useState<"alle" | "ohne" | "mit">("alle");
+  const [fLen, setFLen] = useState<"alle" | "kurz" | "mittel" | "lang">("alle");
+  const [favOnly, setFavOnly] = useState(false);
   const [q, setQ] = useState("");
-  const [region, setRegion] = useState<Region | "alle">("alle");
-  const [sel, setSel] = useState<string>("EX-017");
+  const [region, setRegion] = useState<Region | "alle">(initialRegion);
+  const [sel, setSel] = useState<string>(initialSel);
   const list = EXERCISES.filter((e) => (region === "alle" || e.regions.includes(region))
-    && (q.trim() === "" || `${e.de} ${e.en} ${e.cat}`.toLowerCase().includes(q.trim().toLowerCase())));
+    && (fPos === "alle" || e.pos.includes(fPos))
+    && (fEq === "alle" || (fEq === "ohne" ? e.req.length === 0 : e.req.length > 0))
+    && (fLen === "alle" || (fLen === "kurz" ? itemSecs(e) <= 30 : fLen === "mittel" ? itemSecs(e) > 30 && itemSecs(e) <= 60 : itemSecs(e) > 60))
+    && (!favOnly || favorites.includes(e.id))
+    && (q.trim() === "" || `${e.de} ${e.en} ${e.cat} ${catLabel(e.cat)}`.toLowerCase().includes(q.trim().toLowerCase())));
   const ex = EXERCISES.find((e) => e.id === sel) ?? list[0];
   const reason = ex ? hardExclusion(ex, input) : null;
-  const d = ex ? DETAILS[ex.id] : undefined;
+  const d = ex ? detailFor(ex.id) : undefined;
   return (
     <section aria-labelledby="lib-h" className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
       <Panel className="flex max-h-[calc(100vh-7rem)] flex-col p-4">
-        <h1 id="lib-h" className="text-xl font-semibold tracking-tight">Übungen</h1>
+        <h1 id="lib-h" className="text-xl font-semibold tracking-tight">{tr("Übungen")}</h1>
         <div className="relative mt-3">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/70" aria-hidden="true" />
-          <Label htmlFor="lib-q" className="sr-only">Suche</Label>
-          <Input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Suchen" className="h-10 border-white/15 bg-black/20 pl-9" />
+          <Label htmlFor="lib-q" className="sr-only">{tr("Suche")}</Label>
+          <Input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Suchen")} className="h-10 border-line-strong bg-sunken pl-9" />
         </div>
-        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Region">
-          <Toggle pressed={region === "alle"} onClick={() => setRegion("alle")}>Alle</Toggle>
-          {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <Toggle key={f} pressed={region === f} onClick={() => setRegion(f)}>{REGION_LABEL[f]}</Toggle>)}
+        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={tr("Region")}>
+          <Toggle pressed={region === "alle"} onClick={() => setRegion("alle")}>{tr("Alle")}</Toggle>
+          {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <Toggle key={f} pressed={region === f} onClick={() => setRegion(f)}>{regionLabel(f)}</Toggle>)}
         </div>
-        <p className="mt-3 text-xs tabular-nums text-foreground/75" role="status">{list.length} Übungen</p>
+        <details className="group mt-3 rounded-xl border border-line bg-sunken">
+          <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+            <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />{tr("Filter")}{(fPos !== "alle" || fEq !== "alle" || fLen !== "alle" || favOnly) && <span className="size-2 rounded-full bg-primary" aria-label={tr("aktiv")} />}</span>
+            <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="space-y-3 px-3 pb-3">
+            <Segmented label={tr("Position")} value={fPos} onChange={setFPos} options={[{ value: "alle", label: tr("Alle") }, { value: "S", label: tr("Sitzen") }, { value: "St", label: tr("Stehen") }, { value: "B", label: tr("Boden") }]} />
+            <Segmented label={tr("Hilfsmittel")} value={fEq} onChange={setFEq} options={[{ value: "alle", label: tr("Alle") }, { value: "ohne", label: tr("Ohne") }, { value: "mit", label: tr("Mit") }]} />
+            <Segmented label={tr("Dauer")} value={fLen} onChange={setFLen} options={[{ value: "alle", label: tr("Alle") }, { value: "kurz", label: "≤ 30 s" }, { value: "mittel", label: "≤ 60 s" }, { value: "lang", label: "> 60 s" }]} />
+          </div>
+        </details>
+        <div className="mt-3 flex items-center justify-between">
+          <p className="text-xs tabular-nums text-foreground/75" role="status">{list.length} {tr("Übungen")}</p>
+          <Toggle pressed={favOnly} onClick={() => setFavOnly((v) => !v)}><Heart className={cn("size-3.5", favOnly && "fill-current")} aria-hidden="true" />{tr("Favoriten")}</Toggle>
+        </div>
         <ul className="-mx-1 mt-2 flex-1 space-y-1 overflow-auto px-1">
           {list.map((e) => {
             const blocked = !!hardExclusion(e, input);
@@ -643,10 +696,11 @@ function Library({ input, posMode, onUnblock }: { input: GenInput; posMode: PosM
               <li key={e.id}>
                 <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id)}
                   className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                    ex?.id === e.id ? "bg-primary/15 shadow-[inset_0_0_0_1px_var(--primary)]" : "hover:bg-white/[0.05]")}>
-                  <span className={cn("size-2 shrink-0 rounded-full", blocked ? "bg-white/25" : "bg-primary")} aria-hidden="true" />
-                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{e.de}</span><span className="block truncate text-xs text-foreground/75">{e.cat} · {e.regions.map((r) => REGION_LABEL[r]).join(", ")}</span></span>
-                  <span className="sr-only">{blocked ? "passt gerade nicht" : "passt"}</span>
+                    ex?.id === e.id ? "bg-primary/15 shadow-[inset_0_0_0_1px_var(--primary)]" : "hover:bg-glass")}>
+                  <span className={cn("size-2 shrink-0 rounded-full", blocked ? "bg-fill" : "bg-primary")} aria-hidden="true" />
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{exName(e)}</span><span className="block truncate text-xs text-foreground/75">{catLabel(e.cat)} · {e.regions.map((r) => regionLabel(r)).join(", ")}</span></span>
+                  {favorites.includes(e.id) && <Heart className="size-3.5 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-label={tr("Favorit")} />}
+                  <span className="sr-only">{blocked ? tr("passt gerade nicht") : tr("passt")}</span>
                 </button>
               </li>
             );
@@ -655,51 +709,58 @@ function Library({ input, posMode, onUnblock }: { input: GenInput; posMode: PosM
       </Panel>
       {ex && (
         <article aria-labelledby="ex-h" className="grid gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <div className="space-y-3">
+          <div className="space-y-4">
             <Stage ex={ex} seated={seatedFor(ex, posMode)} className="h-[460px] xl:h-[560px]" />
+            {builder}
           </div>
           <Panel className="space-y-5 p-5">
             <div>
-              <Eyebrow>{ex.cat} · {ex.id}</Eyebrow>
-              <h2 id="ex-h" className="mt-1 text-2xl font-semibold tracking-tight">{ex.de}</h2>
-              <p className="text-sm text-foreground/80">{ex.en}</p>
+              <Eyebrow>{catLabel(ex.cat)} · {ex.id}</Eyebrow>
+              <h2 id="ex-h" className="mt-1 text-2xl font-semibold tracking-tight">{exName(ex)}</h2>
+              <p className="text-sm text-foreground/80">{getLang() === "en" ? ex.de : ex.en}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" aria-pressed={favorites.includes(ex.id)} onClick={() => onToggleFav(ex.id)} className={cn(favorites.includes(ex.id) && "border-[var(--mv-accent2)] text-[var(--mv-accent2)]")}>
+                  <Heart className={cn(favorites.includes(ex.id) && "fill-current")} aria-hidden="true" />{favorites.includes(ex.id) ? tr("Favorit") : tr("Als Favorit merken")}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => onAdd(ex.id)}><ListPlus aria-hidden="true" />{tr("Zur Routine")}</Button>
+              </div>
             </div>
-            <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-white/15 bg-white/[0.04]" : "border-primary/50 bg-primary/10")} role="status">
-              {reason ? <>Passt gerade nicht zu deinen Einstellungen: {reason}.{" "}{reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>Wieder freigeben</Button>}</> : "Passt zu deinen Einstellungen."}
+            <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-line-strong bg-glass" : "border-primary/50 bg-primary/10")} role="status">
+              {reason ? <>{tr("Passt gerade nicht zu deinen Einstellungen: {reason}.", { reason: tr(reason) })}{" "}{reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>{tr("Wieder freigeben")}</Button>}</> : tr("Passt zu deinen Einstellungen.")}
             </p>
             <dl className="grid grid-cols-3 gap-4">
-              <Stat label="Dauer" value={`${ex.secs} s${ex.bilateral ? " × 2" : ""}`} />
-              <Stat label="Intensität" value={INT_LABEL[ex.int]} />
-              <Stat label="Stufe" value={ex.lvl} />
+              <Stat label={tr("Dauer")} value={`${ex.secs} s${ex.bilateral ? " × 2" : ""}`} />
+              <Stat label={tr("Intensität")} value={tr(INT_LABEL[ex.int])} />
+              <Stat label={tr("Stufe")} value={ex.lvl} />
             </dl>
             <div>
-              <Eyebrow>Ausführung</Eyebrow>
-              <ol className="mt-2 space-y-2 text-sm">{ex.steps.map((st, k) => <li key={st} className="flex gap-3"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/[0.08] text-xs font-semibold tabular-nums">{k + 1}</span><span className="pt-0.5">{st}</span></li>)}</ol>
+              <Eyebrow>{tr("Ausführung")}</Eyebrow>
+              <ol className="mt-2 space-y-2 text-sm">{exSteps(ex).map((st, k) => <li key={st} className="flex gap-3"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-glass-strong text-xs font-semibold tabular-nums">{k + 1}</span><span className="pt-0.5">{st}</span></li>)}</ol>
             </div>
             {d && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <div><Eyebrow>Atmung</Eyebrow><p className="mt-1.5 text-sm">{d.breath}</p></div>
-                <div><Eyebrow>So geht es richtig</Eyebrow><p className="mt-1.5 text-sm">{d.fix}</p></div>
-                <div className="sm:col-span-2"><Eyebrow>Typische Fehler</Eyebrow><ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm">{d.errors.map((e) => <li key={e}>{e}</li>)}</ul></div>
+                <div><Eyebrow>{tr("Atmung")}</Eyebrow><p className="mt-1.5 text-sm">{d.breath}</p></div>
+                <div><Eyebrow>{tr("So geht es richtig")}</Eyebrow><p className="mt-1.5 text-sm">{d.fix}</p></div>
+                <div className="sm:col-span-2"><Eyebrow>{tr("Typische Fehler")}</Eyebrow><ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm">{d.errors.map((e) => <li key={e}>{e}</li>)}</ul></div>
               </div>
             )}
             {d && (d.easier || d.harder) && (
               <div className="flex flex-wrap gap-2">
-                {d.easier && <Button size="sm" variant="outline" onClick={() => setSel(d.easier!)}><ChevronLeft aria-hidden="true" />Leichter: {byId(d.easier)?.de}</Button>}
-                {d.harder && <Button size="sm" variant="outline" onClick={() => setSel(d.harder!)}>Anspruchsvoller: {byId(d.harder)?.de}<ChevronRight aria-hidden="true" /></Button>}
+                {d.easier && <Button size="sm" variant="outline" onClick={() => setSel(d.easier!)}><ChevronLeft aria-hidden="true" />{tr("Leichter")}: {byId(d.easier) ? exName(byId(d.easier)!) : ""}</Button>}
+                {d.harder && <Button size="sm" variant="outline" onClick={() => setSel(d.harder!)}>{tr("Anspruchsvoller")}: {byId(d.harder) ? exName(byId(d.harder)!) : ""}<ChevronRight aria-hidden="true" /></Button>}
               </div>
             )}
-            <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-white/10 pt-4 text-sm">
-              <dt className="text-foreground/75">Positionen</dt><dd>{ex.pos.map((p) => ({ S: "Sitzen", St: "Stehen", B: "Boden" }[p])).join(", ")}</dd>
-              <dt className="text-foreground/75">Hilfsmittel</dt><dd>{ex.req.length ? ex.req.map((r) => EQUIP_LABEL[r]).join(", ") : "keine"}</dd>
-              <dt className="text-foreground/75">Risikoklasse</dt><dd>R{ex.risk}{ex.risk === 2 ? ", nur mit ausdrücklicher Freigabe" : ""}</dd>
-              <dt className="text-foreground/75">Nicht bei</dt><dd>{ex.contra.length ? ex.contra.map((t) => TAG_LABEL[t]).join(", ") : "keine Angabe"}</dd>
+            <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-line pt-4 text-sm">
+              <dt className="text-foreground/75">{tr("Positionen")}</dt><dd>{ex.pos.map((p) => tr({ S: "Sitzen", St: "Stehen", B: "Boden" }[p])).join(", ")}</dd>
+              <dt className="text-foreground/75">{tr("Hilfsmittel")}</dt><dd>{ex.req.length ? ex.req.map((r) => equipLabel(r)).join(", ") : tr("keine")}</dd>
+              <dt className="text-foreground/75">{tr("Risikoklasse")}</dt><dd>R{ex.risk}{ex.risk === 2 ? tr(", nur mit ausdrücklicher Freigabe") : ""}</dd>
+              <dt className="text-foreground/75">{tr("Nicht bei")}</dt><dd>{ex.contra.length ? ex.contra.map((t) => tagLabel(t)).join(", ") : tr("keine Angabe")}</dd>
             </dl>
-            <p className="flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{ex.safety ?? "Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit."}</p>
-            <details className="group rounded-xl border border-white/10 bg-black/20 p-3 text-sm">
-              <summary className="cursor-pointer font-medium">Evidenz {ex.ev}: {EV_LABEL[ex.ev]}</summary>
-              {ex.ev === "E3" && <p className="mt-2">Für diese Übung wird keine spezifische Wirkung behauptet.</p>}
-              <ul className="mt-2 space-y-1">{sourcesFor(ex).map((s) => <li key={s}>{SOURCES[s]}</li>)}</ul>
+            <p className="flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(ex) ?? tr("Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit.")}</p>
+            <details className="group rounded-xl border border-line bg-sunken p-3 text-sm">
+              <summary className="cursor-pointer font-medium">{tr("Evidenz")} {ex.ev}: {tr(EV_LABEL[ex.ev])}</summary>
+              {ex.ev === "E3" && <p className="mt-2">{tr("Für diese Übung wird keine spezifische Wirkung behauptet.")}</p>}
+              <ul className="mt-2 space-y-1">{sourcesFor(ex).map((s) => <li key={s}>{tr(SOURCES[s])}</li>)}</ul>
             </details>
           </Panel>
         </article>
@@ -711,7 +772,7 @@ function Library({ input, posMode, onUnblock }: { input: GenInput; posMode: PosM
 /* ───────────── Hauptansicht ───────────── */
 
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "profil";
-type View = { kind: "home" } | { kind: "player" } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
+type View = { kind: "home" } | { kind: "player"; custom?: Routine } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
 const NAV: { id: Tab; label: string; icon: typeof Zap }[] = [
   { id: "heute", label: "Heute", icon: Zap },
   { id: "uebungen", label: "Übungen", icon: BookOpen },
@@ -722,9 +783,65 @@ const NAV: { id: Tab; label: string; icon: typeof Zap }[] = [
 
 export function HomePage() {
   const [store, setStore] = useStore();
-  useEffect(() => { document.documentElement.lang = "de"; document.documentElement.classList.add("dark"); }, []);
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem("movelet:lang") === "en" ? "en" : "de"));
+  setLang(lang);
+  useEffect(() => { document.documentElement.lang = lang; localStorage.setItem("movelet:lang", lang); }, [lang]);
+  const [theme, setTheme] = useThemePref();
+  const [libRegion, setLibRegion] = useState<Region | "alle">("alle");
+  const [libSel, setLibSel] = useState("EX-017");
+  const [tuneOpen, setTuneOpen] = useState(false);
+  const importRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    document.documentElement.classList.toggle("mv-reduce", store.a11y.reduceMotion);
+    document.documentElement.style.fontSize = store.a11y.largeText ? "112.5%" : "";
+  }, [store.a11y.reduceMotion, store.a11y.largeText]);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [prefs, setPrefs] = useState<Record<string, string | null>>(() => Object.fromEntries(["movelet:voice", "movelet:sound", "movelet:countdown"].map((k) => [k, localStorage.getItem(k)])));
+  useAppShortcut("mod+/", () => setKeysOpen((v) => !v), { description: tr("Tastenkürzel anzeigen") });
+  useEffect(() => { if (store.onboarded && localStorage.getItem("movelet:tour") !== "1") { const id = setTimeout(() => setTourOpen(true), 900); return () => clearTimeout(id); } }, [store.onboarded]);
+  const setPref = (k: string, v: string) => { localStorage.setItem(k, v); setPrefs((p) => ({ ...p, [k]: v })); };
+  const [draft, setDraft] = useState<string[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useAppShortcut("mod+k", () => setPaletteOpen((v) => !v), { description: tr("Befehlspalette"), enableOnFormTags: true });
+  const tilt = (e: React.MouseEvent<HTMLElement>) => {
+    if (prefersReduced()) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * 10}deg`);
+    e.currentTarget.style.setProperty("--rx", `${-((e.clientY - r.top) / r.height - 0.5) * 10}deg`);
+  };
+  const untilt = (e: React.MouseEvent<HTMLElement>) => { e.currentTarget.style.setProperty("--rx", "0deg"); e.currentTarget.style.setProperty("--ry", "0deg"); };
+  const [calOn, setCalOnState] = useState(() => localStorage.getItem("movelet:calendar") === "1");
+  const setCalOn = (v: boolean) => { localStorage.setItem("movelet:calendar", v ? "1" : "0"); setCalOnState(v); };
+  const [minuteTick, setMinuteTick] = useState(() => Date.now());
+  useEffect(() => { const i = setInterval(() => setMinuteTick(Date.now()), 60_000); return () => clearInterval(i); }, []);
+  const todayNoon = useMemo(() => { const d = new Date(minuteTick); d.setHours(12, 0, 0, 0); return d; }, [minuteTick]);
+  const calToday = useBusyDay(calOn, todayNoon);
+  const [ownVersion, setOwnVersion] = useState(0);
+  const todaySlots = useMemo(() => {
+    if (!calOn || !store.workdays.includes(todayNoon.getDay())) return [];
+    void ownVersion;
+    const at = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); const d = new Date(todayNoon); d.setHours(h, m, 0, 0); return d.getTime(); };
+    const busy = store.lunch.on ? [...calToday.busy, { start: at(store.lunch.from), end: at(store.lunch.to) }] : calToday.busy;
+    const auto = suggestBreaks(busy, todayNoon, { from: store.reminders.from, to: store.reminders.to, max: store.reminders.max, now: minuteTick - 4 * 60_000, len: readLen() });
+    return effectiveSlots(auto, readOwn()[dayKey(todayNoon)] ?? [], readMode()).filter((sl) => sl.end > minuteTick - 4 * 60_000);
+  }, [calOn, calToday.busy, todayNoon, store.reminders.from, store.reminders.to, store.reminders.max, store.workdays, store.lunch, minuteTick, ownVersion]);
   const [tab, setTab] = useState<Tab>("heute");
   const [view, setView] = useState<View>({ kind: "home" });
+  const navRef = useRef<HTMLElement>(null);
+  const [ind, setInd] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = navRef.current?.querySelector<HTMLElement>('[aria-current="page"] .mv-nav-icon');
+      const nav = navRef.current;
+      if (!el || !nav) { setInd(null); return; }
+      const a = el.getBoundingClientRect(), b = nav.getBoundingClientRect();
+      setInd({ x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [tab, view.kind, store.onboarded]);
   const [minutes, setMinutes] = useState(3);
   const [focus, setFocus] = useState<Region>("ganzkoerper");
   const [posMode, setPosMode] = useState<PosMode>(store.profile.posMode);
@@ -743,7 +860,7 @@ export function HomePage() {
   const [preview, setPreview] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
   const [stopToday, setStopToday] = useState<string | null>(null);
-  const [notifState, setNotifState] = useState<string>(() => (typeof Notification === "undefined" ? "nicht unterstützt" : Notification.permission));
+  const [notifState, setNotifState] = useState<string>(() => (typeof Notification === "undefined" ? "unsupported" : Notification.permission));
 
   const weekRegions = useMemo(() => [...new Set(store.history.filter((h) => h.completed && Date.now() - new Date(h.at).getTime() < 7 * 864e5)
     .flatMap((h) => h.ids.flatMap((id) => byId(id)?.regions ?? [])))], [store.history]);
@@ -770,21 +887,30 @@ export function HomePage() {
     const tick = () => {
       const now = new Date(); const hm = now.toTimeString().slice(0, 5);
       if (hm < rem.from || hm > rem.to) return;
+      if (!store.workdays.includes(now.getDay())) return;
+      if (store.lunch.on && hm >= store.lunch.from && hm < store.lunch.to) return;
       const shownKey = `movelet:shown:${now.toDateString()}`;
       const shown: string[] = JSON.parse(localStorage.getItem(shownKey) ?? "[]");
       if (shown.length >= rem.max) return;
-      const due = rem.mode === "zeiten" ? rem.times.includes(hm) && !shown.includes(hm)
-        : !shown.length || (now.getTime() - Number(shown[shown.length - 1].split("@")[1] ?? 0)) / 60000 >= rem.interval;
+      // Mit Kalender: nie mitten in einem Termin erinnern
+      if (calOn && calToday.busy.some((b) => b.start <= now.getTime() && now.getTime() < b.end)) return;
+      let mark: string;
+      let due: boolean;
+      if (calOn && rem.calendar) {
+        const slot = todaySlots.find((sl) => sl.start <= now.getTime() && now.getTime() < sl.start + 5 * 60_000 && !shown.includes(`k@${sl.start}`));
+        due = !!slot; mark = slot ? `k@${slot.start}` : "";
+      } else if (rem.mode === "zeiten") { due = rem.times.includes(hm) && !shown.includes(hm); mark = hm; }
+      else { due = !shown.length || (now.getTime() - Number(shown[shown.length - 1].split("@")[1] ?? 0)) / 60000 >= rem.interval; mark = `i@${now.getTime()}`; }
       if (!due) return;
-      localStorage.setItem(shownKey, JSON.stringify([...shown, rem.mode === "zeiten" ? hm : `i@${now.getTime()}`]));
+      localStorage.setItem(shownKey, JSON.stringify([...shown, mark]));
       if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
-        try { const n = new Notification("Movelet", { body: "Zeit für eine kurze Bewegungspause.", tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
+        try { const n = new Notification(BRAND, { body: tr("Zeit für eine kurze Bewegungspause."), tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
       }
-      toast("Zeit für eine kurze Bewegungspause", { action: { label: "3 Min starten", onClick: () => { setMinutes(3); setView({ kind: "player" }); } }, duration: 30000 });
+      toast(tr("Zeit für eine kurze Bewegungspause"), { action: { label: tr("3 Min starten"), onClick: () => { setMinutes(3); setView({ kind: "player" }); } }, duration: 30000 });
     };
     const t = setInterval(tick, 30000); tick();
     return () => clearInterval(t);
-  }, [store.reminders, view.kind]);
+  }, [store.reminders, store.workdays, store.lunch, view.kind, calOn, calToday.busy, todaySlots]);
 
   if (!store.onboarded) {
     return (
@@ -800,7 +926,7 @@ export function HomePage() {
   if (view.kind === "player") {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="outline-none">
-        <Player routine={routine} input={input} posMode={posMode}
+        <Player routine={view.custom ?? routine} input={input} posMode={posMode}
           onBlock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.includes(id) ? s.blocked : [...s.blocked, id] }))}
           onFinish={(r, completed, complaint) => {
             if (complaint && (complaint.symptom === "atemnot" || complaint.symptom === "schwindel")) setStopToday(today);
@@ -820,6 +946,11 @@ export function HomePage() {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
         <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} onSave={(e, less) => {
+          if (e.completed) {
+            const before = new Set(milestones(store.history, store.weeklyGoal).filter((m) => m.done).map((m) => m.id));
+            const after = milestones([...store.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: true }], store.weeklyGoal);
+            for (const m of after.filter((x) => x.done && !before.has(x.id))) toast.success(tr("Meilenstein erreicht: {name}", { name: tr(m.title) }), { description: tr(m.desc) });
+          }
           setStore((s) => ({
             ...s,
             history: [...s.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: !!e.completed, fit: e.fit, intensity: e.intensity, complaint: e.complaint }],
@@ -837,94 +968,173 @@ export function HomePage() {
   const noComplaint = !store.history.some((h) => h.complaint);
   const offer: { key: string; text: string; cta: string; apply: () => void } | null =
     last3.length === 3 && last3.every((h) => h.intensity === "zu leicht") && !last3.some((h) => h.complaint) && intensity < 3
-      ? { key: `int-${store.history.length}`, text: `Deine letzten drei Routinen waren dir zu leicht. Möchtest du es mit „${INT_LABEL[(intensity + 1) as 1 | 2 | 3]}“ versuchen?`, cta: "Ja, etwas mehr", apply: () => setIntensity((intensity + 1) as 1 | 2 | 3) }
+      ? { key: `int-${store.history.length}`, text: tr("Deine letzten drei Routinen waren dir zu leicht. Möchtest du es mit „{level}“ versuchen?", { level: tr(INT_LABEL[(intensity + 1) as 1 | 2 | 3]) }), cta: tr("Ja, etwas mehr"), apply: () => setIntensity((intensity + 1) as 1 | 2 | 3) }
       : store.profile.experience === 1 && noComplaint && store.history.filter((h) => h.completed).length >= 5
-        ? { key: "lvl2", text: "Fünf Routinen ohne Beschwerden. Sollen auch Übungen der Stufe 2 vorkommen?", cta: "Stufe 2 freischalten", apply: () => setStore((s) => ({ ...s, profile: { ...s.profile, experience: 2 } })) }
+        ? { key: "lvl2", text: tr("Fünf Routinen ohne Beschwerden. Sollen auch Übungen der Stufe 2 vorkommen?"), cta: tr("Stufe 2 freischalten"), apply: () => setStore((s) => ({ ...s, profile: { ...s.profile, experience: 2 } })) }
         : null;
 
   const eqNeeded = [...new Set(routine.items.flatMap((x) => x.ex.req))];
-  const positions = routine.items.map((x) => ({ S: "Sitzen", St: "Stehen", B: "Boden" }[x.pos ?? "S"])).filter((p, k, a) => k === 0 || a[k - 1] !== p);
+  const positions = routine.items.map((x) => tr({ S: "Sitzen", St: "Stehen", B: "Boden" }[x.pos ?? "S"])).filter((p, k, a) => k === 0 || a[k - 1] !== p);
   const maxInt = Math.max(...routine.items.map((x) => x.ex.int), 1) as 1 | 2 | 3;
-  const hint = routine.items.some((x) => x.ex.balance) ? "Halte für Gleichgewichtsübungen eine Stütze in Griffweite."
-    : eqNeeded.includes("band") ? "Prüfe das Band vor dem Start auf Risse."
-      : routine.items.find((x) => x.ex.safety)?.ex.safety ?? "Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit.";
+  const safetyItem = routine.items.find((x) => x.ex.safety);
+  const hint = routine.items.some((x) => x.ex.balance) ? tr("Halte für Gleichgewichtsübungen eine Stütze in Griffweite.")
+    : eqNeeded.includes("band") ? tr("Prüfe das Band vor dem Start auf Risse.")
+      : (safetyItem ? exSafety(safetyItem.ex) : undefined) ?? tr("Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit.");
   const pv = routine.items[Math.min(preview, routine.items.length - 1)];
 
   const week = store.history.filter((h) => new Date(h.at).getTime() >= Date.now() - 7 * 864e5 && h.completed);
+  const streak = workdayStreak(store.history);
+  const goalWeeks = goalWeekStreak(store.history, store.weeklyGoal);
+  const miles = milestones(store.history, store.weeklyGoal);
+  const act = activityGrid(store.history, 12);
   /* Sofortstart: 3 Minuten, Fokus auf eine diese Woche noch nicht bewegte Hauptregion */
   const quickFocus: Region = (["nacken", "schultern", "ruecken", "huefte", "beine"] as Region[]).find((g) => FOCI.includes(g) && !weekRegions.includes(g)) ?? "ganzkoerper";
   const quickStart = () => { setMinutes(3); setFocus(quickFocus); setEnergy("normal"); setView({ kind: "player" }); };
   const weekSecs = regionSecs(week.flatMap((h) => h.ids.map((id) => byId(id)).filter(Boolean).map((ex) => ({ ex: ex as Exercise, secs: (ex as Exercise).secs }))));
   const weekMin = week.reduce((a, h) => a + h.minutes, 0);
+  const insight = (() => {
+    const lines: string[] = [];
+    const missing = AREA_GROUPS.filter((g) => !g.regions.some((r) => weekRegions.includes(r)));
+    const top = (Object.entries(weekSecs) as [Region, number][]).sort((a, b) => b[1] - a[1])[0];
+    if (week.length === 0) lines.push(tr("Diese Woche noch keine Pause. Starte mit 2 Minuten – das reicht für den Anfang."));
+    else lines.push(tr("Diese Woche: {n} Pausen, {m} Minuten Bewegung. Am meisten bewegt: {top}.", { n: week.length, m: weekMin, top: top ? regionLabel(top[0]) : "–" }));
+    const left = store.weeklyGoal - week.length;
+    const d = new Date().getDay(); const workdaysLeft = d === 0 || d === 6 ? 0 : 6 - d;
+    if (left <= 0) lines.push(tr("Wochenziel erreicht – stark!"));
+    else if (workdaysLeft > 0) lines.push(tr("Noch {r} Pausen bis zum Wochenziel – etwa {p} pro verbleibendem Arbeitstag.", { r: left, p: Math.ceil(left / workdaysLeft) }));
+    if (week.length > 0 && missing.length) lines.push(tr("Zu kurz kamen: {areas}.", { areas: missing.map((g) => areaLabel(g.label)).join(", ") }));
+    const target = missing[0]?.regions[0];
+    const cta = target ? { label: tr("3 Min für {region}", { region: regionLabel(target) }), run: () => { setMinutes(3); setFocus(target); setView({ kind: "player" }); } } : week.length === 0 ? { label: tr("2 Minuten starten"), run: () => { setMinutes(2); setFocus("ganzkoerper"); setView({ kind: "player" }); } } : null;
+    return { lines, cta };
+  })();
   const setRem = (p: Partial<Reminders>) => setStore((s) => ({ ...s, reminders: { ...s.reminders, ...p } }));
+
+  const startNow = (m: number, f: Region = "ganzkoerper") => { setMinutes(m); setFocus(f); setView({ kind: "player" }); };
+  const paletteItems: PaletteItem[] = [
+    { id: "go-now", group: tr("Aktionen"), label: tr("Jetzt 3 Minuten bewegen"), icon: <Zap className="size-4" />, run: quickStart },
+    ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Routine starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m) })),
+    ...(["nacken", "schultern", "ruecken", "handgelenke"] as Region[]).map((r) => ({ id: `focus-${r}`, group: tr("Aktionen"), label: tr("3 Minuten für {region}", { region: regionLabel(r) }), icon: <Activity className="size-4" />, run: () => startNow(3, r) })),
+    ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: tr(n.label), icon: <n.icon className="size-4" />, run: () => setTab(n.id) })),
+    { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
+    { id: "set-light", group: tr("Einstellungen"), label: tr("Helles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("hell") },
+    { id: "set-lang", group: tr("Einstellungen"), label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen", icon: <Gauge className="size-4" />, run: () => setLangState(lang === "de" ? "en" : "de") },
+    { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); setTab("planen"); } },
+    { id: "help-tour", group: tr("Hilfe"), label: tr("Einführungstour starten"), icon: <Sparkles className="size-4" />, run: () => setTourOpen(true) },
+    { id: "help-keys", group: tr("Hilfe"), label: tr("Tastenkürzel anzeigen"), icon: <Keyboard className="size-4" />, run: () => setKeysOpen(true) },
+    ...EXERCISES.map((e) => ({ id: `ex-${e.id}`, group: tr("Übungen"), label: exName(e), hint: catLabel(e.cat), keywords: `${e.de} ${e.en} ${e.regions.map((r) => regionLabel(r)).join(" ")}`, icon: <BookOpen className="size-4" />, run: () => { setLibRegion("alle"); setLibSel(e.id); setTab("uebungen"); } })),
+  ];
 
   return (
     <div className="flex min-h-screen">
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
+      <OnboardingTour open={tourOpen} brand={BRAND} onShowTab={setTab} onClose={() => { setTourOpen(false); localStorage.setItem("movelet:tour", "1"); }} />
+      <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
-      <nav aria-label="Bereiche" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-white/10 bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
-        <div className="mb-6 hidden md:block"><Logo /><span className="sr-only">Movelet</span></div>
+      <nav ref={navRef} aria-label={tr("Bereiche")} className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
+        <div className="mb-6 hidden flex-col items-center gap-1 md:flex"><BrandMark className="size-12" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
         <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
           className="group relative flex flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:w-[76px] md:flex-none md:rounded-xl md:py-3">
           <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
             <Zap className="size-5" aria-hidden="true" />
           </span>
-          Jetzt
-          <span id="quick-desc" className="sr-only">Startet sofort eine 3-Minuten-Pause{quickFocus !== "ganzkoerper" ? ` mit Fokus ${REGION_LABEL[quickFocus]}` : ""}.</span>
+          {tr("Jetzt")}
+          <span id="quick-desc" className="sr-only">{quickFocus !== "ganzkoerper" ? tr("Startet sofort eine 3-Minuten-Pause mit Fokus {focus}.", { focus: regionLabel(quickFocus) }) : tr("Startet sofort eine 3-Minuten-Pause.")}</span>
         </button>
+        {ind && <span aria-hidden="true" className="mv-nav-ind pointer-events-none absolute left-0 top-0 rounded-xl border border-primary/60 bg-primary/15" style={{ width: ind.w, height: ind.h, transform: `translate(${ind.x}px, ${ind.y}px)` }} />}
         {NAV.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}
             className={cn("group relative flex flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-ring md:w-[76px] md:flex-none md:rounded-xl md:py-3",
               tab === id ? "text-foreground" : "text-foreground/75 hover:text-foreground")}>
-            <span className={cn("grid size-10 place-items-center rounded-xl transition-all", tab === id ? "bg-primary/20 text-primary shadow-[0_0_24px_-6px_var(--primary)]" : "group-hover:bg-white/[0.06]")}>
+            <span className={cn("mv-nav-icon relative grid size-10 place-items-center rounded-xl transition-colors", tab === id ? "text-primary" : "group-hover:bg-glass-strong")}>
               <Icon className="size-5" aria-hidden="true" />
             </span>
-            {label}
+            {tr(label)}
           </button>
         ))}
+        <button type="button" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K" aria-label={tr("Befehlspalette öffnen")}
+          className="mt-auto hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
+          <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass"><Search className="size-4" aria-hidden="true" /></span>
+          <kbd className="font-sans">Ctrl K</kbd>
+        </button>
       </nav>
 
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-28 pt-5 outline-none md:px-6 md:pb-8">
+        <div key={tab} className="mv-enter">
         {tab === "heute" && (
+          <div className="space-y-5">
+          <section aria-labelledby="qs-h">
+            <div className="mb-3 flex items-end justify-between gap-3">
+              <h2 id="qs-h" className="text-lg font-semibold tracking-tight">{tr("Schnellstart")}</h2>
+              <span className="text-xs text-foreground/75">{tr("Ein Klick, sofort los")}</span>
+            </div>
+            <ul className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+              {PRESETS.map((pr) => (
+                <li key={pr.id} className="w-[200px] shrink-0">
+                  <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
+                    onClick={() => { setMinutes(pr.minutes); setFocus(pr.focus); setEnergy(pr.energy); setView({ kind: "player" }); }}
+                    className="mv-tilt mv-glow-card group relative flex h-full w-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                    <span className="absolute -right-6 -top-6 size-20 rounded-full opacity-40 blur-2xl transition-opacity group-hover:opacity-80" style={{ background: pr.glow }} aria-hidden="true" />
+                    <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: pr.glow }} aria-hidden="true"><pr.icon className="size-5" /></span>
+                    <span className="font-semibold leading-tight">{tr(pr.title)}</span>
+                    <span className="text-xs text-foreground/80">{tr(pr.desc)}</span>
+                    <span className="mt-auto text-xs font-medium tabular-nums text-primary">{pr.minutes} {tr("Min")} · {regionLabel(pr.focus)}</span>
+                  </button>
+                </li>
+              ))}
+              {store.customRoutines.map((cr) => (
+                <li key={cr.id} className="w-[200px] shrink-0">
+                  <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
+                    onClick={() => setView({ kind: "player", custom: buildCustomRoutine(cr.ids, posMode) })}
+                    className="mv-tilt mv-glow-card relative flex h-full w-full flex-col gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                    <span className="grid size-10 place-items-center rounded-xl bg-[var(--mv-accent2)]/20 text-[var(--mv-accent2)]" aria-hidden="true"><Heart className="size-5" /></span>
+                    <span className="font-semibold leading-tight">{cr.name}</span>
+                    <span className="text-xs text-foreground/80">{tr("Eigene Routine")} · {tn(cr.ids.length, "{n} Übung", "{n} Übungen")}</span>
+                    <span className="mt-auto text-xs font-medium tabular-nums text-[var(--mv-accent2)]">{fmt(buildCustomRoutine(cr.ids, posMode).totalSecs)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
             <section aria-labelledby="seq-h" className="min-w-0 space-y-4">
-              <div className="relative">
+              <div className="dark relative text-foreground">
                 {pv && <Stage ex={pv.ex} seated={seatedFor(pv.ex, posMode, pv.pos)} className="h-[52vh] min-h-[380px]" />}
                 {pv && (
                   <div className="pointer-events-none absolute left-5 top-5 max-w-[75%]">
-                    <Eyebrow>Vorschau · Übung {Math.min(preview, routine.items.length - 1) + 1} von {routine.items.length}</Eyebrow>
-                    <p className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">{pv.ex.de}</p>
-                    <p className="mt-2 flex flex-wrap gap-1.5">{pv.why.map((w) => <span key={w} className="rounded-full border border-white/15 bg-black/40 px-2.5 py-0.5 text-xs backdrop-blur">{w}</span>)}</p>
+                    <Eyebrow>{tr("Vorschau")} · {tr("Übung {a} von {b}", { a: Math.min(preview, routine.items.length - 1) + 1, b: routine.items.length })}</Eyebrow>
+                    <p className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">{exName(pv.ex)}</p>
+                    <p className="mt-2 flex flex-wrap gap-1.5">{pv.why.map((w) => <span key={w} className="rounded-full border border-line-strong bg-black/40 px-2.5 py-0.5 text-xs backdrop-blur">{genText(w)}</span>)}</p>
                   </div>
                 )}
               </div>
 
               <div className="flex items-end justify-between gap-3">
-                <h2 id="seq-h" className="text-lg font-semibold tracking-tight">Ablauf</h2>
-                <span className="text-sm tabular-nums text-foreground/80">{routine.items.length} Übungen · {fmt(routine.totalSecs)}</span>
+                <h2 id="seq-h" className="text-lg font-semibold tracking-tight">{tr("Ablauf")}</h2>
+                <span className="text-sm tabular-nums text-foreground/80">{tn(routine.items.length, "{n} Übung", "{n} Übungen")} · {fmt(routine.totalSecs)}</span>
               </div>
-              <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full" role="img" aria-label={`Zeitleiste: ${routine.items.map((x) => `${x.ex.de} ${fmt(x.secs)}`).join(", ")}`}>
+              <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full" role="img" aria-label={`${tr("Zeitleiste")}: ${routine.items.map((x) => `${exName(x.ex)} ${fmt(x.secs)}`).join(", ")}`}>
                 {routine.items.map((x, k) => (
-                  <div key={k} className={cn("mv-seg h-full", x.role === "haupt" ? "bg-primary" : "bg-white/25", k === preview && "ring-2 ring-white")} style={{ flex: x.total }} />
+                  <div key={k} className={cn("mv-seg h-full", x.role === "haupt" ? "bg-primary" : "bg-fill", k === preview && "ring-2 ring-white")} style={{ flex: x.total }} />
                 ))}
               </div>
               <ol className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
                 {routine.items.map((x, k) => (
                   <li key={`${x.ex.id}-${k}`} className="w-[190px] shrink-0">
-                    <div className={cn("group relative h-full rounded-2xl border p-3 transition-all",
-                      k === preview ? "border-primary/80 bg-primary/10 shadow-[0_0_30px_-12px_var(--primary)]" : "border-white/10 bg-white/[0.035] hover:border-white/25")}>
+                    <div onMouseMove={tilt} onMouseLeave={untilt} className={cn("mv-tilt group relative h-full rounded-2xl border p-3",
+                      k === preview ? "border-primary/80 bg-primary/10 shadow-[0_0_30px_-12px_var(--primary)]" : "border-line bg-glass hover:border-line-strong")}>
                       <button type="button" onClick={() => setPreview(k)} aria-current={k === preview ? "true" : undefined}
                         className="block w-full text-left focus-visible:outline-2 focus-visible:outline-ring">
                         <span className="flex items-center justify-between text-xs tabular-nums">
                           <span className="font-semibold text-foreground/80">{String(k + 1).padStart(2, "0")}</span>
-                          <span className={cn("rounded-full px-2 py-0.5 font-medium", x.role === "haupt" ? "bg-primary/20 text-foreground" : "bg-white/10")}>{ROLE_LABEL[x.role]}</span>
+                          <span className={cn("rounded-full px-2 py-0.5 font-medium", x.role === "haupt" ? "bg-primary/20 text-foreground" : "bg-track")}>{tr(ROLE_LABEL[x.role])}</span>
                         </span>
-                        <span className="mt-3 line-clamp-2 block min-h-[2.5rem] font-medium leading-tight">{x.ex.de}</span>
-                        <span className="mt-2 block text-sm tabular-nums text-foreground/80">{fmt(x.secs)}{x.ex.bilateral ? " · beidseitig" : ""}</span>
+                        <span className="mt-3 line-clamp-2 block min-h-[2.5rem] font-medium leading-tight">{exName(x.ex)}</span>
+                        <span className="mt-2 block text-sm tabular-nums text-foreground/80">{fmt(x.secs)}{x.ex.bilateral ? ` · ${tr("beidseitig")}` : ""}</span>
                       </button>
                       <Button variant="ghost" size="sm" className="mt-2 h-8 px-2 text-xs" onClick={() => {
                         const alt = alternative(routine, k, input, false);
-                        if (alt) { setSwaps((s) => ({ ...s, [k]: alt })); setPreview(k); } else toast("Keine passende Alternative gefunden.");
-                      }}><RotateCcw aria-hidden="true" />Tauschen</Button>
+                        if (alt) { setSwaps((s) => ({ ...s, [k]: alt })); setPreview(k); } else toast(tr("Keine passende Alternative gefunden."));
+                      }}><RotateCcw aria-hidden="true" />{tr("Tauschen")}</Button>
                     </div>
                   </li>
                 ))}
@@ -933,103 +1143,132 @@ export function HomePage() {
 
             <Panel as="section" aria-labelledby="cfg-h" className="space-y-5 self-start p-5 xl:sticky xl:top-5">
               <div>
-                <Eyebrow>Deine Pause</Eyebrow>
-                <h1 id="cfg-h" className="mt-1 text-2xl font-semibold tracking-tight">{returning ? "Schön, dass du da bist. Starten wir leicht." : "Bereit für Bewegung?"}</h1>
+                <div className="flex items-center justify-between gap-2">
+                  <Eyebrow>{tr("Deine Pause")}</Eyebrow>
+                  {streak > 0 && <span className="flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium"><Flame className="size-3.5 text-primary" aria-hidden="true" />{tn(streak, "{n} Tag Serie", "{n} Tage Serie")}</span>}
+                </div>
+                {calOn && todaySlots[0] && (
+                  <button type="button" onClick={() => setTab("planen")} className="mt-2 flex items-center gap-1.5 rounded-full border border-line bg-glass px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring">
+                    <CalendarClock className="size-3.5 text-[var(--mv-accent2)]" aria-hidden="true" />
+                    {tr("Nächste freie Lücke {time}", { time: new Date(todaySlots[0].start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) })}
+                  </button>
+                )}
+                <h1 id="cfg-h" className="mv-gradient-text mt-1 text-2xl font-semibold tracking-tight">{returning ? tr("Schön, dass du da bist. Starten wir leicht.") : tr("Bereit für Bewegung?")}</h1>
               </div>
-              <Segmented label="Dauer in Minuten" size="lg" value={minutes} onChange={setMinutes} options={DURATIONS.map((d) => ({ value: d, label: String(d) }))} />
-              <ToggleGroupField label="Fokus">
-                {FOCI.map((f) => <Toggle key={f} pressed={focus === f} onClick={() => setFocus(f)}>{REGION_LABEL[f]}</Toggle>)}
+              <div className="flex flex-wrap gap-1.5" aria-label={tr("Aktuelle Einstellungen")}>
+                {[`${minutes} ${tr("Min")}`, regionLabel(focus), tr(POS_LABEL[posMode]), tr(INT_LABEL[intensity]), tr({ erschoepft: "Erschöpft", normal: "Normal", munter: "Munter" }[energy])].map((c) => (
+                  <span key={c} className="rounded-full border border-line bg-glass px-2.5 py-1 text-xs font-medium">{c}</span>
+                ))}
+              </div>
+              <details className="group rounded-xl border border-line bg-sunken" open={tuneOpen} onToggle={(e) => setTuneOpen((e.currentTarget as HTMLDetailsElement).open)}>
+                <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />{tr("Anpassen")}</span>
+                  <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="space-y-5 px-3 pb-4 pt-1">
+              <Segmented label={tr("Dauer in Minuten")} size="lg" value={minutes} onChange={setMinutes} options={DURATIONS.map((d) => ({ value: d, label: String(d) }))} />
+              <ToggleGroupField label={tr("Fokus")}>
+                {FOCI.map((f) => <Toggle key={f} pressed={focus === f} onClick={() => setFocus(f)}>{regionLabel(f)}</Toggle>)}
               </ToggleGroupField>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-                <Segmented label="Position" value={posMode} onChange={setPosMode} options={(["sitzen", "stehen", "gemischt"] as PosMode[]).map((m) => ({ value: m, label: POS_LABEL[m] }))} />
-                <Segmented label="Intensität" value={intensity} onChange={setIntensity} options={([1, 2, 3] as const).map((x) => ({ value: x, label: INT_LABEL[x] }))} />
+                <Segmented label={tr("Position")} value={posMode} onChange={setPosMode} options={(["sitzen", "stehen", "gemischt"] as PosMode[]).map((m) => ({ value: m, label: tr(POS_LABEL[m]) }))} />
+                <Segmented label={tr("Intensität")} value={intensity} onChange={setIntensity} options={([1, 2, 3] as const).map((x) => ({ value: x, label: tr(INT_LABEL[x]) }))} />
               </div>
-              <Segmented label="Energie heute" value={energy} onChange={setEnergy} options={[{ value: "erschoepft", label: "Erschöpft" }, { value: "normal", label: "Normal" }, { value: "munter", label: "Munter" }]} />
+              <Segmented label={tr("Energie heute")} value={energy} onChange={setEnergy} options={[{ value: "erschoepft", label: tr("Erschöpft") }, { value: "normal", label: tr("Normal") }, { value: "munter", label: tr("Munter") }]} />
+                </div>
+              </details>
 
-              <dl className="grid grid-cols-3 gap-3 border-y border-white/10 py-4">
-                <Stat label="Dauer" value={fmt(routine.totalSecs)} />
-                <Stat label="Übungen" value={routine.items.length} />
-                <Stat label="Intensität" value={INT_LABEL[maxInt]} />
+              <dl className="grid grid-cols-3 gap-3 border-y border-line py-4">
+                <Stat label={tr("Dauer")} value={fmt(routine.totalSecs)} />
+                <Stat label={tr("Übungen")} value={routine.items.length} />
+                <Stat label={tr("Intensität")} value={tr(INT_LABEL[maxInt])} />
               </dl>
               <dl className="space-y-1.5 text-sm">
-                <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">Hilfsmittel</dt><dd>{eqNeeded.length ? eqNeeded.map((q) => EQUIP_LABEL[q]).join(", ") : "keine"}</dd></div>
-                <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">Positionen</dt><dd>{positions.join(" → ")}</dd></div>
-                <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">Platz</dt><dd>{routine.items.some((x) => x.ex.pos.includes("B") && x.ex.pos.length === 1) ? "2 × 2 m" : posMode === "sitzen" ? "Sitzplatz" : "Armlänge zu allen Seiten"}</dd></div>
+                <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">{tr("Hilfsmittel")}</dt><dd>{eqNeeded.length ? eqNeeded.map((q) => equipLabel(q)).join(", ") : tr("keine")}</dd></div>
+                <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">{tr("Positionen")}</dt><dd>{positions.join(" → ")}</dd></div>
+                <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">{tr("Platz")}</dt><dd>{routine.items.some((x) => x.ex.pos.includes("B") && x.ex.pos.length === 1) ? "2 × 2 m" : posMode === "sitzen" ? tr("Sitzplatz") : tr("Armlänge zu allen Seiten")}</dd></div>
               </dl>
-              <p className="flex gap-2 rounded-xl border border-white/10 bg-black/20 p-3 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{hint}</p>
-              {blockedToday && <p role="status" className="text-sm">Nach deiner Beschwerde schlagen wir heute keine Routinen mehr vor.</p>}
-              {routine.notes.map((n) => <p key={n} role="status" className="text-sm">{n}</p>)}
-              {Object.keys(regionCap).length > 0 && <p role="status" className="text-sm">Nach deiner Beschwerde bleiben {Object.keys(regionCap).map((g) => REGION_LABEL[g as Region]).join(", ")} bis zu 7 Tage bei sanften Übungen.</p>}
+              <p className="flex gap-2 rounded-xl border border-line bg-sunken p-3 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{hint}</p>
+              {blockedToday && <p role="status" className="text-sm">{tr("Nach deiner Beschwerde schlagen wir heute keine Routinen mehr vor.")}</p>}
+              {routine.notes.map((n) => <p key={n} role="status" className="text-sm">{genText(n)}</p>)}
+              {Object.keys(regionCap).length > 0 && <p role="status" className="text-sm">{tr("Nach deiner Beschwerde bleiben {regions} bis zu 7 Tage bei sanften Übungen.", { regions: Object.keys(regionCap).map((g) => regionLabel(g as Region)).join(", ") })}</p>}
               {offer && store.adapt.dismissedOffer !== offer.key && (
                 <div role="status" className="space-y-2 rounded-xl border border-primary/50 bg-primary/10 p-3 text-sm">
                   <p>{offer.text}</p>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={() => { offer.apply(); setStore((s) => ({ ...s, adapt: { ...s.adapt, dismissedOffer: offer.key } })); }}>{offer.cta}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setStore((s) => ({ ...s, adapt: { ...s.adapt, dismissedOffer: offer.key } }))}>Nein, danke</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setStore((s) => ({ ...s, adapt: { ...s.adapt, dismissedOffer: offer.key } }))}>{tr("Nein, danke")}</Button>
                   </div>
                 </div>
               )}
               <div className="flex gap-2">
-                <Button size="lg" className="h-14 flex-1 text-base font-semibold shadow-[0_0_40px_-10px_var(--primary)]" disabled={blockedToday || routine.items.length === 0} onClick={() => setView({ kind: "player" })}>
-                  <Play className="size-5" aria-hidden="true" />Routine starten
+                <Button size="lg" className="mv-cta h-14 flex-1 rounded-xl text-base font-semibold shadow-[0_0_40px_-10px_var(--primary)]" disabled={blockedToday || routine.items.length === 0} onClick={() => setView({ kind: "player" })}>
+                  <span className="mv-shine" aria-hidden="true" />
+                  <Play className="size-5" aria-hidden="true" />{tr("Routine starten")}
                 </Button>
-                <Button variant="outline" size="icon-lg" className="size-14" onClick={() => setSeed((s) => s + 1)} aria-label="Neu mischen"><Shuffle aria-hidden="true" /></Button>
+                <Button variant="outline" size="icon-lg" className="size-14" onClick={() => setSeed((s) => s + 1)} aria-label={tr("Neu mischen")}><Shuffle aria-hidden="true" /></Button>
               </div>
             </Panel>
           </div>
+          </div>
         )}
 
-        {tab === "uebungen" && <Library input={input} posMode={posMode} onUnblock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))} />}
+        {tab === "uebungen" && <Library key={`${libRegion}-${libSel}`} initialRegion={libRegion} initialSel={libSel} input={input}
+          favorites={store.favorites} onToggleFav={(id) => setStore((s) => ({ ...s, favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id] }))}
+          onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Routine hinzugefügt")); }}
+          builder={<RoutineBuilder draft={draft} setDraft={setDraft} saved={store.customRoutines} posMode={posMode}
+            onSave={(name, ids) => { setStore((s) => ({ ...s, customRoutines: [...s.customRoutines, { id: `cr-${Date.now()}`, name, ids }] })); toast.success(tr("„{name}“ gespeichert – auch unter Heute › Schnellstart", { name })); }}
+            onDelete={(id) => setStore((s) => ({ ...s, customRoutines: s.customRoutines.filter((r) => r.id !== id) }))}
+            onLoad={(ids) => setDraft(ids)}
+            onStart={(ids) => setView({ kind: "player", custom: buildCustomRoutine(ids, posMode) })} />} posMode={posMode} onUnblock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))} />}
 
         {tab === "planen" && (
           <section aria-labelledby="pl-h" className="mx-auto max-w-5xl space-y-5">
-            <h1 id="pl-h" className="text-2xl font-semibold tracking-tight">Planen</h1>
+            <h1 id="pl-h" className="text-2xl font-semibold tracking-tight">{tr("Planen")}</h1>
+            <CalendarPlanner enabled={calOn} onEnable={setCalOn} from={store.reminders.from} to={store.reminders.to} max={store.reminders.max}
+              smart={!!store.reminders.calendar} onSmart={(v) => setRem({ calendar: v, on: v ? true : store.reminders.on })} brand={BRAND} onOwnChange={() => setOwnVersion((v) => v + 1)} workdays={store.workdays} lunch={store.lunch} />
             <div className="grid gap-5 lg:grid-cols-2">
               <Panel className="space-y-5 p-5">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold">Erinnerungen</h2>
-                  <div className="flex items-center gap-2"><Label htmlFor="rem" className="text-sm">An</Label><Switch id="rem" checked={store.reminders.on} onCheckedChange={(v) => setRem({ on: v })} /></div>
+                  <h2 className="text-lg font-semibold">{tr("Erinnerungen")}</h2>
+                  <div className="flex items-center gap-2"><Label htmlFor="rem" className="text-sm">{tr("An")}</Label><Switch id="rem" checked={store.reminders.on} onCheckedChange={(v) => setRem({ on: v })} /></div>
                 </div>
-                <Segmented label="Modus" value={store.reminders.mode} onChange={(v) => setRem({ mode: v })} options={[{ value: "zeiten", label: "Feste Uhrzeiten" }, { value: "intervall", label: "Intervall" }]} />
+                <Segmented label={tr("Modus")} value={store.reminders.mode} onChange={(v) => setRem({ mode: v })} options={[{ value: "zeiten", label: tr("Feste Uhrzeiten") }, { value: "intervall", label: tr("Intervall") }]} />
                 {store.reminders.mode === "zeiten" ? (
-                  <ToggleGroupField label="Uhrzeiten">
+                  <ToggleGroupField label={tr("Uhrzeiten")}>
                     {["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"].map((t) => (
                       <Toggle key={t} pressed={store.reminders.times.includes(t)} onClick={() => setRem({ times: store.reminders.times.includes(t) ? store.reminders.times.filter((x) => x !== t) : [...store.reminders.times, t].sort() })}>{t}</Toggle>
                     ))}
                   </ToggleGroupField>
                 ) : (
-                  <Segmented label="Alle … Minuten" value={store.reminders.interval} onChange={(v) => setRem({ interval: v })} options={[30, 45, 60, 90].map((m) => ({ value: m, label: String(m) }))} />
+                  <Segmented label={tr("Alle … Minuten")} value={store.reminders.interval} onChange={(v) => setRem({ interval: v })} options={[30, 45, 60, 90].map((m) => ({ value: m, label: String(m) }))} />
                 )}
-                <Segmented label="Höchstens pro Tag" value={store.reminders.max} onChange={(v) => setRem({ max: v })} options={[2, 3, 4, 6].map((m) => ({ value: m, label: String(m) }))} />
-                <Segmented label="Aktive Zeit" value={`${store.reminders.from}-${store.reminders.to}`} onChange={(v) => { const [a, b] = v.split("-"); setRem({ from: a, to: b }); }}
+                <Segmented label={tr("Höchstens pro Tag")} value={store.reminders.max} onChange={(v) => setRem({ max: v })} options={[2, 3, 4, 6].map((m) => ({ value: m, label: String(m) }))} />
+                <Segmented label={tr("Aktive Zeit")} value={`${store.reminders.from}-${store.reminders.to}`} onChange={(v) => { const [a, b] = v.split("-"); setRem({ from: a, to: b }); }}
                   options={[["08:00", "17:00"], ["08:30", "17:30"], ["09:00", "18:00"]].map(([a, b]) => ({ value: `${a}-${b}`, label: `${a}–${b}` }))} />
               </Panel>
               <div className="space-y-5">
                 <Panel className="space-y-3 p-5 text-sm">
-                  <h2 className="text-lg font-semibold">System-Benachrichtigungen</h2>
-                  <p>Status: {{ granted: "erlaubt", denied: "blockiert, in den Browser-Einstellungen änderbar", default: "noch nicht gefragt" }[notifState] ?? notifState}</p>
+                  <h2 className="text-lg font-semibold">{tr("System-Benachrichtigungen")}</h2>
+                  <p>{tr("Status")}: {tr({ granted: "erlaubt", denied: "blockiert, in den Browser-Einstellungen änderbar", default: "noch nicht gefragt", unsupported: "nicht unterstützt" }[notifState] ?? notifState)}</p>
                   {notifState === "default" && (
-                    <Button variant="outline" onClick={async () => { try { const r = await Notification.requestPermission(); setNotifState(r); } catch { setNotifState("nicht unterstützt"); } }}>Benachrichtigungen erlauben</Button>
+                    <Button variant="outline" onClick={async () => { try { const r = await Notification.requestPermission(); setNotifState(r); } catch { setNotifState("unsupported"); } }}>{tr("Benachrichtigungen erlauben")}</Button>
                   )}
                 </Panel>
                 <Panel className="space-y-3 p-5 text-sm">
-                  <h2 className="text-lg font-semibold">In den eigenen Kalender</h2>
-                  <p>Lädt die festen Uhrzeiten als wiederkehrende Termine (Mo–Fr, 5 Minuten, als „frei“). Movelet liest dabei nichts aus deinem Kalender.</p>
+                  <h2 className="text-lg font-semibold">{tr("In den eigenen Kalender")}</h2>
+                  <p>{tr("Lädt die festen Uhrzeiten als wiederkehrende Termine (Mo–Fr, 5 Minuten, als „frei“). Kineo liest dabei nichts aus deinem Kalender.")}</p>
                   <Button variant="outline" disabled={store.reminders.times.length === 0} onClick={() => {
                     const dd = new Date(); const ymd = `${dd.getFullYear()}${String(dd.getMonth() + 1).padStart(2, "0")}${String(dd.getDate()).padStart(2, "0")}`;
                     const ev = store.reminders.times.map((t, k) => {
                       const [hh, mm] = t.split(":").map(Number); const end = new Date(2000, 0, 1, hh, mm + 5);
                       const e = `${String(end.getHours()).padStart(2, "0")}${String(end.getMinutes()).padStart(2, "0")}00`;
                       return ["BEGIN:VEVENT", `UID:movelet-${ymd}-${k}@movelet.local`, `DTSTAMP:${ymd}T000000Z`, `DTSTART:${ymd}T${t.replace(":", "")}00`, `DTEND:${ymd}T${e}`,
-                        "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "SUMMARY:Bewegungspause (Movelet)", "TRANSP:TRANSPARENT", "END:VEVENT"].join("\r\n");
+                        "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", `SUMMARY:${tr("Bewegungspause (Kineo)")}`, "TRANSP:TRANSPARENT", "END:VEVENT"].join("\r\n");
                     });
-                    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Movelet//DE", ...ev, "END:VCALENDAR"].join("\r\n");
-                    const a = document.createElement("a"); a.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`; a.download = "movelet-pausen.ics"; a.click();
-                  }}><Download aria-hidden="true" />Kalenderdatei (.ics) laden</Button>
-                </Panel>
-                <Panel className="space-y-2 p-5 text-sm">
-                  <h2 className="text-lg font-semibold">Outlook-Kalender verbinden</h2>
-                  <p>Freie Zeitfenster vorschlagen, nur anhand von Frei/Gebucht. Folgt in einer späteren Version.</p>
+                    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Kineo//DE", ...ev, "END:VCALENDAR"].join("\r\n");
+                    const a = document.createElement("a"); a.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`; a.download = "kineo-pausen.ics"; a.click();
+                  }}><Download aria-hidden="true" />{tr("Kalenderdatei (.ics) laden")}</Button>
                 </Panel>
               </div>
             </div>
@@ -1038,46 +1277,122 @@ export function HomePage() {
 
         {tab === "fortschritt" && (
           <section aria-labelledby="rb-h" className="mx-auto max-w-6xl space-y-5">
-            <h1 id="rb-h" className="text-2xl font-semibold tracking-tight">Fortschritt</h1>
+            <h1 id="rb-h" className="text-2xl font-semibold tracking-tight">{tr("Fortschritt")}</h1>
+            <Panel className="relative overflow-hidden p-5">
+              <span className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[var(--mv-accent3)] opacity-20 blur-3xl" aria-hidden="true" />
+              <div className="flex flex-wrap items-start gap-4">
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[var(--mv-accent2)] to-[var(--mv-accent3)] text-white"><Sparkles className="size-5" aria-hidden="true" /></span>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Eyebrow>{tr("Wochen-Einblick")}</Eyebrow>
+                  {insight.lines.map((l) => <p key={l} className="text-[15px] leading-snug">{l}</p>)}
+                </div>
+                {insight.cta && <Button className="mv-cta" onClick={insight.cta.run}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{insight.cta.label}</Button>}
+              </div>
+            </Panel>
             <div className="grid gap-5 lg:grid-cols-3">
               <Panel className="flex items-center gap-5 p-5">
                 <RingTimer left={Math.min(week.length, store.weeklyGoal)} total={store.weeklyGoal} size={120}>
-                  <span className="text-3xl font-semibold tabular-nums">{week.length}</span><span className="block text-xs text-foreground/80">von {store.weeklyGoal}</span>
+                  <CountUp value={week.length} className="text-3xl font-semibold tabular-nums" /><span className="block text-xs text-foreground/80">{tr("von {n}", { n: store.weeklyGoal })}</span>
                 </RingTimer>
                 <div className="space-y-3">
-                  <Eyebrow>Pausen diese Woche</Eyebrow>
-                  <p className="text-sm tabular-nums">{weekMin} Minuten Bewegung</p>
-                  <Segmented label="Wochenziel" value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15].map((g) => ({ value: g, label: String(g) }))} />
+                  <Eyebrow>{tr("Pausen diese Woche")}</Eyebrow>
+                  <p className="text-sm tabular-nums"><CountUp value={weekMin} /> {tr("Minuten Bewegung")}</p>
+                  <Segmented label={tr("Wochenziel")} value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15].map((g) => ({ value: g, label: String(g) }))} />
                 </div>
               </Panel>
               <Panel className="p-5 lg:col-span-2">
-                <Eyebrow>Vielfalt: {AREA_GROUPS.filter((g) => g.regions.some((r) => weekRegions.includes(r))).length} von {AREA_GROUPS.length} Körperbereichen</Eyebrow>
+                <Eyebrow>{tr("Vielfalt: {a} von {b} Körperbereichen", { a: AREA_GROUPS.filter((g) => g.regions.some((r) => weekRegions.includes(r))).length, b: AREA_GROUPS.length })}</Eyebrow>
                 <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {AREA_GROUPS.map((g) => {
                     const done = g.regions.some((r) => weekRegions.includes(r));
                     return (
-                      <li key={g.label} className={cn("flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm", done ? "border-primary/60 bg-primary/10" : "border-white/15")}>
-                        <span className={cn("size-2 rounded-full", done ? "bg-primary shadow-[0_0_8px_var(--primary)]" : "bg-white/25")} aria-hidden="true" />{g.label}
-                        <span className="sr-only">{done ? ", diese Woche bewegt" : ", noch offen"}</span>
+                      <li key={g.label} className={cn("flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm", done ? "border-primary/60 bg-primary/10" : "border-line-strong")}>
+                        <span className={cn("size-2 rounded-full", done ? "bg-primary shadow-[0_0_8px_var(--primary)]" : "bg-fill")} aria-hidden="true" />{areaLabel(g.label)}
+                        <span className="sr-only">{done ? tr(", diese Woche bewegt") : tr(", noch offen")}</span>
                       </li>
                     );
                   })}
                 </ul>
               </Panel>
             </div>
+            <div className="grid gap-5 lg:grid-cols-3">
+              <Panel className="space-y-4 p-5">
+                <Eyebrow>{tr("Serien")}</Eyebrow>
+                <div className="flex items-center gap-4">
+                  <span className="grid size-14 place-items-center rounded-2xl bg-primary/15 text-primary shadow-[0_0_28px_-10px_var(--primary)]"><Flame className="size-7" aria-hidden="true" /></span>
+                  <p><CountUp value={streak} className="text-3xl font-semibold tabular-nums" /> <span className="text-sm">{tn(streak, "Arbeitstag in Folge", "Arbeitstage in Folge")}</span></p>
+                </div>
+                <p className="text-sm"><span className="font-semibold tabular-nums">{goalWeeks}</span> {tn(goalWeeks, "Woche in Folge Wochenziel erreicht", "Wochen in Folge Wochenziel erreicht")}</p>
+                <p className="text-xs text-foreground/75">{tr("Wochenenden und freie Tage unterbrechen keine Serie. Es gibt keine Ranglisten, nur deinen eigenen Verlauf.")}</p>
+              </Panel>
+              <Panel className="p-5 lg:col-span-2">
+                <Eyebrow>{tr("Aktivität · letzte 12 Wochen")}</Eyebrow>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="border-separate border-spacing-1 text-xs">
+                    <caption className="sr-only">{tr("Abgeschlossene Pausen pro Tag der letzten 12 Wochen")}</caption>
+                    <thead><tr><th scope="col"><span className="sr-only">{tr("Wochentag")}</span></th>{act.grid.map((_, w) => {
+                      const d = new Date(act.start); d.setDate(d.getDate() + w * 7);
+                      return <th key={w} scope="col" className="px-0.5 text-[10px] font-normal text-foreground/70">{w % 2 === 0 ? d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" }) : <span className="sr-only">{d.toLocaleDateString(locale())}</span>}</th>;
+                    })}</tr></thead>
+                    <tbody>
+                      {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((wdDe, di) => { const wd = tr(wdDe); return (
+                        <tr key={wd}>
+                          <th scope="row" className="pr-1 text-left font-normal text-foreground/75">{wd}</th>
+                          {act.grid.map((wk, w) => {
+                            const n = wk[di];
+                            return (
+                              <td key={w} className={cn("size-5 rounded-[5px] border border-line", n === 0 ? "bg-glass-strong" : n === 1 ? "bg-primary/35" : n === 2 ? "bg-primary/65" : "bg-primary")}>
+                                <span className="sr-only">{n} Pause{n === 1 ? "" : "n"}</span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );})}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 flex items-center gap-2 text-xs text-foreground/75">{tr("Weniger")}
+                  <span className="size-3 rounded-[4px] border border-line bg-glass-strong" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary/35" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary/65" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary" aria-hidden="true" />{tr("mehr (0, 1, 2, 3+ Pausen)")}</p>
+              </Panel>
+            </div>
+            <Panel className="p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-lg font-semibold">{tr("Meilensteine")}</h2>
+                <span className="text-sm tabular-nums text-foreground/80">{tr("{a} von {b} erreicht", { a: miles.filter((m) => m.done).length, b: miles.length })}</span>
+              </div>
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {miles.map((m) => (
+                  <li key={m.id} className={cn("flex gap-3 rounded-xl border p-3", m.done ? "border-primary/60 bg-primary/10" : "border-line bg-glass")}>
+                    <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", m.done ? "bg-primary text-primary-foreground shadow-[0_0_20px_-6px_var(--primary)]" : "bg-glass-strong text-foreground/60")}>
+                      <Award className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium leading-tight">{tr(m.title)}<span className="sr-only">{m.done ? tr(", erreicht") : tr(", noch offen")}</span></p>
+                      <p className="text-xs text-foreground/80">{tr(m.desc)}</p>
+                      {!m.done && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-track"><div className="h-full rounded-full bg-primary" style={{ width: `${(m.progress / m.target) * 100}%` }} /></div>
+                          <span className="text-[11px] tabular-nums text-foreground/75">{m.progress}/{m.target}</span>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
             <div className="grid gap-5 lg:grid-cols-2">
-              <Panel className="p-5"><BodyMap secs={weekSecs} title="Bewegte Regionen diese Woche" /></Panel>
+              <Panel className="p-5"><BodyMap secs={weekSecs} title={tr("Bewegte Regionen diese Woche")} onPick={(r) => { setLibRegion(r); setTab("uebungen"); }} /></Panel>
               <Panel className="p-5">
-                <h2 className="mb-3 text-lg font-semibold">Letzte Routinen</h2>
-                {store.history.length === 0 ? <p className="text-sm">Noch keine Routine absolviert.</p> : (
-                  <ul className="divide-y divide-white/10">
+                <h2 className="mb-3 text-lg font-semibold">{tr("Letzte Routinen")}</h2>
+                {store.history.length === 0 ? <p className="text-sm">{tr("Noch keine Routine absolviert.")}</p> : (
+                  <ul className="divide-y divide-line">
                     {[...store.history].reverse().slice(0, 8).map((h, k) => (
                       <li key={k} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                        <span className="tabular-nums">{new Date(h.at).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {h.minutes} Min</span>
+                        <span className="tabular-nums">{new Date(h.at).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {h.minutes} {tr("Min")}</span>
                         <span className="flex gap-2">
-                          {h.fit === "ja" && <span className="rounded-full bg-green-950 px-2 py-0.5 text-green-200">passt gut</span>}
-                          {h.complaint && <span className="rounded-full bg-red-950 px-2 py-0.5 text-red-200">Beschwerde</span>}
-                          {!h.completed && !h.complaint && <span className="rounded-full bg-white/10 px-2 py-0.5">vorzeitig beendet</span>}
+                          {h.fit === "ja" && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-800 dark:text-emerald-200">{tr("passt gut")}</span>}
+                          {h.complaint && <span className="rounded-full bg-danger-bg px-2 py-0.5 text-danger-fg">{tr("Beschwerde")}</span>}
+                          {!h.completed && !h.complaint && <span className="rounded-full bg-track px-2 py-0.5">{tr("vorzeitig beendet")}</span>}
                         </span>
                       </li>
                     ))}
@@ -1090,67 +1405,174 @@ export function HomePage() {
 
         {tab === "profil" && (
           <section aria-labelledby="dt-h" className="mx-auto max-w-4xl space-y-5">
-            <h1 id="dt-h" className="text-2xl font-semibold tracking-tight">Profil und Daten</h1>
-            <div className="grid gap-5 md:grid-cols-2">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h1 id="dt-h" className="text-2xl font-semibold tracking-tight">{tr("Profil")}</h1>
+              <nav aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
+                {([["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-data", tr("Daten & Datenschutz")]] as const).map(([id, l], i) => (
+                  <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                    className="flex items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
+                    <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{i + 1}</span>{l}
+                  </a>
+                ))}
+              </nav>
+            </div>
+            <header id="prof-set" className="flex scroll-mt-6 items-center gap-3 pt-4">
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">1</span>
+              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Einstellungen")}</h2><p className="text-sm text-foreground/75">{tr("Sprache, Darstellung, Coach und Barrierefreiheit")}</p></div>
+              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
+              <Gauge className="size-5 text-foreground/50" aria-hidden="true" />
+            </header>
+            <Panel className="space-y-5 p-5">
+              <div>
+                <h3 className="text-lg font-semibold">{tr("Sprache und Darstellung")}</h3>
+                <p className="text-sm text-foreground/80">{tr("Die 3D-Bühne bleibt immer dunkel, damit die Figur gut zu sehen ist.")}</p>
+              </div>
+              <div className="flex flex-wrap gap-4">
+              <Segmented label={tr("Sprache")} value={lang} onChange={(v: Lang) => setLangState(v)} options={[{ value: "de", label: "Deutsch" }, { value: "en", label: "English" }]} />
+              <Segmented label={tr("Design")} value={theme} onChange={(v: ThemePref) => setTheme(v)} options={[{ value: "dunkel", label: tr("Dunkel") }, { value: "hell", label: tr("Hell") }, { value: "system", label: tr("Wie System") }]} />
+              </div>
+              <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
+                <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
+                {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")]] as const).map(([k, label, desc]) => (
+                  <div key={k} className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
+                    <Switch id={k} checked={prefs[k] !== "0"} onCheckedChange={(v) => setPref(k, v ? "1" : "0")} />
+                    <div><Label htmlFor={k}>{label}</Label><p className="text-xs text-foreground/75">{desc}</p></div>
+                  </div>
+                ))}
+              </div>
+              <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
+                <h3 className="text-lg font-semibold sm:col-span-2">{tr("Barrierefreiheit")}</h3>
+                <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
+                  <Switch id="a11y-motion" checked={store.a11y.reduceMotion} onCheckedChange={(v) => setStore((s) => ({ ...s, a11y: { ...s.a11y, reduceMotion: v } }))} />
+                  <div><Label htmlFor="a11y-motion">{tr("Bewegung reduzieren")}</Label><p className="text-xs text-foreground/75">{tr("Schaltet Effekte und Mikrobewegungen aus; die Figur zeigt die Zielposition als Standbild.")}</p></div>
+                </div>
+                <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
+                  <Switch id="a11y-text" checked={store.a11y.largeText} onCheckedChange={(v) => setStore((s) => ({ ...s, a11y: { ...s.a11y, largeText: v } }))} />
+                  <div><Label htmlFor="a11y-text">{tr("Größere Schrift")}</Label><p className="text-xs text-foreground/75">{tr("Vergrößert alle Texte um etwa 12 %.")}</p></div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 border-t border-line pt-5">
+                <Button variant="outline" onClick={() => setTourOpen(true)}><Sparkles aria-hidden="true" />{tr("Einführungstour starten")}</Button>
+                <Button variant="outline" onClick={() => setKeysOpen(true)}><Keyboard aria-hidden="true" />{tr("Tastenkürzel anzeigen")}</Button>
+                <Button variant="outline" onClick={() => setTab("planen")}><CalendarClock aria-hidden="true" />{tr("Erinnerungen einstellen")}</Button>
+              </div>
+            </Panel>
+            <header id="prof-day" className="flex scroll-mt-6 items-center gap-3 pt-4">
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">2</span>
+              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Mein Arbeitstag")}</h2><p className="text-sm text-foreground/75">{tr("Arbeitstage, Arbeitszeit, Mittagspause und deine Bedingungen")}</p></div>
+              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
+              <CalendarClock className="size-5 text-foreground/50" aria-hidden="true" />
+            </header>
+            <Panel className="space-y-5 p-5">
+              <ToggleGroupField label={tr("Arbeitstage")}>
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                  <Toggle key={d} pressed={store.workdays.includes(d)} onClick={() => setStore((s) => ({ ...s, workdays: s.workdays.includes(d) ? s.workdays.filter((x) => x !== d) : [...s.workdays, d] }))}>
+                    {tr(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d])}
+                  </Toggle>
+                ))}
+              </ToggleGroupField>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">{tr("Arbeitszeit")}</legend>
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="wt-from" className="sr-only">{tr("Beginn")}</Label><Input id="wt-from" type="time" value={store.reminders.from} onChange={(e) => e.target.value && setRem({ from: e.target.value })} className="h-10 w-32 bg-sunken" />
+                    <span aria-hidden="true">–</span>
+                    <Label htmlFor="wt-to" className="sr-only">{tr("Ende")}</Label><Input id="wt-to" type="time" value={store.reminders.to} onChange={(e) => e.target.value && setRem({ to: e.target.value })} className="h-10 w-32 bg-sunken" />
+                  </div>
+                  <p className="text-xs text-foreground/75">{tr("Erinnerungen und Pausenplanung nur in dieser Zeit.")}</p>
+                </fieldset>
+                <fieldset className="space-y-2">
+                  <legend className="flex items-center gap-2 text-sm font-medium">
+                    <Switch id="lunch-on" checked={store.lunch.on} onCheckedChange={(v) => setStore((s) => ({ ...s, lunch: { ...s.lunch, on: v } }))} />
+                    <Label htmlFor="lunch-on">{tr("Mittagspause")}</Label>
+                  </legend>
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="lu-from" className="sr-only">{tr("Beginn")}</Label><Input id="lu-from" type="time" disabled={!store.lunch.on} value={store.lunch.from} onChange={(e) => e.target.value && setStore((s) => ({ ...s, lunch: { ...s.lunch, from: e.target.value } }))} className="h-10 w-32 bg-sunken" />
+                    <span aria-hidden="true">–</span>
+                    <Label htmlFor="lu-to" className="sr-only">{tr("Ende")}</Label><Input id="lu-to" type="time" disabled={!store.lunch.on} value={store.lunch.to} onChange={(e) => e.target.value && setStore((s) => ({ ...s, lunch: { ...s.lunch, to: e.target.value } }))} className="h-10 w-32 bg-sunken" />
+                  </div>
+                  <p className="text-xs text-foreground/75">{tr("Wird im Kalender freigehalten – keine Pausen, keine Erinnerungen.")}</p>
+                </fieldset>
+              </div>
+              <Segmented label={tr("Wochenziel (Pausen)")} value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15, 20].map((g) => ({ value: g, label: String(g) }))} />
+            </Panel>
+            <div className="space-y-5">
               <Panel className="space-y-4 p-5">
-                <h2 className="text-lg font-semibold">Deine Bedingungen</h2>
+                <h2 className="text-lg font-semibold">{tr("Deine Bedingungen")}</h2>
                 <dl className="grid grid-cols-[130px_minmax(0,1fr)] gap-y-2 text-sm">
-                  <dt className="text-foreground/75">Position</dt><dd>{POS_LABEL[store.profile.posMode]}</dd>
-                  <dt className="text-foreground/75">Hilfsmittel</dt><dd>{store.profile.equipment.length ? store.profile.equipment.map((q) => EQUIP_LABEL[q]).join(", ") : "keine"}</dd>
-                  <dt className="text-foreground/75">Erfahrung</dt><dd>{["Wenig", "Mittel", "Viel"][store.profile.experience - 1]}</dd>
-                  <dt className="text-foreground/75">Vermeiden</dt><dd>{store.profile.exclusions.length ? store.profile.exclusions.map((t) => TAG_LABEL[t]).join(", ") : "nichts"}</dd>
+                  <dt className="text-foreground/75">{tr("Position")}</dt><dd>{tr(POS_LABEL[store.profile.posMode])}</dd>
+                  <dt className="text-foreground/75">{tr("Hilfsmittel")}</dt><dd>{store.profile.equipment.length ? store.profile.equipment.map((q) => equipLabel(q)).join(", ") : tr("keine")}</dd>
+                  <dt className="text-foreground/75">{tr("Erfahrung")}</dt><dd>{tr(["Wenig", "Mittel", "Viel"][store.profile.experience - 1])}</dd>
+                  <dt className="text-foreground/75">{tr("Vermeiden")}</dt><dd>{store.profile.exclusions.length ? store.profile.exclusions.map((t) => tagLabel(t)).join(", ") : tr("nichts")}</dd>
                 </dl>
-                <Button variant="outline" onClick={() => setStore((s) => ({ ...s, onboarded: false }))}>Bedingungen ändern</Button>
+                <Button variant="outline" onClick={() => setStore((s) => ({ ...s, onboarded: false }))}>{tr("Bedingungen ändern")}</Button>
               </Panel>
+              <header id="prof-data" className="flex scroll-mt-6 items-center gap-3 pt-4">
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">3</span>
+              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Daten & Datenschutz")}</h2><p className="text-sm text-foreground/75">{tr("Was gespeichert wird, Export, Sicherung und Löschen")}</p></div>
+              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
+              <ShieldCheck className="size-5 text-foreground/50" aria-hidden="true" />
+            </header>
               <Panel className="space-y-4 p-5">
-                <h2 className="text-lg font-semibold">Deine Daten bleiben auf diesem Gerät</h2>
+                <h2 className="text-lg font-semibold">{tr("Deine Daten bleiben auf diesem Gerät")}</h2>
                 <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-y-2 text-sm">
-                  <dt className="text-foreground/75">Verlauf</dt><dd className="tabular-nums">{store.history.length} Routinen</dd>
-                  <dt className="text-foreground/75">Gesperrte Übungen</dt><dd className="tabular-nums">{store.blocked.length}</dd>
-                  <dt className="text-foreground/75">Kalenderzugriff</dt><dd>nicht erteilt</dd>
+                  <dt className="text-foreground/75">{tr("Verlauf")}</dt><dd className="tabular-nums">{store.history.length} {tr("Routinen")}</dd>
+                  <dt className="text-foreground/75">{tr("Gesperrte Übungen")}</dt><dd className="tabular-nums">{store.blocked.length}</dd>
+                  <dt className="text-foreground/75">{tr("Kalenderzugriff")}</dt><dd className="flex flex-wrap items-center gap-2">{calOn ? tr("Outlook: nur Frei/Gebucht") : tr("nicht erteilt")}<Button variant="link" className="h-auto p-0 text-sm" onClick={() => setCalOn(!calOn)}>{calOn ? tr("Zugriff beenden") : tr("Outlook-Kalender verwenden")}</Button></dd>
+                  <dt className="text-foreground/75">{tr("Favoriten")}</dt><dd className="tabular-nums">{store.favorites.length}</dd>
+                  <dt className="text-foreground/75">{tr("Eigene Routinen")}</dt><dd className="tabular-nums">{store.customRoutines.length}</dd>
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => {
                     const a = document.createElement("a");
                     a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(store, null, 2))}`;
-                    a.download = "movelet-daten.json"; a.click();
-                  }}><Download aria-hidden="true" />Exportieren</Button>
-                  <Button variant="outline" onClick={() => { setStore((s) => ({ ...s, history: [] })); toast("Verlauf gelöscht"); }}><Trash2 aria-hidden="true" />Verlauf löschen</Button>
-                  <Button variant="destructive" onClick={() => setConfirmReset(true)}><Trash2 aria-hidden="true" />Alles löschen</Button>
+                    a.download = "kineo-daten.json"; a.click();
+                  }}><Download aria-hidden="true" />{tr("Exportieren")}</Button>
+                  <Button variant="outline" onClick={() => importRef.current?.click()}><Upload aria-hidden="true" />{tr("Sicherung einspielen")}</Button>
+                  <input ref={importRef} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={async (e) => {
+                    const f = e.target.files?.[0]; e.target.value = "";
+                    if (!f) return;
+                    try {
+                      const data = JSON.parse(await f.text());
+                      if (!data || typeof data !== "object" || !("profile" in data) || !Array.isArray(data.history)) throw new Error("format");
+                      setStore({ ...DEFAULT, ...data }); toast.success(tr("Sicherung eingespielt"));
+                    } catch { toast.error(tr("Die Datei ist keine gültige Kineo-Sicherung.")); }
+                  }} />
+                  <Button variant="outline" onClick={() => { setStore((s) => ({ ...s, history: [] })); toast(tr("Verlauf gelöscht")); }}><Trash2 aria-hidden="true" />{tr("Verlauf löschen")}</Button>
+                  <Button variant="destructive" onClick={() => setConfirmReset(true)}><Trash2 aria-hidden="true" />{tr("Alles löschen")}</Button>
                 </div>
               </Panel>
             </div>
             {store.blocked.length > 0 && (
               <Panel className="p-5">
-                <h2 className="mb-3 text-lg font-semibold">Gesperrte Übungen</h2>
-                <ul className="divide-y divide-white/10">
+                <h2 className="mb-3 text-lg font-semibold">{tr("Gesperrte Übungen")}</h2>
+                <ul className="divide-y divide-line">
                   {store.blocked.map((id) => (
                     <li key={id} className="flex items-center justify-between py-2 text-sm">
-                      <span>{byId(id)?.de ?? id}</span>
-                      <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))}><Undo2 aria-hidden="true" />Freigeben</Button>
+                      <span>{byId(id) ? exName(byId(id)!) : id}</span>
+                      <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))}><Undo2 aria-hidden="true" />{tr("Freigeben")}</Button>
                     </li>
                   ))}
                 </ul>
               </Panel>
             )}
-            <p className="flex items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" />Movelet ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.</p>
+            <p className="flex items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{tr("Kineo ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.")}</p>
             <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
-              <DialogContent className="dark">
+              <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Alle Daten löschen?</DialogTitle>
-                  <DialogDescription>Profil, Verlauf, Sperrliste und Erinnerungen werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.</DialogDescription>
+                  <DialogTitle>{tr("Alle Daten löschen?")}</DialogTitle>
+                  <DialogDescription>{tr("Profil, Verlauf, Sperrliste und Erinnerungen werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.")}</DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="gap-2 sm:gap-2">
-                  <Button variant="outline" onClick={() => setConfirmReset(false)}>Abbrechen</Button>
-                  <Button variant="destructive" onClick={() => { Object.keys(localStorage).filter((k) => k.startsWith("movelet:")).forEach((k) => localStorage.removeItem(k)); setStore(DEFAULT); setConfirmReset(false); setTab("heute"); }}>Alles löschen</Button>
+                  <Button variant="outline" onClick={() => setConfirmReset(false)}>{tr("Abbrechen")}</Button>
+                  <Button variant="destructive" onClick={() => { Object.keys(localStorage).filter((k) => k.startsWith("movelet:")).forEach((k) => localStorage.removeItem(k)); setStore(DEFAULT); setConfirmReset(false); setTab("heute"); }}>{tr("Alles löschen")}</Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
           </section>
         )}
+        </div>
       </div>
     </div>
   );
 }
-
-

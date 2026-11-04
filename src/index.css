@@ -298,8 +298,8 @@ body {
 }
 .mv-grid {
   background-image:
-    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    linear-gradient(to right, var(--mv-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--mv-grid-line) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 .mv-stage {
@@ -308,3 +308,166 @@ body {
     radial-gradient(80% 80% at 50% 0%, oklch(0.32 0.04 255 / 0.55), transparent 70%),
     oklch(0.13 0.01 255);
 }
+
+/* Movelet – Flächen- und Linien-Token für helles und dunkles Design */
+@theme inline {
+  --color-line: var(--mv-line);
+  --color-line-strong: var(--mv-line-strong);
+  --color-line-bold: var(--mv-line-bold);
+  --color-glass: var(--mv-glass);
+  --color-glass-strong: var(--mv-glass-strong);
+  --color-fill: var(--mv-fill);
+  --color-sunken: var(--mv-sunken);
+  --color-track: var(--mv-track);
+  --color-danger-fg: var(--mv-danger-fg);
+  --color-danger-bg: var(--mv-danger-bg);
+}
+:root {
+  --mv-line: oklch(0.25 0.02 255 / 0.12);
+  --mv-line-strong: oklch(0.25 0.02 255 / 0.2);
+  --mv-line-bold: oklch(0.25 0.02 255 / 0.45);
+  --mv-glass: oklch(1 0 0 / 0.72);
+  --mv-glass-strong: oklch(0.25 0.02 255 / 0.06);
+  --mv-fill: oklch(0.25 0.02 255 / 0.14);
+  --mv-sunken: oklch(0.25 0.02 255 / 0.04);
+  --mv-track: oklch(0.25 0.02 255 / 0.1);
+  --mv-danger-fg: oklch(0.48 0.19 27);
+  --mv-danger-bg: oklch(0.95 0.04 27);
+  --mv-grid-line: oklch(0.25 0.02 255 / 0.05);
+}
+.dark {
+  --mv-line: rgb(255 255 255 / 0.1);
+  --mv-line-strong: rgb(255 255 255 / 0.18);
+  --mv-line-bold: rgb(255 255 255 / 0.5);
+  --mv-glass: rgb(255 255 255 / 0.04);
+  --mv-glass-strong: rgb(255 255 255 / 0.08);
+  --mv-fill: rgb(255 255 255 / 0.2);
+  --mv-sunken: rgb(0 0 0 / 0.2);
+  --mv-track: rgb(255 255 255 / 0.1);
+  --mv-danger-fg: oklch(0.82 0.1 25);
+  --mv-danger-bg: oklch(0.26 0.08 25 / 0.6);
+  --mv-grid-line: rgb(255 255 255 / 0.035);
+}
+
+/* ───────── Kineo – futuristische Effekte ───────── */
+:root { --mv-accent2: #5ee7ff; --mv-accent3: #8b7bff; }
+
+/* Aurora-Hintergrund mit langsam wandernden Lichtfeldern und feinem Korn */
+.mv-backdrop { position: relative; isolation: isolate; }
+.mv-backdrop::before, .mv-backdrop::after {
+  content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+}
+.mv-backdrop::before {
+  background:
+    radial-gradient(40% 35% at 20% 25%, color-mix(in oklch, var(--primary) 22%, transparent), transparent 70%),
+    radial-gradient(35% 30% at 80% 20%, color-mix(in oklch, var(--mv-accent3) 20%, transparent), transparent 70%),
+    radial-gradient(45% 40% at 65% 85%, color-mix(in oklch, var(--mv-accent2) 14%, transparent), transparent 70%);
+  filter: blur(40px);
+  animation: mv-aurora 38s ease-in-out infinite alternate;
+}
+.mv-backdrop::after {
+  inset: 0;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  mix-blend-mode: overlay;
+}
+html:not(.dark) .mv-backdrop::before { opacity: 0.55; }
+@keyframes mv-aurora {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(4%, -3%, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-4%, 3%, 0) rotate(-6deg) scale(1.02); }
+}
+
+/* Karten mit Licht, das dem Mauszeiger folgt, und leuchtender Kante */
+.mv-glow-card { position: relative; }
+.mv-glow-card::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), color-mix(in oklch, var(--primary) 12%, transparent), transparent 45%);
+  opacity: 0; transition: opacity 0.35s ease;
+}
+.mv-glow-card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, -40%), color-mix(in oklch, var(--primary) 80%, transparent), color-mix(in oklch, var(--mv-accent2) 35%, transparent) 40%, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity 0.35s ease;
+}
+.mv-glow-card:hover::before, .mv-glow-card:hover::after, .mv-glow-card:focus-within::after { opacity: 1; }
+
+/* Primäre Aktion: umlaufende Lichtkante und Glanz */
+.mv-cta { position: relative; overflow: hidden; isolation: isolate; }
+.mv-cta::before {
+  content: ""; position: absolute; inset: -2px; z-index: -1; border-radius: inherit;
+  background: conic-gradient(from var(--mv-angle, 0deg), var(--primary), var(--mv-accent2), var(--mv-accent3), #ff5e7a, var(--primary));
+  animation: mv-spin 5s linear infinite;
+}
+.mv-cta::after {
+  content: ""; position: absolute; inset: 2px; z-index: -1; border-radius: inherit;
+  background: linear-gradient(180deg, color-mix(in oklch, var(--primary) 92%, white), var(--primary));
+}
+.mv-cta > * { position: relative; }
+.mv-cta .mv-shine { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.45) 50%, transparent 65%); transform: translateX(-120%); animation: mv-shine 4.5s ease-in-out infinite; pointer-events: none; }
+@property --mv-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@keyframes mv-spin { to { --mv-angle: 360deg; } }
+@keyframes mv-shine { 0%, 60% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+
+/* Wortmarke und Überschriften mit Farbverlauf */
+.mv-wordmark, .mv-gradient-text {
+  background: linear-gradient(100deg, #ffd28a, var(--primary) 35%, #ff5e7a 60%, var(--mv-accent2) 85%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: mv-hue 9s ease-in-out infinite alternate;
+}
+@keyframes mv-hue { to { background-position: 100% 0; } }
+
+/* Logo-Orbit */
+.mv-orbit { animation: mv-orbit 14s linear infinite; }
+@keyframes mv-orbit { to { transform: rotate(360deg); } }
+
+/* Ladeschimmer und Kalender-Pins */
+.mv-shimmer { background: linear-gradient(90deg, var(--mv-glass-strong) 25%, color-mix(in oklch, var(--primary) 18%, transparent) 50%, var(--mv-glass-strong) 75%); background-size: 200% 100%; animation: mv-shimmer 1.4s linear infinite; }
+@keyframes mv-shimmer { to { background-position: -200% 0; } }
+.mv-slot-pin { box-shadow: 0 0 12px 2px var(--primary); animation: mv-pulse 2.2s ease-in-out infinite; }
+@keyframes mv-pulse { 50% { box-shadow: 0 0 22px 5px var(--primary); } }
+
+/* Sanftes Einblenden von Bereichen */
+.mv-enter { animation: mv-enter 0.55s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes mv-enter { from { opacity: 0; transform: translateY(10px) scale(0.99); filter: blur(4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mv-backdrop::before, .mv-cta::before, .mv-cta .mv-shine, .mv-wordmark, .mv-gradient-text, .mv-orbit, .mv-shimmer, .mv-slot-pin, .mv-enter { animation: none !important; }
+}
+@media (forced-colors: active) {
+  .mv-wordmark, .mv-gradient-text { color: CanvasText; background: none; }
+  .mv-glow-card::before, .mv-glow-card::after, .mv-backdrop::before, .mv-backdrop::after { display: none; }
+}
+
+/* Kalender: belegte Zeit schraffiert, Pausen leuchtend */
+.mv-hatch { background: repeating-linear-gradient(135deg, var(--mv-fill) 0 6px, transparent 6px 12px), var(--mv-glass-strong); }
+.mv-slot-card { box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 60%, white), 0 8px 28px -6px var(--primary); animation: mv-enter 0.5s cubic-bezier(.2,.8,.2,1) both; }
+
+/* Feier, Countdown, Atem-Kugel, Navigation */
+.mv-spark { transform: translate(-50%, -50%); animation: mv-spark 1.3s cubic-bezier(.15,.7,.3,1) both; }
+@keyframes mv-spark { 0% { opacity: 1; transform: translate(-50%, -50%) rotate(0) scale(0.4); } 100% { opacity: 0; transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty) + 60px)) rotate(var(--rot)) scale(1); } }
+.mv-wave { animation: mv-wave 1.4s cubic-bezier(.2,.7,.2,1) both; opacity: 0; }
+@keyframes mv-wave { 0% { opacity: 0.9; transform: translate(-50%, -50%) scale(0.3); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(3.2); } }
+.mv-count { animation: mv-count 0.8s cubic-bezier(.2,.8,.2,1) both; text-shadow: 0 0 40px var(--primary); }
+@keyframes mv-count { 0% { opacity: 0; transform: scale(1.8); filter: blur(8px); } 30% { opacity: 1; transform: scale(1); filter: blur(0); } 100% { opacity: 0.2; transform: scale(0.85); } }
+.mv-count-ring { animation: mv-count-ring 0.8s ease-out both; box-shadow: 0 0 40px var(--primary); }
+@keyframes mv-count-ring { 0% { opacity: 1; transform: scale(0.6); } 100% { opacity: 0; transform: scale(1.5); } }
+.mv-orb { background: radial-gradient(circle at 40% 35%, color-mix(in oklch, var(--mv-accent2) 70%, white), color-mix(in oklch, var(--mv-accent3) 55%, transparent) 55%, transparent 72%); box-shadow: 0 0 80px 10px color-mix(in oklch, var(--mv-accent2) 35%, transparent); opacity: 0.85; }
+.mv-orb-in { animation: mv-orb-in 4s cubic-bezier(.4,0,.2,1) both; }
+.mv-orb-out { animation: mv-orb-out 6s cubic-bezier(.4,0,.2,1) both; }
+@keyframes mv-orb-in { from { transform: scale(0.45); } to { transform: scale(1); } }
+@keyframes mv-orb-out { from { transform: scale(1); } to { transform: scale(0.45); } }
+.mv-nav-ind { transition: transform 0.45s cubic-bezier(.2,.9,.2,1.1), opacity 0.3s; box-shadow: 0 0 18px var(--primary); }
+.mv-tilt { transition: transform 0.25s ease; transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
+@media (prefers-reduced-motion: reduce) {
+  .mv-count, .mv-count-ring, .mv-orb-in, .mv-orb-out, .mv-spark, .mv-wave { animation: none !important; }
+  .mv-nav-ind, .mv-tilt { transition: none; transform: none; }
+}
+
+/* App-Einstellung „Bewegung reduzieren“ */
+html.mv-reduce *, html.mv-reduce *::before, html.mv-reduce *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+html.mv-reduce .mv-backdrop::before { animation: none !important; }
+html.mv-reduce .mv-tilt { transform: none !important; }

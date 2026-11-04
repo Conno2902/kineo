@@ -397,3 +397,21 @@ export const DETAILS: Record<string, ExerciseDetail> = {
   "EX-043": D("Rund beim Ausatmen, lang beim Einatmen.", ["Handgelenke abgeknickt belastet", "Bewegung nur im Nacken"], "Hände unter den Schultern, Bewegung aus der ganzen Wirbelsäule.", "EX-019"),
   "EX-044": D(CALM, ["Zu schnell rollen", "Auf schmerzhaften Stellen verharren"], "Langsam rollen, Druck über die Arme dosieren.", "EX-032"),
 };
+
+/** Eigene Routine aus einer festen Übungsliste (Reihenfolge wie gewählt). Rollen: erste = Einstieg, letzte = Ausklang. */
+export function buildCustomRoutine(ids: string[], mode: PosMode): Routine {
+  const list = ids.map((id) => EXERCISES.find((e) => e.id === id)).filter((e): e is Exercise => !!e);
+  let prevPos: Pos | null = null;
+  const items: Item[] = list.map((ex, idx) => {
+    const flex = ex.pos.includes("S") && ex.pos.includes("St");
+    const p: Pos = flex && prevPos ? prevPos : posOf(ex, mode);
+    const prev = list[idx - 1];
+    const transition = idx === 0 ? 0 : p !== prevPos ? 10 : ex.req.some((r) => !prev.req.includes(r)) && ex.req.length ? 15 : 5;
+    prevPos = p;
+    const secs = itemSecs(ex);
+    const role: Role = list.length > 2 && idx === 0 ? "ein" : list.length > 2 && idx === list.length - 1 ? "aus" : "haupt";
+    return { ex, role, secs, total: secs + transition, transition, why: ["eigene Routine"], pos: p };
+  });
+  const totalSecs = items.reduce((a, b) => a + b.total, 0);
+  return { items, totalSecs, targetSecs: totalSecs, notes: [], excludedCount: 0 };
+}

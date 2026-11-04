@@ -1,9 +1,12 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { cn } from "@/lib/utils";
+import { t } from "@/i18n";
+import { prefersReduced } from "@/lib/motion";
 import type { Region } from "@/data/movelet";
 import { applyPose, arrToPose, buildRig, JOINT_INDEX, mirrorPose, poseToArr, type Joint, type Part, type Pose, type Rig, type Vec3 } from "./rig";
 import { CLIPS, clipFor, fullKeys, type Clip, type View } from "./clips";
+import { contactShadow, knitNormal, ribNormal, skinNormal } from "./textures";
 
 export type { View };
 
@@ -111,6 +114,20 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; scene.add(ring);
     });
 
+    // Hologramm-Raster, schwebende Lichtpartikel, Lichtkegel, Kontaktschatten
+    const grid = new THREE.GridHelper(6, 36, 0x5ee7ff, 0x5ee7ff);
+    (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.07; (grid.material as THREE.Material).depthWrite = false;
+    grid.position.y = 0.001; scene.add(grid); track(grid.geometry); track(grid.material as THREE.Material);
+    const PN = 220, ppos = new Float32Array(PN * 3), pspd = new Float32Array(PN);
+    for (let i = 0; i < PN; i++) { const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.8; ppos.set([Math.cos(a) * r, Math.random() * 2.6, Math.sin(a) * r], i * 3); pspd[i] = 0.03 + Math.random() * 0.08; }
+    const pgeo = track(new THREE.BufferGeometry()); pgeo.setAttribute("position", new THREE.BufferAttribute(ppos, 3));
+    const particles = new THREE.Points(pgeo, track(new THREE.PointsMaterial({ color: 0x9fe9ff, size: 0.014, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })));
+    scene.add(particles);
+    const cone = new THREE.Mesh(track(new THREE.ConeGeometry(1.15, 3.2, 48, 1, true)), track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.035, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })));
+    cone.position.y = 1.6; scene.add(cone);
+    const shadowBlob = new THREE.Mesh(track(new THREE.PlaneGeometry(1.1, 1.1)), track(new THREE.MeshBasicMaterial({ map: track(contactShadow()), transparent: true, opacity: 0.55, depthWrite: false })));
+    shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.003; scene.add(shadowBlob);
+
     // Studio-Umgebung für realistische Reflexe (Softboxen in einem Raum, vorgefiltert)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const room = new THREE.Scene();
@@ -131,9 +148,12 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     disposables.push(envRT);
 
     // Haut mit leichtem Streulicht-Effekt (Sheen), Funktionskleidung, Schuhe
-    const skin = track(new THREE.MeshPhysicalMaterial({ color: 0xc89474, roughness: 0.52, metalness: 0, sheen: 0.45, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.5, clearcoat: 0.08, clearcoatRoughness: 0.6 }));
-    const shirt = track(new THREE.MeshPhysicalMaterial({ color: 0xe6e9ee, roughness: 0.82, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 }));
-    const pants = track(new THREE.MeshPhysicalMaterial({ color: 0x2f3746, roughness: 0.7, sheen: 0.8, sheenColor: new THREE.Color(0x9fb3d1), sheenRoughness: 0.45 }));
+    const knit = track(knitNormal()); knit.repeat.set(10, 18);
+    const rib = track(ribNormal()); rib.repeat.set(6, 10);
+    const pores = track(skinNormal()); pores.repeat.set(3, 6);
+    const skin = track(new THREE.MeshPhysicalMaterial({ normalMap: pores, normalScale: new THREE.Vector2(0.18, 0.18), color: 0xc89474, roughness: 0.52, metalness: 0, sheen: 0.45, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.5, clearcoat: 0.08, clearcoatRoughness: 0.6 }));
+    const shirt = track(new THREE.MeshPhysicalMaterial({ normalMap: knit, normalScale: new THREE.Vector2(0.45, 0.45), color: 0xe6e9ee, roughness: 0.82, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 }));
+    const pants = track(new THREE.MeshPhysicalMaterial({ normalMap: rib, normalScale: new THREE.Vector2(0.35, 0.35), color: 0x2f3746, roughness: 0.7, sheen: 0.8, sheenColor: new THREE.Color(0x9fb3d1), sheenRoughness: 0.45 }));
     const shoe = track(new THREE.MeshPhysicalMaterial({ color: 0xf4f5f7, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.3 }));
     const sole = track(new THREE.MeshStandardMaterial({ color: ACCENT, roughness: 0.5, emissive: ACCENT, emissiveIntensity: 0.15 }));
     const hair = track(new THREE.MeshPhysicalMaterial({ color: 0x2b211b, roughness: 0.62, sheen: 1, sheenColor: new THREE.Color(0x8a6a50), sheenRoughness: 0.3 }));
@@ -299,7 +319,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     });
     ro.observe(wrap);
 
-    const reduce = win.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduce = { get matches() { return prefersReduced(win); } };
     let raf = 0; let last = performance.now(); let cycle = 0;
     const loop = (now: number) => {
       raf = win.requestAnimationFrame(loop);
@@ -355,6 +375,12 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         for (const hm of hotMats) hm.emissiveIntensity = glow;
         updateBands();
       }
+      if (!reduce.matches) {
+        const pa = pgeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < PN; i++) { let y = pa.getY(i) + pspd[i] * dt; if (y > 2.6) y = 0; pa.setY(i, y); }
+        pa.needsUpdate = true; particles.rotation.y += dt * 0.03;
+      }
+      { const rp = new THREE.Vector3(); rig.root.getWorldPosition(rp); shadowBlob.position.x = rp.x; shadowBlob.position.z = rp.z + 0.03; const lift = Math.max(0, rp.y - 0.5); shadowBlob.scale.setScalar(base === "quad" || base === "longsit" ? 1.6 : 1 + lift * 0.2); }
       const [gp, gt] = camGoal(L.view ?? clip?.view ?? "three");
       if (orbit.on) {
         const cp = Math.cos(orbit.pitch);
@@ -386,7 +412,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
   useEffect(() => { orbitRef.current?.(); }, [exerciseId, view]);
 
   return (
-    <div ref={wrapRef} className={cn("cursor-grab touch-pan-y select-none active:cursor-grabbing", className)} role="img" aria-label={`${label} Ziehen dreht die Ansicht, Mausrad zoomt, Doppelklick setzt zurück.`}>
+    <div ref={wrapRef} className={cn("cursor-grab touch-pan-y select-none active:cursor-grabbing", className)} role="img" aria-label={`${label} ${t("Ziehen dreht die Ansicht, Mausrad zoomt, Doppelklick setzt zurück.")}`}>
       <canvas ref={canvasRef} data-aether-canvas-purpose="non-drawing" className="block h-full w-full" />
     </div>
   );

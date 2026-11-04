@@ -16,12 +16,14 @@ export type Part =
   | "forearmL" | "forearmR" | "handL" | "handR" | "thighL" | "thighR" | "shinL" | "shinR" | "footL" | "footR";
 
 export interface Rig {
-  root: THREE.Group;
-  joints: Record<Joint, THREE.Group>;
+  root: THREE.Bone;
+  joints: Record<Joint, THREE.Bone>;
   parts: Record<Part, THREE.Mesh[]>;
   footPoints: THREE.Object3D[];
   handL: THREE.Group; handR: THREE.Group;
-  chestMesh: THREE.Mesh;
+  /** Bezugspunkt Brustkorb (Ursprung des Brust-Gelenks) */
+  chestMesh: THREE.Object3D;
+  skinned: THREE.SkinnedMesh[];
   eyes: THREE.Mesh[];
 }
 
@@ -88,7 +90,7 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, pos: Vec3 = [0, 0,
   return m;
 }
 function group(parent: THREE.Object3D, pos: Vec3) {
-  const g = new THREE.Group();
+  const g = new THREE.Bone();
   g.position.set(...pos);
   g.rotation.order = "YXZ";
   parent.add(g);
@@ -138,6 +140,58 @@ export function organic(rowsIn: Row[], seg = 30, sub = 5): THREE.BufferGeometry 
   return g;
 }
 
+const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+
+/**
+ * Wandelt starre Körperabschnitte in eine mitverformte Haut um: Jeder Scheitelpunkt wird nahe dem
+ * oberen Gelenk mit dem Elternknochen und nahe dem unteren Gelenk mit dem Kindknochen gemischt.
+ */
+function skinRig(root: THREE.Bone, bones: THREE.Bone[], pick: (m: THREE.Mesh) => { bone: THREE.Bone; parent?: THREE.Bone; child?: THREE.Bone } | null, parts: Record<Part, THREE.Mesh[]>): THREE.SkinnedMesh[] {
+  root.updateMatrixWorld(true);
+  const uniq = [...new Set(bones)];
+  const index = new Map(uniq.map((b, i) => [b, i]));
+  const skeleton = new THREE.Skeleton(uniq);
+  const rootInv = root.matrixWorld.clone().invert();
+  const out: THREE.SkinnedMesh[] = [];
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.Mesh); });
+  const H = 0.045; // halbe Breite der Übergangszone am Gelenk (m)
+  const bw = new THREE.Vector3(), pw = new THREE.Vector3(), cw = new THREE.Vector3(), v = new THREE.Vector3(), axis = new THREE.Vector3();
+  for (const m of meshes) {
+    const sel = pick(m);
+    if (!sel) continue;
+    const { bone, parent, child } = sel;
+    const geo = m.geometry.clone();
+    const toRoot = new THREE.Matrix4().multiplyMatrices(rootInv, m.matrixWorld);
+    geo.applyMatrix4(toRoot);
+    bone.getWorldPosition(bw).applyMatrix4(rootInv);
+    if (child) child.getWorldPosition(cw).applyMatrix4(rootInv); else cw.copy(bw).add(new THREE.Vector3(0, -0.2, 0));
+    if (parent) parent.getWorldPosition(pw).applyMatrix4(rootInv);
+    axis.copy(cw).sub(bw); const L = Math.max(axis.length(), 1e-4); axis.divideScalar(L);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const si = new Uint16Array(pos.count * 4), sw = new Float32Array(pos.count * 4);
+    const ib = index.get(bone) ?? 0, ip = parent ? index.get(parent) ?? ib : ib, ic = child ? index.get(child) ?? ib : ib;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).sub(bw);
+      const d0 = v.dot(axis);
+      const s1 = parent ? smooth((d0 + H) / (2 * H)) : 1;     // 0 = Elternknochen, 1 = eigener Knochen
+      const s2 = child ? smooth((L - d0 + H) / (2 * H)) : 1;  // 0 = Kindknochen, 1 = eigener Knochen
+      const wP = 1 - s1, wC = s1 * (1 - s2), wB = s1 * s2;
+      si.set([ib, ip, ic, 0], i * 4); sw.set([wB, wP, wC, 0], i * 4);
+    }
+    geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4));
+    geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4));
+    const sm = new THREE.SkinnedMesh(geo, m.material);
+    sm.castShadow = true; sm.receiveShadow = true; sm.frustumCulled = false;
+    root.add(sm);
+    sm.bind(skeleton, new THREE.Matrix4());
+    m.parent?.remove(m); m.geometry.dispose();
+    for (const k of Object.keys(parts) as Part[]) { const arr = parts[k]; const j = arr.indexOf(m); if (j >= 0) arr[j] = sm; }
+    out.push(sm);
+  }
+  return out;
+}
+
 export interface RigMats { skin: THREE.Material; shirt: THREE.Material; pants: THREE.Material; shoe: THREE.Material; sole: THREE.Material; hair: THREE.Material; eye: THREE.Material }
 
 /** Baut die Figur. Ein einzelnes Material färbt alles gleich (Zielpose-Schatten, Prüfskripte). */
@@ -149,14 +203,14 @@ export function buildRig(matIn: THREE.Material | RigMats): Rig {
   const parts = {} as Record<Part, THREE.Mesh[]>;
   const add = (p: Part, m: THREE.Mesh) => { (parts[p] ??= []).push(m); return m; };
 
-  const root = new THREE.Group(); root.rotation.order = "YXZ";
+  const root = new THREE.Bone(); root.rotation.order = "YXZ";
   // Becken mit Gesäß
   root.add(add("pelvis", mesh(organic([[0.1, 0.122, 0.088, 0.004], [0.03, 0.142, 0.097], [-0.04, 0.15, 0.1, -0.006], [-0.1, 0.13, 0.088, -0.004], [-0.14, 0, 0, 0]]), M.pants)));
   for (const sd of [1, -1]) root.add(add("pelvis", mesh(sph(1), M.pants, [0.062 * sd, -0.045, -0.045], [0.078, 0.085, 0.07])));
   const spine = group(root, [0, 0.07, 0]);
   spine.add(add("abdomen", mesh(organic([[-0.03, 0.128, 0.09], [0.06, 0.12, 0.086, 0.006], [0.14, 0.126, 0.09, 0.008], [0.22, 0.135, 0.094, 0.006]]), M.shirt)));
   const chest = group(spine, [0, 0.19, 0]);
-  const chestMesh = add("chest", mesh(organic([[-0.03, 0.135, 0.094, 0.006], [0.05, 0.148, 0.104, 0.012], [0.13, 0.163, 0.11, 0.016], [0.2, 0.172, 0.1, 0.004], [0.245, 0.158, 0.084, -0.006], [0.278, 0.085, 0.06, -0.012], [0.3, 0, 0, -0.012]]), M.shirt));
+  const chestMesh: THREE.Mesh = add("chest", mesh(organic([[-0.03, 0.135, 0.094, 0.006], [0.05, 0.148, 0.104, 0.012], [0.13, 0.163, 0.11, 0.016], [0.2, 0.172, 0.1, 0.004], [0.245, 0.158, 0.084, -0.006], [0.278, 0.085, 0.06, -0.012], [0.3, 0, 0, -0.012]]), M.shirt));
   chest.add(chestMesh);
   // Trapezmuskel / Schulterlinie
   chest.add(add("chest", mesh(organic([[-0.06, 0, 0], [-0.03, 0.05, 0.045], [0.03, 0.05, 0.045], [0.06, 0, 0]], 20, 3), M.shirt, [0, 0.255, -0.012], undefined, [0, 0, Math.PI / 2])));
@@ -211,12 +265,31 @@ export function buildRig(matIn: THREE.Material | RigMats): Rig {
     return { hip, knee, ankle, heel, toe };
   };
   const L = arm(1), R = arm(-1), LL = leg(1), RL = leg(-1);
-  const joints: Record<Joint, THREE.Group> = {
+  const joints: Record<Joint, THREE.Bone> = {
     spine, chest, neck, head, lClav: L.clav, rClav: R.clav, lShoulder: L.shoulder, rShoulder: R.shoulder,
     lElbow: L.elbow, rElbow: R.elbow, lWrist: L.wrist, rWrist: R.wrist, lHip: LL.hip, rHip: RL.hip,
     lKnee: LL.knee, rKnee: RL.knee, lAnkle: LL.ankle, rAnkle: RL.ankle,
   };
-  return { root, joints, parts, footPoints: [LL.heel, LL.toe, RL.heel, RL.toe], handL: L.hand, handR: R.hand, chestMesh, eyes };
+  // Durchgehende Haut: Körperabschnitte werden an den Gelenken weich mitverformt (Skinning)
+  const chestRef = new THREE.Object3D(); chest.add(chestRef);
+  const P: Partial<Record<string, THREE.Bone>> = {};
+  const parentOf = (b: THREE.Bone) => (b.parent instanceof THREE.Bone ? b.parent : undefined);
+  const chain: [THREE.Bone, THREE.Bone | undefined][] = [
+    [root, spine], [spine, chest], [chest, neck], [neck, head],
+    [L.clav, L.shoulder], [R.clav, R.shoulder], [L.shoulder, L.elbow], [R.shoulder, R.elbow], [L.elbow, L.wrist], [R.elbow, R.wrist],
+    [LL.hip, LL.knee], [RL.hip, RL.knee], [LL.knee, LL.ankle], [RL.knee, RL.ankle],
+  ];
+  void P;
+  const childOf = new Map<THREE.Bone, THREE.Bone | undefined>(chain);
+  const skinned = skinRig(root, [...Object.values(joints), root], (m) => {
+    // Kopfteile, Hände und Schuhe bleiben starr; alles andere wird mitverformt
+    const b = m.parent;
+    if (!(b instanceof THREE.Bone)) return null;
+    if (b === head) return null;
+    if (b === LL.ankle || b === RL.ankle || b === L.wrist || b === R.wrist) return null;
+    return { bone: b, parent: parentOf(b), child: childOf.get(b) };
+  }, parts);
+  return { root, joints, parts, footPoints: [LL.heel, LL.toe, RL.heel, RL.toe], handL: L.hand, handR: R.hand, chestMesh: chestRef, eyes, skinned };
 }
 
 const tmp = new THREE.Vector3();
@@ -225,7 +298,9 @@ export function applyPose(rig: Rig, p: Pose, ground: boolean) {
   for (const k of JOINTS) { const v = p.j[k]; rig.joints[k].rotation.set(deg(v[0]), deg(v[1]), deg(v[2])); }
   rig.root.position.set(p.root.x, p.root.y, p.root.z);
   rig.root.rotation.set(deg(p.root.rx), deg(p.root.ry), deg(p.root.rz));
-  rig.chestMesh.scale.set(p.chestScale, 1 + (p.chestScale - 1) * 0.6, p.chestScale);
+  const cs = p.chestScale, csy = 1 + (cs - 1) * 0.6;
+  rig.joints.chest.scale.set(cs, csy, cs);
+  for (const k of ["neck", "lClav", "rClav"] as const) rig.joints[k].scale.set(1 / cs, 1 / csy, 1 / cs);
   rig.handL.scale.setScalar(p.handScale); rig.handR.scale.setScalar(p.handScale);
   if (ground) {
     rig.root.updateMatrixWorld(true);

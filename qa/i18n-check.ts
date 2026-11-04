@@ -1,0 +1,20 @@
+// Prüft: jeder UI-Schlüssel hat eine englische Übersetzung, jede Übung hat englische Inhalte.
+import { readFileSync } from "node:fs";
+import { UI_EN } from "../src/i18n/ui-en";
+import { EX_EN } from "../src/i18n/content-en";
+import { EXERCISES, DETAILS } from "../src/data/movelet";
+const files = ["src/pages/home.tsx", "src/components/mannequin/mannequin-3d.tsx", "src/components/app-shell.tsx", "src/components/calendar-planner.tsx", "src/components/effects.tsx", "src/components/command-palette.tsx", "src/components/routine-builder.tsx", "src/components/onboarding-tour.tsx"];
+const keys = new Set<string>();
+for (const f of files) {
+  const s = readFileSync(f, "utf8");
+  for (const m of s.matchAll(/\b(?:tr|t)\("((?:[^"\\]|\\.)*)"/g)) keys.add(m[1]);
+  for (const m of s.matchAll(/\btn\([^,]+,\s*"([^"]*)",\s*"([^"]*)"/g)) { keys.add(m[1]); keys.add(m[2]); }
+}
+const missing = [...keys].filter((k) => !(k in UI_EN));
+const exMissing = EXERCISES.filter((e) => !EX_EN[e.id]).map((e) => e.id);
+const stepsMismatch = EXERCISES.filter((e) => EX_EN[e.id] && EX_EN[e.id].steps.length !== e.steps.length).map((e) => e.id);
+const safetyMismatch = EXERCISES.filter((e) => !!e.safety !== !!EX_EN[e.id]?.safety).map((e) => e.id);
+const errMismatch = Object.keys(DETAILS).filter((id) => EX_EN[id] && EX_EN[id].errors.length !== DETAILS[id].errors.length);
+console.log(`UI-Schlüssel: ${keys.size}, fehlend: ${missing.length}`); if (missing.length) console.log(missing);
+console.log(`Übungen ohne EN: ${exMissing.length}`, exMissing);
+console.log(`Schritte abweichend: ${stepsMismatch.length}`, stepsMismatch, `Sicherheit abweichend: ${safetyMismatch.length}`, safetyMismatch, `Fehlerlisten abweichend: ${errMismatch.length}`, errMismatch);

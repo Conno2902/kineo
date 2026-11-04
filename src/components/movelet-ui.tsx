@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 export function Panel({ className, children, as: Tag = "div", ...rest }: { className?: string; children: ReactNode; as?: "div" | "section" | "article" | "aside" } & HTMLAttributes<HTMLElement>) {
   return (
     <Tag
-      className={cn("rounded-2xl border border-white/10 bg-white/[0.035] shadow-[0_24px_60px_-28px_rgba(0,0,0,0.75)] backdrop-blur-xl", className)}
+      className={cn("mv-glow-card rounded-2xl border border-line bg-glass shadow-[0_24px_60px_-28px_rgba(0,0,0,0.75)] backdrop-blur-xl", className)}
       {...rest}
     >
       {children}
@@ -24,7 +24,7 @@ export function Segmented<T extends string | number>({ label, value, options, on
   return (
     <fieldset className="min-w-0">
       <legend className={cn("mb-2", hideLabel && "sr-only")}><Eyebrow>{label}</Eyebrow></legend>
-      <div className="flex w-full flex-wrap gap-1 rounded-xl border border-white/10 bg-black/20 p-1">
+      <div className="flex w-full flex-wrap gap-1 rounded-xl border border-line bg-sunken p-1">
         {options.map((o) => {
           const on = o.value === value;
           return (
@@ -33,7 +33,7 @@ export function Segmented<T extends string | number>({ label, value, options, on
               className={cn(
                 "min-w-0 flex-1 rounded-lg px-2.5 font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 size === "lg" ? "h-11 text-base tabular-nums" : "h-9 text-sm",
-                on ? "bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]" : "text-foreground/85 hover:bg-white/[0.06] hover:text-foreground",
+                on ? "bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]" : "text-foreground/85 hover:bg-glass-strong hover:text-foreground",
               )}
             >
               {o.label}
@@ -52,7 +52,7 @@ export function Toggle({ pressed, onClick, children, disabled }: { pressed: bool
       type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick}
       className={cn(
         "min-h-9 rounded-full border px-3.5 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50",
-        pressed ? "border-primary bg-primary/15 text-foreground shadow-[inset_0_0_0_1px_var(--primary)]" : "border-white/40 text-foreground/90 hover:border-white/60 hover:bg-white/[0.05]",
+        pressed ? "border-primary bg-primary/15 text-foreground shadow-[inset_0_0_0_1px_var(--primary)]" : "border-line-bold text-foreground/90 hover:border-line-bold hover:bg-glass",
       )}
     >
       {pressed && <span aria-hidden="true" className="mr-1.5 inline-block size-1.5 -translate-y-0.5 rounded-full bg-primary" />}
@@ -77,7 +77,7 @@ export function RingTimer({ left, total, size = 220, children }: { left: number;
   return (
     <div className="relative grid place-items-center" style={{ width: size, height: size }}>
       <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" aria-hidden="true">
-        <circle cx="50" cy="50" r={r} fill="none" stroke="currentColor" strokeWidth="2.5" className="text-white/10" />
+        <circle cx="50" cy="50" r={r} fill="none" stroke="currentColor" strokeWidth="2.5" className="text-track" />
         <circle cx="50" cy="50" r={r} fill="none" strokeWidth="3" strokeLinecap="round" stroke="var(--primary)"
           strokeDasharray={c} strokeDashoffset={c * (1 - frac)} style={{ transition: "stroke-dashoffset 1s linear", filter: "drop-shadow(0 0 6px var(--primary))" }} />
       </svg>
