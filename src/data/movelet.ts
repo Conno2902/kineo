@@ -1,0 +1,279 @@
+// Movelet – Übungsbibliothek (Startbibliothek, 44 Typen) und regelbasierter Routinen-Generator.
+// Alle sicherheitsrelevanten Entscheidungen sind deterministische Regeln (H1–H13 im Konzept).
+
+export type Region =
+  | "nacken" | "schultern" | "bws" | "ruecken" | "handgelenke"
+  | "huefte" | "beine" | "sprunggelenke" | "ganzkoerper" | "entspannung";
+export type Pos = "S" | "St" | "B";
+export type Equip = "stuhl" | "tisch" | "wand" | "band" | "hantel" | "matte" | "rolle" | "ball";
+export type Tag =
+  | "kein_boden" | "nicht_knien" | "knie_schonen" | "kein_ueberkopf" | "schulter_schonen"
+  | "handgelenke_schonen" | "kein_einbeinstand" | "keine_rumpfbeuge" | "nacken_sanft" | "keine_schnellen";
+export type Role = "ein" | "haupt" | "aus";
+export type Motion =
+  | "march" | "calf" | "squat" | "shoulders" | "neck" | "twist" | "reach" | "sidebend"
+  | "wrist" | "breathe" | "band" | "push" | "hip" | "ankle" | "stretch";
+
+export interface Exercise {
+  id: string; de: string; en: string;
+  regions: Region[]; cat: string; pos: Pos[];
+  req: Equip[]; lvl: 1 | 2 | 3; int: 1 | 2 | 3; risk: 0 | 1 | 2;
+  ev: "E1" | "E2" | "E3"; roles: Role[]; secs: number; bilateral?: boolean;
+  cue: string; steps: string[]; safety?: string; contra: Tag[];
+  chair?: boolean; balance?: boolean; motion: Motion; anim: boolean;
+}
+
+const E = (x: Exercise) => x;
+
+export const EXERCISES: Exercise[] = [
+  E({ id: "EX-001", de: "Gehpause in der Wohnung", en: "Walking break", regions: ["ganzkoerper", "beine"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 2, risk: 0, ev: "E1", roles: ["ein", "haupt"], secs: 60, cue: "Locker gehen, Arme schwingen mit.", steps: ["Aufstehen und ein paar Schritte gehen.", "Ruhig weiteratmen, Tempo angenehm.", "Zum Platz zurückkehren."], contra: [], motion: "march", anim: true }),
+  E({ id: "EX-002", de: "Marschieren auf der Stelle", en: "Marching in place", regions: ["ganzkoerper", "huefte"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 2, risk: 1, ev: "E2", roles: ["ein", "haupt"], secs: 40, cue: "Knie locker anheben, Arme schwingen.", steps: ["Aufrecht stehen.", "Abwechselnd Knie leicht anheben.", "Arme gegengleich mitschwingen."], contra: ["keine_schnellen"], motion: "march", anim: true }),
+  E({ id: "EX-003", de: "Wadenheben", en: "Calf raises", regions: ["sprunggelenke", "beine"], cat: "leichte Kräftigung", pos: ["St"], req: [], lvl: 1, int: 2, risk: 1, ev: "E1", roles: ["haupt"], secs: 30, cue: "Auf die Fußballen, oben kurz halten.", steps: ["Fingerspitzen an Tisch oder Wand.", "Auf die Fußballen heben.", "Langsam absenken."], contra: [], motion: "calf", anim: true }),
+  E({ id: "EX-004", de: "Halbe Kniebeuge", en: "Half squat", regions: ["beine", "huefte"], cat: "leichte Kräftigung", pos: ["St"], req: [], lvl: 1, int: 2, risk: 1, ev: "E1", roles: ["haupt"], secs: 35, cue: "Hüfte zurück, Knie über den Füßen.", steps: ["Hüftbreiter Stand.", "Hüfte nach hinten schieben, nur halb tief.", "Kontrolliert aufrichten."], safety: "Nur so tief, wie es für die Knie angenehm ist.", contra: ["knie_schonen"], motion: "squat", anim: true }),
+  E({ id: "EX-005", de: "Kniehub im Stehen", en: "Standing knee raise", regions: ["huefte", "beine"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 2, risk: 1, ev: "E1", roles: ["haupt"], secs: 30, cue: "Knie anheben, Rumpf bleibt ruhig.", steps: ["Eine Hand am Tisch.", "Knie bis Hüfthöhe anheben.", "Abwechselnd links und rechts."], contra: ["kein_einbeinstand"], motion: "march", anim: false }),
+  E({ id: "EX-006", de: "Gesäß anspannen", en: "Glute squeeze", regions: ["huefte"], cat: "Aktivierung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E1", roles: ["haupt"], secs: 30, cue: "Gesäß 3 s anspannen, dann lösen.", steps: ["Aufrecht sitzen oder stehen.", "Gesäßmuskeln anspannen, 3 s halten.", "Vollständig lösen."], contra: [], motion: "breathe", anim: false }),
+  E({ id: "EX-007", de: "Aufstehen und Hinsetzen", en: "Sit-to-stand", regions: ["beine"], cat: "leichte Kräftigung", pos: ["S"], req: ["stuhl"], lvl: 1, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 35, cue: "Langsam aufstehen, kontrolliert setzen.", steps: ["Vorn auf der Stuhlkante sitzen.", "Ohne Schwung aufstehen.", "Langsam wieder hinsetzen."], contra: ["knie_schonen"], chair: true, motion: "squat", anim: false }),
+  E({ id: "EX-008", de: "Seitschritt am Platz", en: "Lateral step", regions: ["beine", "huefte"], cat: "Aktivierung", pos: ["St"], req: [], lvl: 1, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 40, cue: "Seitlich hin und her, leichtfüßig.", steps: ["Hüftbreiter Stand.", "Einen Schritt zur Seite, Fuß nachziehen.", "Richtung wechseln."], contra: ["keine_schnellen"], motion: "march", anim: false }),
+  E({ id: "EX-009", de: "Schulterkreisen", en: "Shoulder rolls", regions: ["schultern"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 35, cue: "Große, ruhige Kreise nach hinten.", steps: ["Arme locker hängen lassen.", "Schultern in großen Kreisen bewegen.", "Richtung nach der Hälfte wechseln."], contra: [], motion: "shoulders", anim: true }),
+  E({ id: "EX-010", de: "Nacken-Seitneige-Dehnung", en: "Neck side-bend stretch", regions: ["nacken"], cat: "Dehnung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["haupt", "aus"], secs: 25, bilateral: true, cue: "Ohr Richtung Schulter, Schultern locker.", steps: ["Aufrecht sitzen, Schultern sinken lassen.", "Kopf langsam zur Seite neigen.", "Halten, ruhig atmen, Seite wechseln."], safety: "Nur bis zu angenehmem Zug. Bei Kribbeln in Arm oder Hand abbrechen.", contra: [], motion: "neck", anim: true }),
+  E({ id: "EX-011", de: "Kopfdrehen", en: "Neck rotation", regions: ["nacken"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 30, cue: "Langsam über die Schulter blicken.", steps: ["Aufrecht sitzen.", "Kopf langsam zu einer Seite drehen.", "Zur Mitte und zur anderen Seite."], contra: ["nacken_sanft"], motion: "neck", anim: false }),
+  E({ id: "EX-012", de: "Kinn-Rückzug", en: "Chin tuck", regions: ["nacken"], cat: "Haltungswechsel", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["haupt"], secs: 35, cue: "Kinn waagerecht nach hinten schieben.", steps: ["Blick geradeaus.", "Kinn gerade nach hinten schieben, 2 s halten.", "Lösen."], contra: [], motion: "neck", anim: true }),
+  E({ id: "EX-013", de: "Schulterblätter zusammenführen", en: "Scapular retraction", regions: ["schultern", "bws"], cat: "Aktivierung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["haupt"], secs: 35, cue: "Schulterblätter nach hinten-unten.", steps: ["Aufrecht sitzen.", "Schulterblätter sanft zusammenziehen.", "2 s halten, lösen."], contra: [], motion: "shoulders", anim: false }),
+  E({ id: "EX-014", de: "Schulterheben und Lösen", en: "Shoulder shrug and release", regions: ["schultern", "nacken", "entspannung"], cat: "Entspannung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "aus"], secs: 30, cue: "Hochziehen, ausatmen, fallen lassen.", steps: ["Schultern zu den Ohren ziehen.", "Kurz halten.", "Mit dem Ausatmen fallen lassen."], contra: [], motion: "shoulders", anim: false }),
+  E({ id: "EX-015", de: "Brustöffner im Türrahmen", en: "Doorway chest stretch", regions: ["schultern", "bws"], cat: "Dehnung", pos: ["St"], req: ["wand"], lvl: 1, int: 1, risk: 1, ev: "E2", roles: ["aus"], secs: 30, bilateral: true, cue: "Unterarm an den Rahmen, Brust nach vorn.", steps: ["Unterarm an Türrahmen, Ellbogen auf Schulterhöhe.", "Oberkörper sanft wegdrehen.", "Halten, Seite wechseln."], contra: ["schulter_schonen"], motion: "stretch", anim: false }),
+  E({ id: "EX-016", de: "Brustöffner, Hände am Hinterkopf", en: "Seated chest opener", regions: ["bws", "schultern"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 30, cue: "Ellbogen öffnen, Brustbein hebt sich.", steps: ["Hände locker an den Hinterkopf.", "Ellbogen weit öffnen.", "Wieder schließen."], contra: ["schulter_schonen"], motion: "reach", anim: false }),
+  E({ id: "EX-017", de: "Open Book im Stehen", en: "Standing open book", regions: ["bws"], cat: "Mobilisation", pos: ["St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["haupt", "aus"], secs: 25, bilateral: true, cue: "Arm öffnet sich, Blick folgt der Hand.", steps: ["Arme vor der Brust.", "Einen Arm zur Seite öffnen, Blick folgt.", "Zurück, Seite wechseln."], contra: [], motion: "twist", anim: true }),
+  E({ id: "EX-018", de: "Rumpfrotation im Sitzen", en: "Seated thoracic rotation", regions: ["bws", "ruecken"], cat: "Mobilisation", pos: ["S"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["haupt", "aus"], secs: 20, bilateral: true, cue: "Aus der Brust drehen, Becken bleibt.", steps: ["Aufrecht sitzen, Füße flach.", "Oberkörper langsam zur Seite drehen.", "Halten, zurück, andere Seite."], contra: [], motion: "twist", anim: true }),
+  E({ id: "EX-019", de: "Katze-Kuh im Sitzen", en: "Seated cat-cow", regions: ["ruecken", "bws"], cat: "Mobilisation", pos: ["S"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 40, cue: "Ausatmen rund, einatmen lang.", steps: ["Hände auf die Oberschenkel.", "Beim Ausatmen Rücken runden.", "Beim Einatmen Brust nach vorn."], contra: [], motion: "breathe", anim: true }),
+  E({ id: "EX-020", de: "Überkopf-Strecken", en: "Overhead reach", regions: ["bws", "schultern"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 30, cue: "Arme lang nach oben, Brustbein hebt sich.", steps: ["Aufrecht sitzen oder stehen.", "Beide Arme lang nach oben strecken.", "3 s halten, sinken lassen."], contra: ["kein_ueberkopf", "schulter_schonen"], motion: "reach", anim: false }),
+  E({ id: "EX-021", de: "Seitneige im Stehen", en: "Standing side bend", regions: ["bws", "ruecken"], cat: "Dehnung", pos: ["St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["haupt", "aus"], secs: 15, bilateral: true, cue: "Lang zur Seite neigen, nicht nach vorn.", steps: ["Hüftbreiter Stand.", "Einen Arm über den Kopf, zur Seite neigen.", "Zurück, Seite wechseln."], contra: ["kein_ueberkopf"], motion: "sidebend", anim: false }),
+  E({ id: "EX-022", de: "Wand-Engel", en: "Wall angels", regions: ["bws", "schultern"], cat: "Haltungswechsel", pos: ["St"], req: ["wand"], lvl: 2, int: 1, risk: 1, ev: "E2", roles: ["haupt"], secs: 40, cue: "Arme an der Wand nach oben gleiten.", steps: ["Rücken an die Wand.", "Arme im U an der Wand nach oben schieben.", "Langsam zurück."], contra: ["kein_ueberkopf", "schulter_schonen"], motion: "reach", anim: false }),
+  E({ id: "EX-023", de: "Liegestütz an der Wand", en: "Wall push-up", regions: ["schultern"], cat: "leichte Kräftigung", pos: ["St"], req: ["wand"], lvl: 1, int: 2, risk: 1, ev: "E3", roles: ["haupt"], secs: 40, cue: "Körper gerade, Ellbogen schräg nach hinten.", steps: ["Hände schulterbreit an die Wand.", "Brust zur Wand senken.", "Kontrolliert wegdrücken."], contra: ["handgelenke_schonen", "schulter_schonen"], motion: "push", anim: false }),
+  E({ id: "EX-024", de: "Band-Auseinanderziehen", en: "Band pull-apart", regions: ["schultern", "bws"], cat: "leichte Kräftigung", pos: ["S", "St"], req: ["band"], lvl: 1, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 40, cue: "Band zur Brust, Schulterblätter zusammen.", steps: ["Band schulterbreit vor der Brust halten.", "Arme seitlich auseinanderziehen.", "Langsam zurückführen."], safety: "Band vorher auf Risse prüfen.", contra: ["schulter_schonen"], motion: "band", anim: true }),
+  E({ id: "EX-025", de: "Rudern mit Band", en: "Band row", regions: ["bws", "schultern"], cat: "leichte Kräftigung", pos: ["S", "St"], req: ["band"], lvl: 2, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 40, cue: "Ellbogen nah am Körper nach hinten.", steps: ["Band an festem Anker befestigen.", "Ellbogen nach hinten ziehen.", "Langsam nachgeben."], safety: "Nur an Türanker oder fest stehendem Gegenstand befestigen.", contra: [], motion: "band", anim: false }),
+  E({ id: "EX-026", de: "Außenrotation mit Band", en: "Band external rotation", regions: ["schultern"], cat: "leichte Kräftigung", pos: ["S", "St"], req: ["band"], lvl: 1, int: 1, risk: 1, ev: "E2", roles: ["haupt"], secs: 30, bilateral: true, cue: "Ellbogen am Körper, Unterarm nach außen.", steps: ["Ellbogen 90° am Körper.", "Unterarm gegen das Band nach außen drehen.", "Langsam zurück."], contra: ["schulter_schonen"], motion: "band", anim: false }),
+  E({ id: "EX-027", de: "Schulterheben mit Kurzhantel", en: "Dumbbell shrug", regions: ["schultern", "nacken"], cat: "leichte Kräftigung", pos: ["St"], req: ["hantel"], lvl: 2, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 35, cue: "Schultern gerade hochziehen, langsam senken.", steps: ["Leichte Hanteln seitlich halten.", "Schultern gerade hochziehen.", "Langsam senken."], contra: ["nacken_sanft"], motion: "shoulders", anim: false }),
+  E({ id: "EX-028", de: "Seitheben bis Schulterhöhe", en: "Lateral raise (light)", regions: ["schultern"], cat: "leichte Kräftigung", pos: ["St"], req: ["hantel"], lvl: 2, int: 2, risk: 1, ev: "E2", roles: ["haupt"], secs: 35, cue: "Arme seitlich bis Schulterhöhe.", steps: ["Leichte Hanteln vor dem Körper.", "Arme seitlich bis Schulterhöhe heben.", "Langsam senken."], contra: ["schulter_schonen"], motion: "reach", anim: false }),
+  E({ id: "EX-029", de: "Hüftbeuger-Dehnung mit Stütze", en: "Supported hip flexor stretch", regions: ["huefte"], cat: "Dehnung", pos: ["St"], req: [], lvl: 1, int: 1, risk: 1, ev: "E2", roles: ["aus"], secs: 25, bilateral: true, cue: "Becken aufrichten, vorne Hüfte öffnen.", steps: ["Hand am Tisch, Schrittstellung.", "Becken leicht aufrichten.", "Halten, Seite wechseln."], contra: ["knie_schonen"], balance: true, motion: "stretch", anim: true }),
+  E({ id: "EX-030", de: "Hüftbeuger-Dehnung an der Stuhlkante", en: "Seated hip flexor stretch", regions: ["huefte"], cat: "Dehnung", pos: ["S"], req: ["stuhl"], lvl: 2, int: 1, risk: 1, ev: "E2", roles: ["aus"], secs: 25, bilateral: true, cue: "Seitlich sitzen, Bein nach hinten.", steps: ["Seitlich auf der Stuhlkante sitzen.", "Ein Bein nach hinten strecken.", "Halten, Seite wechseln."], contra: ["knie_schonen"], chair: true, motion: "stretch", anim: false }),
+  E({ id: "EX-031", de: "Sanfte Hüftbeuge", en: "Hip hinge", regions: ["beine", "huefte"], cat: "Mobilisation", pos: ["St"], req: [], lvl: 1, int: 1, risk: 1, ev: "E3", roles: ["haupt"], secs: 30, cue: "Rücken lang, Hüfte nach hinten.", steps: ["Hände an die Hüften.", "Mit langem Rücken nach vorn neigen.", "Aufrichten."], contra: ["keine_rumpfbeuge"], motion: "squat", anim: false }),
+  E({ id: "EX-032", de: "Beinrückseiten-Dehnung im Sitzen", en: "Seated hamstring stretch", regions: ["beine"], cat: "Dehnung", pos: ["S"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["aus"], secs: 25, bilateral: true, cue: "Ferse vor, Oberkörper lang nach vorn.", steps: ["Ein Bein locker strecken, Ferse am Boden.", "Mit langem Rücken leicht nach vorn.", "Halten, Seite wechseln."], safety: "Knie nur so weit strecken, wie es angenehm ist.", contra: [], motion: "stretch", anim: false }),
+  E({ id: "EX-033", de: "Quadrizeps-Dehnung mit Stütze", en: "Supported quad stretch", regions: ["beine"], cat: "Dehnung", pos: ["St"], req: [], lvl: 1, int: 1, risk: 1, ev: "E2", roles: ["aus"], secs: 20, bilateral: true, cue: "Ferse zum Gesäß, Knie zeigt nach unten.", steps: ["Hand an Wand oder Tisch.", "Fuß fassen, Ferse zum Gesäß.", "Halten, Seite wechseln."], contra: ["knie_schonen", "kein_einbeinstand"], balance: true, motion: "stretch", anim: false }),
+  E({ id: "EX-034", de: "Figur-4-Dehnung im Sitzen", en: "Seated figure-4 stretch", regions: ["huefte"], cat: "Dehnung", pos: ["S"], req: ["stuhl"], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["aus"], secs: 25, bilateral: true, cue: "Knöchel aufs Knie, Oberkörper lang.", steps: ["Knöchel auf das andere Knie legen.", "Mit langem Rücken leicht nach vorn.", "Halten, Seite wechseln."], contra: ["knie_schonen"], chair: true, motion: "stretch", anim: false }),
+  E({ id: "EX-035", de: "Hüftkreisen", en: "Hip circles", regions: ["huefte", "ruecken"], cat: "Mobilisation", pos: ["St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 40, cue: "Hände an die Hüften, ruhig kreisen.", steps: ["Hüftbreiter Stand.", "Becken langsam kreisen.", "Richtung wechseln."], contra: [], motion: "hip", anim: false }),
+  E({ id: "EX-036", de: "Fußkreisen", en: "Ankle circles", regions: ["sprunggelenke"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 20, bilateral: true, cue: "Fuß langsam in beide Richtungen kreisen.", steps: ["Einen Fuß leicht anheben.", "Langsam kreisen.", "Richtung und Fuß wechseln."], contra: [], motion: "ankle", anim: false }),
+  E({ id: "EX-037", de: "Fußwippe Ferse–Zehen", en: "Heel-toe rocks", regions: ["sprunggelenke", "beine"], cat: "Aktivierung", pos: ["S"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 40, cue: "Abwechselnd Fersen und Zehen heben.", steps: ["Füße flach am Boden.", "Fersen heben, absetzen.", "Zehen heben, absetzen."], contra: [], motion: "ankle", anim: false }),
+  E({ id: "EX-038", de: "Handgelenkkreisen", en: "Wrist circles", regions: ["handgelenke"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "haupt"], secs: 30, cue: "Fäuste locker, langsam kreisen.", steps: ["Unterarme vor dem Körper.", "Handgelenke langsam kreisen.", "Richtung wechseln."], contra: [], motion: "wrist", anim: true }),
+  E({ id: "EX-039", de: "Unterarm-Dehnung", en: "Wrist flexor/extensor stretch", regions: ["handgelenke"], cat: "Dehnung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E2", roles: ["haupt", "aus"], secs: 20, bilateral: true, cue: "Arm lang, Finger sanft zurückziehen.", steps: ["Arm nach vorn strecken.", "Finger mit der anderen Hand sanft zurückziehen.", "Halten, Seite wechseln."], contra: [], motion: "wrist", anim: false }),
+  E({ id: "EX-040", de: "Finger spreizen und Faust", en: "Finger spread and fist", regions: ["handgelenke"], cat: "Mobilisation", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["haupt"], secs: 30, cue: "Weit spreizen, locker schließen.", steps: ["Hände vor dem Körper.", "Finger weit spreizen.", "Zur lockeren Faust schließen."], contra: [], motion: "wrist", anim: false }),
+  E({ id: "EX-041", de: "Einbeinstand mit Stütze", en: "Supported single-leg stance", regions: ["sprunggelenke"], cat: "Koordination", pos: ["St"], req: [], lvl: 1, int: 1, risk: 1, ev: "E2", roles: ["haupt"], secs: 20, bilateral: true, cue: "Finger an der Stütze, ruhig stehen.", steps: ["Fingerspitzen an Tisch oder Wand.", "Einen Fuß leicht anheben.", "Halten, Seite wechseln."], contra: ["kein_einbeinstand"], balance: true, motion: "calf", anim: false }),
+  E({ id: "EX-042", de: "Ruhiges Atmen mit langer Ausatmung", en: "Paced breathing", regions: ["entspannung"], cat: "Erholung", pos: ["S", "St"], req: [], lvl: 1, int: 1, risk: 0, ev: "E3", roles: ["ein", "aus"], secs: 40, cue: "4 s ein, 6 s aus.", steps: ["Bequem sitzen oder stehen.", "Durch die Nase einatmen.", "Länger ausatmen."], contra: [], motion: "breathe", anim: true }),
+  E({ id: "EX-043", de: "Katze-Kuh im Vierfüßlerstand", en: "Quadruped cat-cow", regions: ["ruecken"], cat: "Mobilisation", pos: ["B"], req: ["matte"], lvl: 1, int: 1, risk: 2, ev: "E3", roles: ["haupt"], secs: 40, cue: "Ausatmen rund, einatmen lang.", steps: ["Vierfüßlerstand auf der Matte.", "Rücken beim Ausatmen runden.", "Beim Einatmen lang machen."], contra: ["kein_boden", "nicht_knien", "handgelenke_schonen"], motion: "breathe", anim: false }),
+  E({ id: "EX-044", de: "Oberschenkel mit Faszienrolle", en: "Foam roll thigh", regions: ["beine"], cat: "Erholung", pos: ["B"], req: ["rolle", "matte"], lvl: 2, int: 1, risk: 2, ev: "E3", roles: ["aus"], secs: 40, cue: "Langsam rollen, ohne Schmerz.", steps: ["Rolle unter den Oberschenkel.", "Langsam vor und zurück rollen.", "Ruhig weiteratmen."], contra: ["kein_boden"], motion: "stretch", anim: false }),
+];
+
+export const BREATH_ID = "EX-042";
+
+export const REGION_LABEL: Record<Region, string> = {
+  nacken: "Nacken", schultern: "Schultern", bws: "Brustwirbelsäule", ruecken: "Rücken",
+  handgelenke: "Handgelenke", huefte: "Hüfte", beine: "Beine", sprunggelenke: "Sprunggelenke",
+  ganzkoerper: "Ganzkörper", entspannung: "Entspannung",
+};
+export const EQUIP_LABEL: Record<Equip, string> = {
+  stuhl: "Stuhl ohne Rollen", tisch: "Schreibtisch", wand: "Wand / Türrahmen", band: "Widerstandsband",
+  hantel: "Leichte Kurzhantel", matte: "Gymnastikmatte", rolle: "Faszienrolle", ball: "Kleiner Ball",
+};
+export const TAG_LABEL: Record<Tag, string> = {
+  kein_boden: "Nicht auf den Boden", nicht_knien: "Nicht knien", knie_schonen: "Knie schonen",
+  kein_ueberkopf: "Keine Überkopf-Bewegung", schulter_schonen: "Schulter schonen",
+  handgelenke_schonen: "Handgelenke nicht belasten", kein_einbeinstand: "Kein Einbeinstand",
+  keine_rumpfbeuge: "Keine Rumpfbeuge nach vorn", nacken_sanft: "Nacken nur sanft",
+  keine_schnellen: "Keine schnellen Bewegungen",
+};
+export const NEIGHBORS: Record<Region, Region[]> = {
+  nacken: ["schultern", "bws"], schultern: ["nacken", "bws"], bws: ["schultern", "ruecken"],
+  ruecken: ["bws", "huefte"], handgelenke: ["schultern"], huefte: ["beine", "ruecken"],
+  beine: ["huefte", "sprunggelenke"], sprunggelenke: ["beine"], ganzkoerper: [], entspannung: ["nacken"],
+};
+
+export type PosMode = "sitzen" | "stehen" | "gemischt";
+export interface GenInput {
+  minutes: number; focus: Region; posMode: PosMode; intensity: 1 | 2 | 3;
+  energy: "erschoepft" | "normal" | "munter"; equipment: Equip[]; chairStable: boolean;
+  exclusions: Tag[]; blocked: string[]; experience: 1 | 2 | 3; floorOk: boolean;
+  recent: string[]; seed: number;
+}
+export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[] }
+export interface Routine { items: Item[]; totalSecs: number; targetSecs: number; notes: string[]; excludedCount: number }
+
+const ENERGY_CAP = { erschoepft: 1, normal: 3, munter: 3 } as const;
+
+/** Harte Ausschlussregeln. Gibt den Grund zurück oder null. */
+export function hardExclusion(ex: Exercise, i: GenInput): string | null {
+  const eq = new Set(i.equipment);
+  if (ex.req.some((r) => !eq.has(r))) return "Hilfsmittel fehlt";
+  if (ex.contra.some((t) => i.exclusions.includes(t))) return "Deine Ausschlüsse";
+  const posOk =
+    i.posMode === "sitzen" ? ex.pos.includes("S")
+      : i.posMode === "stehen" ? ex.pos.includes("St")
+        : ex.pos.includes("S") || ex.pos.includes("St") || (ex.pos.includes("B") && i.floorOk);
+  if (!posOk) return "Position";
+  if (ex.pos.every((p) => p === "B") && (!i.floorOk || !eq.has("matte") || i.exclusions.includes("kein_boden"))) return "Boden nicht freigegeben";
+  const cap = Math.min(i.intensity, ENERGY_CAP[i.energy]);
+  if (ex.int > cap) return "Intensität";
+  if (ex.lvl > i.experience) return "Schwierigkeit";
+  if (i.blocked.includes(ex.id)) return "Gesperrt";
+  if (ex.chair && !i.chairStable) return "Stuhl nicht standfest";
+  if (ex.risk >= 2 && !i.floorOk) return "Zusätzliche Freigabe nötig";
+  if (ex.balance && !eq.has("wand") && !eq.has("tisch")) return "Keine Stütze";
+  return null;
+}
+
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+const SLOT_PLAN: Record<number, [number, number, number]> = {
+  2: [1, 1, 1], 3: [1, 3, 1], 5: [1, 4, 1], 8: [2, 6, 2], 10: [2, 8, 2], 15: [3, 8, 2], 20: [4, 10, 3],
+};
+
+export function itemSecs(ex: Exercise, factor = 1) {
+  const base = Math.round((ex.secs * factor) / 5) * 5;
+  return ex.bilateral ? base * 2 + 5 : base;
+}
+
+function posOf(ex: Exercise, mode: PosMode): Pos {
+  if (mode === "sitzen") return "S";
+  if (mode === "stehen") return "St";
+  return ex.pos.includes("S") && !ex.pos.includes("St") ? "S" : ex.pos.includes("St") ? "St" : ex.pos[0];
+}
+
+export function generate(i: GenInput): Routine {
+  const notes: string[] = [];
+  const cap = Math.min(i.intensity, ENERGY_CAP[i.energy]);
+  if (cap < i.intensity) notes.push("Heute sanfter, weil du dich erschöpft fühlst.");
+  const pool = EXERCISES.filter((e) => !hardExclusion(e, i));
+  const excludedCount = EXERCISES.length - pool.length;
+  const rand = rng(i.seed);
+  const [nIn, nMain, nOut] = SLOT_PLAN[i.minutes] ?? SLOT_PLAN[5];
+  const focusSet = new Set<Region>(i.focus === "ganzkoerper" ? [] : [i.focus]);
+  const neighbor = new Set<Region>(NEIGHBORS[i.focus]);
+  const used = new Set<string>();
+  const covered = new Set<Region>();
+
+  const score = (ex: Exercise, role: Role, prev?: Exercise): { s: number; why: string[] } => {
+    const why: string[] = [];
+    let f = 0.2;
+    if (i.focus === "ganzkoerper") {
+      const fresh = ex.regions.some((r) => !covered.has(r));
+      f = fresh ? 1 : 0.4;
+      if (fresh) why.push(`ergänzt ${REGION_LABEL[ex.regions[0]]}`);
+    } else if (ex.regions.some((r) => focusSet.has(r))) { f = 1; why.push(`passt zu Fokus ${REGION_LABEL[i.focus]}`); }
+    else if (ex.regions.some((r) => neighbor.has(r))) f = 0.6;
+    const phase = ex.roles.includes(role) ? 1 : 0;
+    const p = prev ? posOf(prev, i.posMode) : posOf(ex, i.posMode);
+    const cont = posOf(ex, i.posMode) === p ? 1 : 0.5;
+    if (cont === 1 && prev) why.push(i.posMode === "sitzen" ? "im Sitzen" : "kein Positionswechsel");
+    const novelty = i.recent.filter((id) => id === ex.id).length === 0 ? 1 : 0.4;
+    if (novelty === 1 && i.recent.length > 0) why.push("neu für dich diese Woche");
+    let s = 0.3 * f + 0.15 * phase + 0.1 * cont + 0.1 * novelty + 0.2 * (role === "aus" ? (ex.int === 1 ? 1 : 0) : 0.5) + (ex.anim ? 0.05 : 0);
+    if (prev && Math.abs(prev.int - ex.int) > 1) s -= 0.2;
+    if (prev && i.focus === "ganzkoerper" && prev.regions[0] === ex.regions[0]) s -= 0.15;
+    if (role === "aus" && ex.id === BREATH_ID) { s += 0.1; why.push("ruhiger Ausklang"); }
+    if (role === "ein" && ex.int === 1) why.push("sanfter Einstieg");
+    return { s, why: why.slice(0, 2) };
+  };
+
+  const pick = (role: Role, prev?: Exercise, allowRepeat = false) => {
+    const cands = pool
+      .filter((e) => (!used.has(e.id) || (allowRepeat && e.id === BREATH_ID)) && e.roles.includes(role))
+      .map((e) => ({ e, ...score(e, role, prev) }))
+      .sort((a, b) => b.s - a.s);
+    if (!cands.length) return null;
+    const top = cands.slice(0, 3);
+    const c = top[Math.floor(rand() * top.length)];
+    used.add(c.e.id); c.e.regions.forEach((r) => covered.add(r));
+    return c;
+  };
+
+  const chosen: { ex: Exercise; role: Role; why: string[] }[] = [];
+  const add = (role: Role, n: number) => {
+    for (let k = 0; k < n; k++) {
+      const c = pick(role, chosen[chosen.length - 1]?.ex, role === "aus" && k === n - 1);
+      if (c) chosen.push({ ex: c.e, role, why: c.why.length ? c.why : ["passt zu deinen Einstellungen"] });
+    }
+  };
+  add("ein", nIn); add("haupt", nMain); add("aus", nOut);
+
+  // Hauptteil nach Position gruppieren (Sitzen vor Stehen), Intensität sanft ansteigend
+  const main = chosen.filter((c) => c.role === "haupt").sort((a, b) =>
+    (posOf(a.ex, i.posMode) === "S" ? 0 : 1) - (posOf(b.ex, i.posMode) === "S" ? 0 : 1) || a.ex.int - b.ex.int);
+  const ordered = [...chosen.filter((c) => c.role === "ein"), ...main, ...chosen.filter((c) => c.role === "aus")];
+  // Letzte Übung immer sanft
+  const last = ordered[ordered.length - 1];
+  if (last && last.ex.int > 1) notes.push("Ausklang angepasst.");
+
+  const target = i.minutes * 60;
+  const build = (factor: number, list: typeof ordered): Item[] =>
+    list.map((c, idx) => {
+      const prev = list[idx - 1];
+      const transition = idx === 0 ? 0 : posOf(c.ex, i.posMode) !== posOf(prev.ex, i.posMode) ? 10 : c.ex.req.some((r) => !prev.ex.req.includes(r)) && c.ex.req.length ? 15 : 5;
+      const secs = itemSecs(c.ex, factor);
+      return { ex: c.ex, role: c.role, secs, total: secs + transition, transition, why: c.why };
+    });
+  let list = ordered;
+  let best: Item[] = build(1, list);
+  const sum = (it: Item[]) => it.reduce((a, b) => a + b.total, 0);
+  for (let guard = 0; guard < 12; guard++) {
+    let found: Item[] | null = null;
+    for (let f = 0.6; f <= 1.6; f += 0.05) {
+      const it = build(f, list);
+      const d = sum(it) - target;
+      if (d <= 10 && d >= -20) { found = it; break; }
+    }
+    if (found) { best = found; break; }
+    const s1 = sum(build(0.6, list));
+    if (s1 > target + 10 && list.filter((c) => c.role === "haupt").length > 1) {
+      const idx = list.map((c) => c.role).lastIndexOf("haupt");
+      list = list.filter((_, k) => k !== idx);
+    } else {
+      const extra = pick("haupt", list[list.length - 1]?.ex);
+      if (!extra) { best = build(1.6, list); break; }
+      const insertAt = list.map((c) => c.role).lastIndexOf("haupt") + 1;
+      list = [...list.slice(0, insertAt), { ex: extra.e, role: "haupt" as Role, why: extra.why.length ? extra.why : ["passt zu deinen Einstellungen"] }, ...list.slice(insertAt)];
+    }
+    best = build(1, list);
+  }
+  // Abnahmekriterium A1: nie mehr als 10 s über der gewählten Dauer
+  for (let guard = 0; sum(best) > target + 10 && guard < 20; guard++) {
+    let fixed: Item[] | null = null;
+    for (let f = 1.6; f >= 0.5; f -= 0.05) { const it = build(f, list); if (sum(it) <= target + 10) { fixed = it; break; } }
+    if (fixed) { best = fixed; break; }
+    const idx = list.map((c) => c.role).lastIndexOf("haupt");
+    if (idx < 0) break;
+    list = list.filter((_, k) => k !== idx);
+    best = build(1, list);
+  }
+  if (sum(best) < target - 20) notes.push(`Mit deinen Einstellungen passen nur ${fmt(sum(best))} Minuten. Die Routine ist kürzer.`);
+  return { items: best, totalSecs: sum(best), targetSecs: target, notes, excludedCount };
+}
+
+/** Alternative für Tauschen / Leichter: gleiche Rolle, zulässig, gleiche oder niedrigere Intensität. */
+export function alternative(r: Routine, idx: number, i: GenInput, easier: boolean): Item | null {
+  const cur = r.items[idx];
+  const inRoutine = new Set(r.items.map((x) => x.ex.id));
+  const pool = EXERCISES.filter((e) => !hardExclusion(e, i) && !inRoutine.has(e.id) && e.roles.includes(cur.role)
+    && (easier ? e.int < cur.ex.int || (e.int === cur.ex.int && e.lvl < cur.ex.lvl) || e.int === 1 : e.int <= cur.ex.int));
+  const sameRegion = pool.filter((e) => e.regions.some((g) => cur.ex.regions.includes(g)));
+  const pickFrom = sameRegion.length ? sameRegion : pool;
+  if (!pickFrom.length) return null;
+  const ex = pickFrom[(i.seed + idx) % pickFrom.length];
+  const secs = itemSecs(ex);
+  return { ex, role: cur.role, secs, total: secs + cur.transition, transition: cur.transition, why: [easier ? "leichtere Alternative" : "Alternative gleicher Phase"] };
+}
+
+export function fmt(secs: number) {
+  const m = Math.floor(secs / 60); const s = secs % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}

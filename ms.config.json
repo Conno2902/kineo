@@ -1,0 +1,10 @@
+{
+  "appDisplayName": "Movelet Bewegungspausen",
+  "appId": "3ded19d4-9be5-46b8-b2f3-3aba385b4d79",
+  "buildEntryPoint": "index.html",
+  "buildPath": "dist",
+  "environmentId": "5a94afc5-6f2e-e8f6-acb4-c31b50f6ab4c",
+  "repositoryId": "059ccbf7-1237-4b76-a77b-1aedd97749d7",
+  "version": "0.0",
+  "buildCommand": "npm run build"
+}
