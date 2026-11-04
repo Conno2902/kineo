@@ -62,7 +62,7 @@ function Chip({ pressed, onClick, children, disabled }: { pressed: boolean; onCl
       onClick={onClick}
       className={cn(
         "min-h-9 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50",
-        pressed ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground hover:bg-muted",
+        pressed ? "border-primary bg-primary text-primary-foreground" : "border-neutral-500 bg-background text-foreground hover:bg-muted",
       )}
     >
       {children}
@@ -347,14 +347,14 @@ function Player({
           {next && <p className="mt-4 text-sm">Danach: {next.ex.de}</p>}
 
           <div className="mt-auto grid grid-cols-3 gap-2 pt-6">
-            <Button variant="outline" size="lg" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" />Zurück</Button>
-            <Button size="lg" onClick={() => setRunning((v) => !v)} aria-keyshortcuts="Space">{running ? <><Pause aria-hidden="true" />Pause</> : <><Play aria-hidden="true" />Weiter</>}</Button>
-            <Button variant="outline" size="lg" onClick={() => goto(idx + 1)} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" />Überspringen</Button>
-            <Button variant="outline" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />Leichter</Button>
-            <Button variant="outline" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />Tauschen</Button>
-            <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="border-red-700 text-red-800 hover:bg-red-50 dark:border-red-400 dark:text-red-300 dark:hover:bg-red-950"><AlertTriangle aria-hidden="true" />Beschwerde</Button>
+            <Button variant="outline" size="lg" className="h-11" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" />Zurück</Button>
+            <Button size="lg" className="h-11" onClick={() => setRunning((v) => !v)} aria-keyshortcuts="Space">{running ? <><Pause aria-hidden="true" />Pause</> : <><Play aria-hidden="true" />Weiter</>}</Button>
+            <Button variant="outline" size="lg" className="h-11" onClick={() => goto(idx + 1)} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" />Überspringen</Button>
+            <Button variant="outline" className="h-11" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />Leichter</Button>
+            <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />Tauschen</Button>
+            <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-red-700 text-red-800 hover:bg-red-50 dark:border-red-400 dark:text-red-300 dark:hover:bg-red-950"><AlertTriangle aria-hidden="true" />Beschwerde</Button>
           </div>
-          <Button variant="ghost" className="mt-2 self-start" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape"><Square aria-hidden="true" />Routine beenden</Button>
+          <Button variant="ghost" className="mt-2 h-11 self-start" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape"><Square aria-hidden="true" />Routine beenden</Button>
         </div>
       </div>
 
@@ -466,6 +466,7 @@ export function HomePage() {
   const [openWhy, setOpenWhy] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [stopToday, setStopToday] = useState<string | null>(null);
+  const [notifState, setNotifState] = useState<string>(() => (typeof Notification === "undefined" ? "nicht unterstützt" : Notification.permission));
 
   const recent = useMemo(() => store.history.filter((h) => Date.now() - new Date(h.at).getTime() < 3 * 864e5).flatMap((h) => h.ids), [store.history]);
   const input: GenInput = useMemo(() => ({
@@ -496,6 +497,9 @@ export function HomePage() {
         : !shown.length || (now.getTime() - Number(shown[shown.length - 1].split("@")[1] ?? 0)) / 60000 >= rem.interval;
       if (!due) return;
       sessionStorage.setItem(shownKey, JSON.stringify([...shown, rem.mode === "zeiten" ? hm : `i@${now.getTime()}`]));
+      if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
+        try { const n = new Notification("Movelet", { body: "Zeit für eine kurze Bewegungspause.", tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
+      }
       toast("Zeit für eine kurze Bewegungspause", { action: { label: "3 Min starten", onClick: () => { setMinutes(3); setView({ kind: "player" }); } }, duration: 30000 });
     };
     const t = setInterval(tick, 30000); tick();
@@ -678,6 +682,30 @@ export function HomePage() {
                 <Chip key={a} pressed={store.reminders.from === a && store.reminders.to === b} onClick={() => setStore((s) => ({ ...s, reminders: { ...s.reminders, from: a, to: b } }))}>{a}–{b}</Chip>
               ))}
             </Field>
+            <div className="space-y-3 rounded-xl border border-border p-4 text-sm">
+              <p className="font-medium">System-Benachrichtigungen</p>
+              <p>Status: {{ granted: "erlaubt", denied: "blockiert – in den Browser-Einstellungen änderbar", default: "noch nicht gefragt" }[notifState] ?? notifState}</p>
+              {notifState === "default" && (
+                <Button variant="outline" onClick={async () => {
+                  try { const r = await Notification.requestPermission(); setNotifState(r); } catch { setNotifState("nicht unterstützt"); }
+                }}>Benachrichtigungen erlauben</Button>
+              )}
+            </div>
+            <div className="space-y-3 rounded-xl border border-border p-4 text-sm">
+              <p className="font-medium">Pausen in den eigenen Kalender übernehmen</p>
+              <p>Lädt die festen Uhrzeiten als wiederkehrende Termine (Mo–Fr, 5 Minuten, als „frei“) herunter. Movelet liest dabei nichts aus deinem Kalender.</p>
+              <Button variant="outline" disabled={store.reminders.times.length === 0} onClick={() => {
+                const d = new Date(); const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+                const ev = store.reminders.times.map((t, k) => {
+                  const [h, m] = t.split(":").map(Number); const end = new Date(2000, 0, 1, h, m + 5);
+                  const e = `${String(end.getHours()).padStart(2, "0")}${String(end.getMinutes()).padStart(2, "0")}00`;
+                  return ["BEGIN:VEVENT", `UID:movelet-${ymd}-${k}@movelet.local`, `DTSTAMP:${ymd}T000000Z`, `DTSTART:${ymd}T${t.replace(":", "")}00`, `DTEND:${ymd}T${e}`,
+                    "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "SUMMARY:Bewegungspause (Movelet)", "TRANSP:TRANSPARENT", "END:VEVENT"].join("\r\n");
+                });
+                const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Movelet//DE", ...ev, "END:VCALENDAR"].join("\r\n");
+                const a = document.createElement("a"); a.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`; a.download = "movelet-pausen.ics"; a.click();
+              }}><Download aria-hidden="true" />Als Kalenderdatei (.ics) laden</Button>
+            </div>
             <div className="rounded-xl border border-border p-4 text-sm">
               <p className="font-medium">Kalender verbinden</p>
               <p className="mt-1">Freie Zeitfenster aus Outlook vorschlagen (nur Frei/Gebucht). Folgt nach dem MVP.</p>
