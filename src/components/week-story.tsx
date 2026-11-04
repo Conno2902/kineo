@@ -22,7 +22,7 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
 
   const slides = [
     { key: "count", icon: Trophy, glow: "var(--primary)", eyebrow: t("Deine Woche"),
-      big: <CountUp value={data.count} className="tabular-nums" />, line: tn(data.count, "Bewegungspause in 7 Tagen", "Bewegungspausen in 7 Tagen"),
+      big: <CountUp value={data.count} className="tabular-nums" />, line: tn(data.count, "Bewegungspause diese Woche", "Bewegungspausen diese Woche"),
       sub: data.count >= data.goal ? t("Wochenziel erreicht – stark!") : t("Noch {n} bis zum Wochenziel.", { n: data.goal - data.count }) },
     { key: "min", icon: Timer, glow: "var(--mv-accent2)", eyebrow: t("Bewegungszeit"),
       big: <CountUp value={data.minutes} className="tabular-nums" />, line: t("Minuten aktiv statt sitzen"),

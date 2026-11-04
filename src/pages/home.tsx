@@ -30,12 +30,12 @@ import { RoutineBuilder } from "@/components/routine-builder";
 import { OnboardingTour, ShortcutHelp } from "@/components/onboarding-tour";
 import { useBusyDay } from "@/lib/outlook-calendar";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
-import { mergeStores, pullDoc, pushDoc } from "@/lib/onedrive-sync";
+import { deleteRemote, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
 import { APP_URL } from "@/lib/brand";
 import { suggestBreaks } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn } from "@/lib/own-slots";
-import { activityGrid, goalWeekStreak, milestones, workdayStreak } from "@/lib/achievements";
+import { activityGrid, goalWeekStreak, milestones, weekStart, workdayStreak } from "@/lib/achievements";
 import { Eyebrow, Panel, RingTimer, Segmented, Stat, Toggle, ToggleGroupField } from "@/components/movelet-ui";
 import { cn } from "@/lib/utils";
 import {
@@ -46,11 +46,20 @@ import {
 /* ───────────── Lokale Speicherung (Privacy by Default: nichts verlässt das Gerät) ───────────── */
 
 interface Profile { posMode: PosMode; equipment: Equip[]; chairStable: boolean; experience: 1 | 2 | 3; exclusions: Tag[]; floorOk: boolean }
-interface Entry { at: string; minutes: number; ids: string[]; completed: boolean; fit?: "nein" | "teils" | "ja"; intensity?: "zu leicht" | "passend" | "zu viel"; complaint?: boolean }
+type Anchor = "start" | "meeting" | "lunch" | "end";
+const ANCHORS: { id: Anchor; when: string; then: string }[] = [
+  { id: "start", when: "Wenn ich mit der Arbeit beginne", then: "starte ich mit 2 Minuten Mobilisation" },
+  { id: "meeting", when: "Wenn ein Termin von 45 Minuten oder länger endet", then: "stehe ich auf und bewege mich 3 Minuten" },
+  { id: "lunch", when: "Wenn meine Mittagspause endet", then: "mache ich eine kurze Aktivierung" },
+  { id: "end", when: "Wenn noch 30 Minuten bis Feierabend sind", then: "löse ich Nacken und Rücken" },
+];
+const ANCHOR_SHORT: Record<Anchor, string> = { start: "Arbeitsbeginn → 2 Min", meeting: "Termin ≥ 45 Min vorbei → 3 Min", lunch: "Nach dem Mittag → Aktivierung", end: "30 Min vor Feierabend → Lösen" };
+
+interface Entry { at: string; minutes: number; ids: string[]; completed: boolean; fit?: "nein" | "teils" | "ja"; intensity?: "zu leicht" | "passend" | "zu viel"; complaint?: boolean; effect?: "frischer" | "gleich" | "mueder" }
 interface Reminders { on: boolean; calendar?: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
 interface Adapt { intensity: 1 | 2 | 3; regionLowUntil: Partial<Record<Region, string>>; dismissedOffer?: string }
 interface CustomRoutine { id: string; name: string; ids: string[] }
-interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; a11y: { reduceMotion: boolean; largeText: boolean } }
+interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; anchors?: Anchor[]; a11y: { reduceMotion: boolean; largeText: boolean } }
 
 const KEY = "movelet:v1";
 const DEFAULT: Store = {
@@ -64,6 +73,7 @@ const DEFAULT: Store = {
   customRoutines: [],
   workdays: [1, 2, 3, 4, 5],
   lunch: { on: true, from: "12:00", to: "13:00" },
+  anchors: [],
   a11y: { reduceMotion: false, largeText: false },
   adapt: { intensity: 1, regionLowUntil: {} },
 };
@@ -82,48 +92,67 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
   const [on, setOnState] = useState(() => localStorage.getItem("movelet:sync") === "1");
   const [state, setState] = useState<SyncState>(() => ({ status: on ? "sync" : "aus", at: localStorage.getItem("movelet:syncAt") ?? undefined }));
   const storeRef = useRef(store); storeRef.current = store;
-  const ready = useRef(false);
+  const prevRef = useRef(store);
   const skip = useRef(true);
   const busy = useRef(false);
+  const pending = useRef(false);
+  const onRef = useRef(on); onRef.current = on;
   const syncNow = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
+    if (!onRef.current) return;
+    if (busy.current) { pending.current = true; return; }
+    busy.current = true; pending.current = false;
     setState((x) => ({ ...x, status: "sync" }));
+    const localAtStart = localStorage.getItem("movelet:localAt") ?? "1970";
     try {
       const remote = await pullDoc<Store>();
       let merged = storeRef.current;
+      let meta = readMeta();
       if (remote) {
-        const localAt = localStorage.getItem("movelet:localAt") ?? "1970";
-        merged = mergeStores(storeRef.current, { ...DEFAULT, ...remote.store }, remote.savedAt > localAt);
-        skip.current = true;
+        const r = mergeStores(storeRef.current, { ...DEFAULT, ...remote.store }, remote.savedAt > localAtStart, meta, remote.meta);
+        merged = r.store; meta = r.meta; writeMeta(meta);
+        skip.current = true; prevRef.current = merged;
         setStore(merged);
       }
-      const at = await pushDoc(merged);
-      localStorage.setItem("movelet:syncAt", at); localStorage.setItem("movelet:localAt", at);
-      ready.current = true;
+      const at = await pushDoc(merged, meta);
+      localStorage.setItem("movelet:syncAt", at);
+      // Nur übernehmen, wenn während des Abgleichs nichts Neues dazukam
+      if ((localStorage.getItem("movelet:localAt") ?? "1970") === localAtStart) localStorage.setItem("movelet:localAt", at);
+      else pending.current = true;
       setState({ status: "ok", at, from: remote?.device });
     } catch {
       setState((x) => ({ ...x, status: "fehler" }));
-    } finally { busy.current = false; }
+    } finally {
+      busy.current = false;
+      if (pending.current && onRef.current) window.setTimeout(() => { void syncNow(); }, 1500);
+    }
   }, [setStore]);
-  const setOn = (v: boolean) => { localStorage.setItem("movelet:sync", v ? "1" : "0"); setOnState(v); if (!v) { ready.current = false; setState((x) => ({ ...x, status: "aus" })); } };
+  const setOn = (v: boolean) => { localStorage.setItem("movelet:sync", v ? "1" : "0"); onRef.current = v; setOnState(v); if (!v) setState((x) => ({ ...x, status: "aus" })); };
   useEffect(() => { if (on) void syncNow(); }, [on, syncNow]);
-  /* Lokale Änderungen merken und nach kurzer Ruhe hochladen */
+  /* Lokale Änderungen merken (inkl. Löschungen) und nach kurzer Ruhe hochladen */
   useEffect(() => {
+    const prev = prevRef.current; prevRef.current = store;
     if (skip.current) { skip.current = false; return; }
+    writeMeta(trackChanges(prev, store, readMeta()));
     localStorage.setItem("movelet:localAt", new Date().toISOString());
-    if (!on || !ready.current) return;
+    if (!on) return;
     const id = window.setTimeout(() => { void syncNow(); }, 4000);
     return () => window.clearTimeout(id);
   }, [store, on, syncNow]);
   /* Beim Zurückkehren zur App neu abgleichen (z. B. nach einer Pause auf dem Smartphone) */
   useEffect(() => {
     if (!on) return;
-    const f = () => { if (ready.current) void syncNow(); };
+    const f = () => { void syncNow(); };
     window.addEventListener("focus", f);
     return () => window.removeEventListener("focus", f);
   }, [on, syncNow]);
-  return { on, setOn, state, syncNow };
+  /** Für „Alles löschen“: Sync aus und Datei in der OneDrive entfernen. */
+  const wipe = async () => {
+    const was = onRef.current;
+    setOn(false);
+    localStorage.removeItem("movelet:syncMeta"); localStorage.removeItem("movelet:localAt"); localStorage.removeItem("movelet:syncAt");
+    if (was) await deleteRemote();
+  };
+  return { on, setOn, state, syncNow, wipe };
 }
 
 function durLabel(ms: number) { const m = Math.round(ms / 60_000); const h = Math.floor(m / 60); return h ? (m % 60 ? tr("{h} h {m} Min", { h, m: m % 60 }) : tr("{h} h", { h })) : tr("{n} Min", { n: m }); }
@@ -684,7 +713,7 @@ function Player({
                 <Button onClick={() => {
                   const alt = alternative(r, idx, { ...input, blocked: [...input.blocked, item.ex.id] }, true);
                   setComplaintOpen(false); setAfterComplaint(null);
-                  if (alt) { const items = r.items.map((x, k) => (k === idx ? alt : x)); setR({ ...r, items }); setPhase("work"); setLeft(alt.secs); setRunning(true); }
+                  if (alt) { const items = r.items.map((x, k) => (k === idx ? alt : x)); setR({ ...r, items, totalSecs: items.reduce((a, b) => a + b.total, 0) }); setPhase("work"); setLeft(alt.secs); setRunning(true); }
                   else goto(idx + 1);
                 }}>{tr("Mit leichterer Übung weiter")}</Button>
               </DialogFooter>
@@ -705,6 +734,7 @@ function Feedback({ routine, completed, complaint, onSave }: {
   const [fit, setFit] = useState<NonNullable<Entry["fit"]> | "">("");
   const [intensity, setIntensity] = useState<NonNullable<Entry["intensity"]> | "">("");
   const [less, setLess] = useState<string[]>([]);
+  const [effect, setEffect] = useState<NonNullable<Entry["effect"]> | "">("");
   const urgent = complaint && (complaint.symptom === "atemnot" || complaint.symptom === "schwindel");
   const h = useRef<HTMLHeadingElement>(null);
   useEffect(() => { h.current?.focus(); }, []);
@@ -727,6 +757,8 @@ function Feedback({ routine, completed, complaint, onSave }: {
         {complaint && !urgent && <p className="text-sm">{tr("„{name}“ ist vorsorglich gesperrt. Bei anhaltenden Beschwerden lass sie ärztlich abklären.", { name: exName(complaint.ex) })}</p>}
         {!urgent && (
           <>
+            <Segmented label={tr("Wie fühlst du dich jetzt im Vergleich zu vorher?")} value={effect} onChange={setEffect}
+              options={[{ value: "mueder", label: tr("Müder") }, { value: "gleich", label: tr("Gleich") }, { value: "frischer", label: tr("Frischer") }]} />
             <Segmented label={tr("Wie passend war die Routine?")} value={fit} onChange={setFit}
               options={[{ value: "nein", label: tr("Nicht passend") }, { value: "teils", label: tr("Teils") }, { value: "ja", label: tr("Passend") }]} />
             <Segmented label={tr("Wie war die Intensität?")} value={intensity} onChange={setIntensity}
@@ -738,7 +770,7 @@ function Feedback({ routine, completed, complaint, onSave }: {
             </ToggleGroupField>
           </>
         )}
-        <Button size="lg" className="h-12 w-full text-base" onClick={() => onSave({ fit: fit || undefined, intensity: intensity || undefined, complaint: !!complaint, completed }, less)}>{tr("Fertig")}</Button>
+        <Button size="lg" className="h-12 w-full text-base" onClick={() => onSave({ fit: fit || undefined, intensity: intensity || undefined, effect: effect || undefined, complaint: !!complaint, completed }, less)}>{tr("Fertig")}</Button>
       </Panel>
     </div>
   );
@@ -1028,34 +1060,69 @@ export function HomePage() {
   /* Erinnerungen, solange Movelet geöffnet ist */
   useEffect(() => {
     const rem = store.reminders;
-    if (!rem.on || view.kind !== "home") return;
+    const anchors = store.anchors ?? [];
+    if ((!rem.on && !anchors.length) || view.kind !== "home") return;
+    const notify = (body: string) => {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
+        try { const n = new Notification(BRAND, { body, tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
+      }
+      toast(body, { action: { label: tr("3 Min starten"), onClick: () => { setMinutes(3); setView({ kind: "player" }); } }, duration: 30000 });
+    };
     const tick = () => {
-      const now = new Date(); const hm = now.toTimeString().slice(0, 5);
+      const now = new Date(); const hm = now.toTimeString().slice(0, 5); const t = now.getTime();
+      const at0 = (x: string) => { const [h, m] = x.split(":").map(Number); const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime(); };
       if (hm < rem.from || hm > rem.to) return;
       if (!store.workdays.includes(now.getDay())) return;
-      if (store.lunch.on && hm >= store.lunch.from && hm < store.lunch.to) return;
       const shownKey = `movelet:shown:${now.toDateString()}`;
-      const shown: string[] = JSON.parse(localStorage.getItem(shownKey) ?? "[]");
-      if (shown.length >= rem.max) return;
+      let shown: string[] = [];
+      try { const raw = JSON.parse(localStorage.getItem(shownKey) ?? "[]"); if (Array.isArray(raw)) shown = raw; } catch { /* beschädigter Eintrag: neu beginnen */ }
+      const inMeeting = calOn && calToday.busy.some((b) => b.start <= t && t < b.end);
+      /* Wenn-Dann-Pläne: feste Auslöser im Tagesablauf (zählen nicht gegen das Tageslimit) */
+      if (!inMeeting) {
+        const at = (x: string, plus = 0) => { const [h, m] = x.split(":").map(Number); const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime() + plus * 60_000; };
+        const win = (a: number) => t >= a && t < a + 5 * 60_000;
+        const hits: [string, boolean, string][] = [
+          ["a-start", anchors.includes("start") && win(at(rem.from)), tr("Arbeitsbeginn: Starte mit 2 Minuten Mobilisation.")],
+          ["a-lunch", anchors.includes("lunch") && store.lunch.on && win(at(store.lunch.to)), tr("Mittagspause vorbei: Zeit für eine kurze Aktivierung.")],
+          ["a-end", anchors.includes("end") && win(at(rem.to, -30)), tr("Noch 30 Minuten bis Feierabend: Nacken und Rücken lösen.")],
+        ];
+        if (anchors.includes("meeting") && calOn) {
+          const ended = calToday.busy.find((b) => b.end - b.start >= 45 * 60_000 && win(b.end) && !calToday.busy.some((o) => o.start <= t && t < o.end));
+          if (ended) hits.push([`a-meet@${ended.end}`, true, tr("Termin vorbei: Steh auf und beweg dich 3 Minuten.")]);
+        }
+        const hit = hits.find(([k, ok]) => ok && !shown.includes(k));
+        if (hit) { localStorage.setItem(shownKey, JSON.stringify([...shown, hit[0]])); notify(hit[2]); return; }
+      }
+      if (!rem.on) return;
+      if (store.lunch.on && hm >= store.lunch.from && hm < store.lunch.to) return;
+      const regular = shown.filter((k) => !k.startsWith("a-"));
+      if (regular.length >= rem.max) return;
       // Mit Kalender: nie mitten in einem Termin erinnern
-      if (calOn && calToday.busy.some((b) => b.start <= now.getTime() && now.getTime() < b.end)) return;
+      if (inMeeting) return;
       let mark: string;
       let due: boolean;
       if (calOn && rem.calendar) {
         const slot = todaySlots.find((sl) => sl.start <= now.getTime() && now.getTime() < sl.start + 5 * 60_000 && !shown.includes(`k@${sl.start}`));
         due = !!slot; mark = slot ? `k@${slot.start}` : "";
-      } else if (rem.mode === "zeiten") { due = rem.times.includes(hm) && !shown.includes(hm); mark = hm; }
-      else { due = !shown.length || (now.getTime() - Number(shown[shown.length - 1].split("@")[1] ?? 0)) / 60000 >= rem.interval; mark = `i@${now.getTime()}`; }
+      } else if (rem.mode === "zeiten") {
+        // Fällig, wenn die Zeit in den letzten 5 Minuten lag (Browser drosseln Hintergrund-Timer)
+        const hit = rem.times.find((x) => !shown.includes(x) && t >= at0(x) && t - at0(x) < 5 * 60_000);
+        due = !!hit; mark = hit ?? "";
+      }
+      else {
+        // Intervall zählt ab der letzten Erinnerung ODER der letzten erledigten Pause – je nachdem, was später war
+        const lastShown = regular.filter((k) => k.startsWith("i@")).map((k) => Number(k.split("@")[1]) || 0);
+        const lastDone = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === now.toDateString()).map((h) => new Date(h.at).getTime());
+        const since = Math.max(at0(rem.from), ...lastShown, ...lastDone);
+        due = (t - since) / 60000 >= rem.interval; mark = `i@${t}`;
+      }
       if (!due) return;
       localStorage.setItem(shownKey, JSON.stringify([...shown, mark]));
-      if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
-        try { const n = new Notification(BRAND, { body: tr("Zeit für eine kurze Bewegungspause."), tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
-      }
-      toast(tr("Zeit für eine kurze Bewegungspause"), { action: { label: tr("3 Min starten"), onClick: () => { setMinutes(3); setView({ kind: "player" }); } }, duration: 30000 });
+      notify(tr("Zeit für eine kurze Bewegungspause."));
     };
-    const t = setInterval(tick, 30000); tick();
-    return () => clearInterval(t);
-  }, [store.reminders, store.workdays, store.lunch, view.kind, calOn, calToday.busy, todaySlots]);
+    const iv = setInterval(tick, 30000); tick();
+    return () => clearInterval(iv);
+  }, [store.reminders, store.workdays, store.lunch, store.anchors, store.history, view.kind, calOn, calToday.busy, todaySlots]);
 
   if (!store.onboarded) {
     return (
@@ -1108,7 +1175,7 @@ export function HomePage() {
           }
           setStore((s) => ({
             ...s,
-            history: [...s.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: !!e.completed, fit: e.fit, intensity: e.intensity, complaint: e.complaint }],
+            history: [...s.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: !!e.completed, fit: e.fit, intensity: e.intensity, effect: e.effect, complaint: e.complaint }],
             blocked: [...new Set([...s.blocked, ...less])],
           }));
           if (e.intensity === "zu viel") setIntensity(Math.max(1, intensity - 1) as 1 | 2 | 3);
@@ -1137,7 +1204,8 @@ export function HomePage() {
       : (safetyItem ? exSafety(safetyItem.ex) : undefined) ?? tr("Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit.");
   const pv = routine.items[Math.min(preview, routine.items.length - 1)];
 
-  const week = store.history.filter((h) => new Date(h.at).getTime() >= Date.now() - 7 * 864e5 && h.completed);
+  /* Kalenderwoche ab Montag – passend zu Wochenziel, Serien und Meilensteinen */
+  const week = store.history.filter((h) => new Date(h.at).getTime() >= weekStart(new Date()).getTime() && h.completed);
   const streak = workdayStreak(store.history);
   const goalWeeks = goalWeekStreak(store.history, store.weeklyGoal);
   const miles = milestones(store.history, store.weeklyGoal);
@@ -1164,8 +1232,12 @@ export function HomePage() {
       top: topEx ? exName(topEx) : undefined,
     };
   })();
+  const effectCount = { frischer: 0, gleich: 0, mueder: 0 };
+  store.history.forEach((h) => { if (h.effect) effectCount[h.effect] += 1; });
+  const effectN = effectCount.frischer + effectCount.gleich + effectCount.mueder;
+  const habitDays = new Set(store.history.filter((h) => h.completed).map((h) => new Date(h.at).toDateString())).size;
   const storyLines = () => [
-    tn(storyData.count, "{n} Bewegungspause in 7 Tagen", "{n} Bewegungspausen in 7 Tagen") + ` (${tr("Ziel")}: ${storyData.goal})`,
+    tn(storyData.count, "{n} Bewegungspause diese Woche", "{n} Bewegungspausen diese Woche") + ` (${tr("Ziel")}: ${storyData.goal})`,
     tr("{n} Minuten Bewegung", { n: storyData.minutes }),
     tr("Bewegte Bereiche: {list}", { list: storyData.areas.join(", ") || "–" }),
     ...(storyData.missing.length ? [tr("Nächste Woche drin: {list}", { list: storyData.missing.join(", ") })] : []),
@@ -1197,9 +1269,9 @@ export function HomePage() {
     } catch { toast.error(tr("E-Mail konnte nicht gesendet werden. Bitte Verbindung prüfen.")); }
   };
   const exportCsv = () => {
-    const head = ["Datum", "Uhrzeit", "Minuten", "Abgeschlossen", "Passung", "Intensität", "Beschwerde", "Übungen"];
+    const head = ["Datum", "Uhrzeit", "Minuten", "Abgeschlossen", "Passung", "Intensität", "Beschwerde", "Energie danach", "Übungen"];
     const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const rows = store.history.map((h) => { const d = new Date(h.at); return [d.toLocaleDateString("de-DE"), d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }), String(h.minutes), h.completed ? "ja" : "nein", h.fit ?? "", h.intensity ?? "", h.complaint ? "ja" : "nein", h.ids.map((id) => { const e = byId(id); return e ? exName(e) : id; }).join(" | ")].map(q).join(";"); });
+    const rows = store.history.map((h) => { const d = new Date(h.at); return [d.toLocaleDateString("de-DE"), d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }), String(h.minutes), h.completed ? "ja" : "nein", h.fit ?? "", h.intensity ?? "", h.complaint ? "ja" : "nein", h.effect ?? "", h.ids.map((id) => { const e = byId(id); return e ? exName(e) : id; }).join(" | ")].map(q).join(";"); });
     const a = document.createElement("a");
     a.href = `data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + [head.map(q).join(";"), ...rows].join("\r\n"))}`;
     a.download = "kineo-verlauf.csv"; a.click();
@@ -1312,6 +1384,12 @@ export function HomePage() {
               )}
               <div className="rounded-xl border border-primary/50 bg-primary/10 px-3 py-1.5"><dt className="text-[11px] text-foreground/75">{tr("Nächste Lücke")}</dt><dd className="font-semibold tabular-nums">{nextSlot ? tr("{time} Uhr", { time: new Date(nextSlot.start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }) : calOn ? tr("keine mehr") : tr("Kalender aus")}</dd></div>
             </dl>
+            {(store.anchors ?? []).length > 0 && (
+              <p className="flex w-full flex-wrap items-center gap-1.5 border-t border-line pt-3 text-xs">
+                <span className="font-medium text-foreground/75">{tr("Deine Wenn-Dann-Pläne")}:</span>
+                {ANCHORS.filter((a) => (store.anchors ?? []).includes(a.id)).map((a) => <span key={a.id} className="rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5">{tr(ANCHOR_SHORT[a.id])}</span>)}
+              </p>
+            )}
           </section>
           {(justEnded || upcoming) && (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#f2a23a]/60 bg-[#f2a23a]/10 px-4 py-3">
@@ -1639,6 +1717,32 @@ export function HomePage() {
                 </div>
               </Panel>
             </div>
+            <div className="grid gap-5 lg:grid-cols-2">
+              <Panel className="space-y-3 p-5">
+                <Eyebrow>{tr("So wirken deine Pausen")}</Eyebrow>
+                {effectN ? (
+                  <>
+                    <p className="text-sm"><span className="text-3xl font-semibold tabular-nums text-primary">{Math.round((effectCount.frischer / effectN) * 100)} %</span> {tr("deiner bewerteten Pausen: danach frischer")}</p>
+                    <div className="flex h-3 overflow-hidden rounded-full bg-track" role="img" aria-label={tr("{a} frischer, {b} gleich, {c} müder", { a: effectCount.frischer, b: effectCount.gleich, c: effectCount.mueder })}>
+                      <span className="bg-primary shadow-[0_0_10px_var(--primary)]" style={{ width: `${(effectCount.frischer / effectN) * 100}%` }} />
+                      <span className="bg-fill" style={{ width: `${(effectCount.gleich / effectN) * 100}%` }} />
+                      <span className="bg-[#f2a23a]" style={{ width: `${(effectCount.mueder / effectN) * 100}%` }} />
+                    </div>
+                    <p className="flex flex-wrap gap-x-4 text-xs text-foreground/80"><span>{tr("Frischer")}: {effectCount.frischer}</span><span>{tr("Gleich")}: {effectCount.gleich}</span><span>{tr("Müder")}: {effectCount.mueder}</span></p>
+                  </>
+                ) : <p className="text-sm text-foreground/80">{tr("Nach jeder Pause fragt Kineo kurz, wie du dich fühlst. Hier siehst du dann, was dir die Pausen bringen.")}</p>}
+                <p className="text-xs text-foreground/65">{tr("Studienlage: Kurze Pausen steigern spürbar die Energie und senken Müdigkeit (Meta-Analyse, Albulescu et al. 2022).")}</p>
+              </Panel>
+              <Panel className="space-y-3 p-5">
+                <Eyebrow>{tr("Gewohnheit im Aufbau")}</Eyebrow>
+                <p className="text-sm"><span className="text-3xl font-semibold tabular-nums">{habitDays}</span> {tn(habitDays, "Tag mit Bewegungspause", "Tage mit Bewegungspause")}</p>
+                <div className="h-3 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuemin={0} aria-valuemax={66} aria-valuenow={Math.min(66, habitDays)} aria-label={tr("Gewohnheit im Aufbau")}>
+                  <div className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent2)] to-primary" style={{ width: `${Math.min(100, (habitDays / 66) * 100)}%` }} />
+                </div>
+                <p className="text-sm text-foreground/80">{habitDays >= 66 ? tr("Für viele Menschen läuft es nach rund 66 Tagen fast automatisch – du bist da.") : tr("Im Schnitt dauert es etwa 66 Tage, bis eine Gewohnheit automatisch läuft (Spanne 18–254). Ein verpasster Tag wirft dich nicht zurück.")}</p>
+                <p className="text-xs text-foreground/65">{tr("Studienlage: Lally et al. 2010; Wenn-Dann-Pläne erhöhen die Umsetzung (Meta-Analyse, Silva et al. 2018).")}</p>
+              </Panel>
+            </div>
             <div className="grid gap-5 lg:grid-cols-3">
               <Panel className="space-y-4 p-5">
                 <Eyebrow>{tr("Serien")}</Eyebrow>
@@ -1791,7 +1895,7 @@ export function HomePage() {
             <Panel className="space-y-5 p-5">
               <ToggleGroupField label={tr("Arbeitstage")}>
                 {[1, 2, 3, 4, 5, 6, 0].map((d) => (
-                  <Toggle key={d} pressed={store.workdays.includes(d)} onClick={() => setStore((s) => ({ ...s, workdays: s.workdays.includes(d) ? s.workdays.filter((x) => x !== d) : [...s.workdays, d] }))}>
+                  <Toggle key={d} pressed={store.workdays.includes(d)} onClick={() => { if (store.workdays.length === 1 && store.workdays.includes(d)) { toast(tr("Mindestens ein Arbeitstag bleibt ausgewählt.")); return; } setStore((s) => ({ ...s, workdays: s.workdays.includes(d) ? s.workdays.filter((x) => x !== d) : [...s.workdays, d] })); }}>
                     {tr(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d])}
                   </Toggle>
                 ))}
@@ -1820,6 +1924,26 @@ export function HomePage() {
                 </fieldset>
               </div>
               <Segmented label={tr("Wochenziel (Pausen)")} value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15, 20].map((g) => ({ value: g, label: String(g) }))} />
+              <fieldset className="space-y-2 border-t border-line pt-4">
+                <legend className="text-sm font-medium">{tr("Wenn-Dann-Pläne")}</legend>
+                <p className="text-xs text-foreground/75">{tr("Feste Auslöser im Alltag machen Pausen zur Gewohnheit. Kineo erinnert dich genau dann – auch ohne feste Erinnerungszeiten.")}</p>
+                <ul className="space-y-2">
+                  {ANCHORS.map((a) => {
+                    const on = (store.anchors ?? []).includes(a.id);
+                    const needsCal = a.id === "meeting" && !calOn;
+                    return (
+                      <li key={a.id} className={cn("flex items-start gap-3 rounded-xl border p-3", on ? "border-primary/60 bg-primary/10" : "border-line bg-sunken")}>
+                        <Switch id={`anc-${a.id}`} checked={on} onCheckedChange={(v) => setStore((s) => ({ ...s, anchors: v ? [...(s.anchors ?? []), a.id] : (s.anchors ?? []).filter((x) => x !== a.id) }))} />
+                        <div className="min-w-0">
+                          <Label htmlFor={`anc-${a.id}`} className="leading-snug"><span className="text-foreground/70">{tr(a.when)},</span> {tr(a.then)}.</Label>
+                          {needsCal && on && <p className="mt-1 text-xs text-[#f2a23a]">{tr("Braucht die Kalenderverbindung (Planen).")}</p>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="text-xs text-foreground/65">{tr("Erinnerungen erscheinen, solange Kineo geöffnet ist (auch im Hintergrund-Tab).")}</p>
+              </fieldset>
             </Panel>
             <div className="space-y-5">
               <Panel className="space-y-4 p-5">
@@ -1933,11 +2057,14 @@ export function HomePage() {
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>{tr("Alle Daten löschen?")}</DialogTitle>
-                  <DialogDescription>{tr("Profil, Verlauf, Sperrliste und Erinnerungen werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.")}</DialogDescription>
+                  <DialogDescription>{sync.on ? tr("Profil, Verlauf, Sperrliste und Erinnerungen werden von diesem Gerät entfernt, der Geräte-Sync wird beendet und die Sync-Datei in deiner OneDrive gelöscht. Das lässt sich nicht rückgängig machen.") : tr("Profil, Verlauf, Sperrliste und Erinnerungen werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.")}</DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="gap-2 sm:gap-2">
                   <Button variant="outline" onClick={() => setConfirmReset(false)}>{tr("Abbrechen")}</Button>
-                  <Button variant="destructive" onClick={() => { Object.keys(localStorage).filter((k) => k.startsWith("movelet:")).forEach((k) => localStorage.removeItem(k)); setStore(DEFAULT); setConfirmReset(false); setTab("heute"); }}>{tr("Alles löschen")}</Button>
+                  <Button variant="destructive" onClick={async () => {
+                    try { await sync.wipe(); } catch { toast.error(tr("Die Sync-Datei in deiner OneDrive konnte nicht gelöscht werden. Bitte unter Apps/Kineo manuell entfernen.")); }
+                    Object.keys(localStorage).filter((k) => k.startsWith("movelet:")).forEach((k) => localStorage.removeItem(k)); setStore(DEFAULT); setConfirmReset(false); setTab("heute");
+                  }}>{tr("Alles löschen")}</Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>

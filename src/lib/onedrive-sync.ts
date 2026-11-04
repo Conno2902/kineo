@@ -5,32 +5,40 @@ const FOLDER = "/Apps/Kineo";
 const NAME = "kineo-sync.json";
 const PATH = `${FOLDER}/${NAME}`;
 const ID_KEY = "movelet:syncFileId";
+const META_KEY = "movelet:syncMeta";
 
-export interface SyncDoc<T> { app: "kineo"; v: 1; savedAt: string; device: string; store: T }
+/** Löschmarken und Hinzufügezeiten je Element („f:<id>“ Favorit, „r:<id>“ Routine, „h:<at>“ Verlaufseintrag). */
+export interface SyncMeta { tomb: Record<string, number>; added: Record<string, number> }
+export interface SyncDoc<T> { app: "kineo"; v: 2; savedAt: string; device: string; store: T; meta?: SyncMeta }
+
+export function readMeta(): SyncMeta {
+  try { const m = JSON.parse(localStorage.getItem(META_KEY) ?? "null"); if (m && typeof m === "object" && m.tomb && m.added) return m; } catch { /* neu beginnen */ }
+  return { tomb: {}, added: {} };
+}
+export function writeMeta(m: SyncMeta) { localStorage.setItem(META_KEY, JSON.stringify(m)); }
 
 /** Inhalte kommen je nach Laufzeit als Text, als JSON-Objekt oder base64-kodiert an. */
 function decode(raw: unknown): unknown {
   if (raw == null) return null;
+  const fromB64 = (b: string) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))));
   if (typeof raw === "object") {
     const o = raw as Record<string, unknown>;
-    if (typeof o.$content === "string") {
-      const bin = atob(o.$content);
-      return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
-    }
-    return raw;
+    return typeof o.$content === "string" ? fromB64(o.$content) : raw;
   }
-  if (typeof raw === "string") {
-    const s = raw.trim();
-    if (s.startsWith("{")) return JSON.parse(s);
-    const bin = atob(s);
-    return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
-  }
+  if (typeof raw === "string") { const s = raw.trim(); return s.startsWith("{") ? JSON.parse(s) : fromB64(s); }
   return null;
 }
 
+function isNotFound(err: unknown): boolean {
+  const e = err as { status?: number; message?: string } | undefined;
+  return e?.status === 404 || /\b404\b|not ?found|itemnotfound|does not exist|nicht gefunden/i.test(e?.message ?? "");
+}
+
+/** Liest die Sync-Datei. `null` nur, wenn sie sicher noch nicht existiert – jeder andere Fehler bricht ab. */
 export async function pullDoc<T>(): Promise<SyncDoc<T> | null> {
   const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);
-  if (!meta.success || !meta.data?.Id) return null; // noch keine Datei
+  if (!meta.success) { if (isNotFound(meta.error)) { localStorage.removeItem(ID_KEY); return null; } throw new Error("read-meta"); }
+  if (!meta.data?.Id) throw new Error("read-meta");
   localStorage.setItem(ID_KEY, meta.data.Id);
   const r = await OneDriveforBusinessService.GetFileContent(meta.data.Id, false);
   if (!r.success) throw new Error("read");
@@ -39,29 +47,34 @@ export async function pullDoc<T>(): Promise<SyncDoc<T> | null> {
   return doc;
 }
 
-export async function pushDoc<T>(store: T): Promise<string> {
-  const doc: SyncDoc<T> = { app: "kineo", v: 1, savedAt: new Date().toISOString(), device: deviceLabel(), store };
+export async function pushDoc<T>(store: T, meta: SyncMeta): Promise<string> {
+  const doc: SyncDoc<T> = { app: "kineo", v: 2, savedAt: new Date().toISOString(), device: deviceLabel(), store, meta };
   const body = JSON.stringify(doc);
   const id = localStorage.getItem(ID_KEY);
   if (id) {
     const u = await OneDriveforBusinessService.UpdateFile(id, body);
     if (u.success) return doc.savedAt;
+    if (!isNotFound(u.error)) throw new Error("write");
     localStorage.removeItem(ID_KEY);
   }
-  let c = await OneDriveforBusinessService.CreateFile(FOLDER, NAME, body);
-  if (!c.success) {
-    // Existiert die Datei schon (anderes Gerät), über ihre Id aktualisieren
-    const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);
-    if (meta.success && meta.data?.Id) {
-      localStorage.setItem(ID_KEY, meta.data.Id);
-      const u = await OneDriveforBusinessService.UpdateFile(meta.data.Id, body);
-      if (u.success) return doc.savedAt;
-    }
-    c = await OneDriveforBusinessService.CreateFile("/", NAME, body);
-    if (!c.success) throw new Error("write");
-  }
-  if (c.data?.Id) localStorage.setItem(ID_KEY, c.data.Id);
+  const c = await OneDriveforBusinessService.CreateFile(FOLDER, NAME, body);
+  if (!c.success || !c.data?.Id) throw new Error("write");
+  localStorage.setItem(ID_KEY, c.data.Id);
   return doc.savedAt;
+}
+
+/** Entfernt die Sync-Datei (für „Alles löschen“). */
+export async function deleteRemote(): Promise<void> {
+  let id = localStorage.getItem(ID_KEY);
+  if (!id) {
+    const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);
+    if (!meta.success) { if (isNotFound(meta.error)) return; throw new Error("read-meta"); }
+    id = meta.data?.Id ?? null;
+  }
+  if (!id) return;
+  const d = await OneDriveforBusinessService.DeleteFile(id);
+  if (!d.success && !isNotFound(d.error)) throw new Error("delete");
+  localStorage.removeItem(ID_KEY);
 }
 
 export function deviceLabel(): string {
@@ -73,17 +86,36 @@ export function deviceLabel(): string {
 
 interface Mergeable { history: { at: string }[]; favorites: string[]; customRoutines: { id: string }[] }
 
-/** Führt zwei Stände zusammen: Verläufe/Favoriten/Routinen vereinigen, sonstige Einstellungen vom neueren Stand. */
-export function mergeStores<T extends Mergeable>(local: T, remote: T, remoteNewer: boolean): T {
+/** Merkt sich Löschungen und Neuzugänge zwischen zwei lokalen Ständen. */
+export function trackChanges<T extends Mergeable>(prev: T, next: T, meta: SyncMeta): SyncMeta {
+  const now = Date.now();
+  const keys = (x: T) => new Set([...x.favorites.map((f) => `f:${f}`), ...x.customRoutines.map((r) => `r:${r.id}`), ...x.history.map((h) => `h:${h.at}`)]);
+  const a = keys(prev), b = keys(next);
+  const m: SyncMeta = { tomb: { ...meta.tomb }, added: { ...meta.added } };
+  let changed = false;
+  a.forEach((k) => { if (!b.has(k)) { m.tomb[k] = now; changed = true; } });
+  b.forEach((k) => { if (!a.has(k)) { m.added[k] = now; changed = true; } });
+  return changed ? m : meta;
+}
+
+/** Führt zwei Stände zusammen: Elemente vereinigen, Löschungen respektieren, übrige Einstellungen vom neueren Stand. */
+export function mergeStores<T extends Mergeable>(local: T, remote: T, remoteNewer: boolean, lm: SyncMeta, rm: SyncMeta | undefined): { store: T; meta: SyncMeta } {
+  const meta: SyncMeta = { tomb: { ...(rm?.tomb ?? {}) }, added: { ...(rm?.added ?? {}) } };
+  for (const [k, v] of Object.entries(lm.tomb)) meta.tomb[k] = Math.max(meta.tomb[k] ?? 0, v);
+  for (const [k, v] of Object.entries(lm.added)) meta.added[k] = Math.max(meta.added[k] ?? 0, v);
+  const alive = (k: string) => !(k in meta.tomb) || (meta.added[k] ?? 0) > meta.tomb[k];
   const base = remoteNewer ? { ...local, ...remote } : { ...remote, ...local };
   const hist = new Map<string, T["history"][number]>();
-  [...remote.history, ...local.history].forEach((h) => hist.set(h.at, h));
+  [...remote.history, ...local.history].forEach((h) => { if (alive(`h:${h.at}`)) hist.set(h.at, h); });
   const routines = new Map<string, T["customRoutines"][number]>();
-  [...(remote.customRoutines ?? []), ...(local.customRoutines ?? [])].forEach((r) => routines.set(r.id, r));
+  [...(remote.customRoutines ?? []), ...(local.customRoutines ?? [])].forEach((r) => { if (alive(`r:${r.id}`)) routines.set(r.id, r); });
   return {
-    ...base,
-    history: [...hist.values()].sort((a, b) => a.at.localeCompare(b.at)),
-    favorites: [...new Set([...(remote.favorites ?? []), ...(local.favorites ?? [])])],
-    customRoutines: [...routines.values()],
+    store: {
+      ...base,
+      history: [...hist.values()].sort((a, b) => a.at.localeCompare(b.at)),
+      favorites: [...new Set([...(remote.favorites ?? []), ...(local.favorites ?? [])])].filter((f) => alive(`f:${f}`)),
+      customRoutines: [...routines.values()],
+    },
+    meta,
   };
 }

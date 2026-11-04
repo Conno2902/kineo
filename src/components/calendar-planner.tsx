@@ -16,25 +16,29 @@ import { cn } from "@/lib/utils";
 
 const dur = (min: number) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? `${h} h${m ? ` ${m}` : ""}` : `${m} min`; };
 const hm = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+/** Kalendertage addieren (sommerzeitsicher), Ergebnis immer 0:00 Uhr lokal. */
+const addDays = (ms: number, n: number) => { const d = new Date(ms); d.setDate(d.getDate() + n); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const isoWeek = (ms: number) => { const x = new Date(ms); const d = new Date(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate())); const n = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - n); const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil(((d.getTime() - y0.getTime()) / 864e5 + 1) / 7); };
 const midnight = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const at = (dayMs: number, hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); const d = new Date(dayMs); d.setHours(h, m, 0, 0); return d.getTime(); };
 const HOUR_PX = 96;
 const mondayOf = (ms: number) => { const d = new Date(midnight(ms)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 
-export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSmart, brand, onOwnChange, workdays, lunch }: {
+export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSmart, brand, onOwnChange, workdays: workdaysIn, lunch }: {
   enabled: boolean; onEnable: (v: boolean) => void; from: string; to: string; max: number;
   smart: boolean; onSmart: (v: boolean) => void; brand: string; onOwnChange?: () => void;
   workdays: number[]; lunch: { on: boolean; from: string; to: string };
 }) {
+  // Ohne ausgewählte Arbeitstage gelten Mo–Fr, damit der Planer nie leer bleibt
+  const workdays = workdaysIn.length ? workdaysIn : [1, 2, 3, 4, 5];
   const today = midnight(Date.now());
   // Woche beginnt am Montag; ist heute Wochenende/kein Arbeitstag, startet die Ansicht in der nächsten Woche
   const thisMonday = mondayOf(today);
-  const restOfWeek = Array.from({ length: 7 }, (_, i) => thisMonday + i * 864e5).filter((d) => d >= today && workdays.includes(new Date(d).getDay()));
+  const restOfWeek = Array.from({ length: 7 }, (_, i) => addDays(thisMonday, i)).filter((d) => d >= today && workdays.includes(new Date(d).getDay()));
   const baseOffset = restOfWeek.length ? 0 : 1;
   const [weekOffset, setWeekOffset] = useState(baseOffset);
-  const first = thisMonday + weekOffset * 7 * 864e5;
-  const firstOpen = (off: number) => Array.from({ length: 7 }, (_, i) => thisMonday + off * 7 * 864e5 + i * 864e5).find((d) => d >= today && workdays.includes(new Date(d).getDay())) ?? thisMonday + off * 7 * 864e5;
+  const first = addDays(thisMonday, weekOffset * 7);
+  const firstOpen = (off: number) => Array.from({ length: 7 }, (_, i) => addDays(thisMonday, off * 7 + i)).find((d) => d >= today && workdays.includes(new Date(d).getDay())) ?? addDays(thisMonday, off * 7);
   const [sel, setSel] = useState(() => firstOpen(baseOffset));
   const range = useBusyRange(enabled, new Date(first), 7);
   const [len, setLenState] = useState(readLen);
@@ -63,9 +67,9 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
   };
   const bodyText = () => t("Kurze Bewegungspause mit {brand}. App öffnen: {url}", { brand, url: APP_URL });
 
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => first + i * 864e5).filter((d0) => workdays.includes(new Date(d0).getDay())).map((d0) => {
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(first, i)).filter((d0) => workdays.includes(new Date(d0).getDay())).map((d0) => {
     const w0 = at(d0, from), w1 = at(d0, to);
-    const meetings = range.busy.filter((b) => b.end > d0 && b.start < d0 + 864e5);
+    const meetings = range.busy.filter((b) => b.end > d0 && b.start < addDays(d0, 1));
     const lunchBlock: Busy | null = lunch.on ? { start: at(d0, lunch.from), end: at(d0, lunch.to) } : null;
     const all = lunchBlock ? [...meetings, lunchBlock] : meetings;
     const { gaps, busy: merged } = freeGaps(all, new Date(d0 + 12 * 36e5), from, to, 0);
@@ -155,7 +159,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="icon" className="size-10" disabled={weekOffset <= baseOffset} onClick={() => { setWeekOffset(weekOffset - 1); setSel(firstOpen(weekOffset - 1)); }} aria-label={t("Vorige Woche")}><ChevronLeft aria-hidden="true" /></Button>
-          <span className="min-w-[7.5rem] text-center text-xs font-medium tabular-nums">{t("KW {n}", { n: isoWeek(first) })} · {new Date(first).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" })}–{new Date(first + 4 * 864e5).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" })}</span>
+          <span className="min-w-[7.5rem] text-center text-xs font-medium tabular-nums">{t("KW {n}", { n: isoWeek(first) })} · {new Date(first).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" })}–{new Date(addDays(first, 4)).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" })}</span>
           <Button variant="outline" size="icon" className="size-10" disabled={weekOffset >= 4} onClick={() => { setWeekOffset(weekOffset + 1); setSel(firstOpen(weekOffset + 1)); }} aria-label={t("Nächste Woche")}><ChevronRight aria-hidden="true" /></Button>
           <Button variant="outline" size="icon" className="size-10" onClick={range.retry} aria-label={t("Kalender neu laden")} disabled={range.isFetching}><RefreshCw className={cn(range.isFetching && "animate-spin")} aria-hidden="true" /></Button>
         </div>

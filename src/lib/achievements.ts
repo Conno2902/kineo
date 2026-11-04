@@ -7,7 +7,7 @@ export interface HistEntry { at: string; minutes: number; ids: string[]; complet
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const isWorkday = (d: Date) => d.getDay() >= 1 && d.getDay() <= 5;
-function weekStart(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+export function weekStart(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 
 /** Serie in Arbeitstagen mit mindestens einer abgeschlossenen Pause. Heute ohne Pause zählt noch nicht als Bruch. */
 export function workdayStreak(h: HistEntry[], now = new Date()) {
@@ -47,7 +47,7 @@ export function activityGrid(h: HistEntry[], weeks = 12, now = new Date()) {
   const start = weekStart(now); start.setDate(start.getDate() - (weeks - 1) * 7);
   const grid = Array.from({ length: weeks }, () => new Array(7).fill(0) as number[]);
   for (const e of h) if (e.completed) {
-    const d = new Date(e.at); const diff = Math.floor((d.getTime() - start.getTime()) / 864e5);
+    const d = new Date(e.at); const diff = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 864e5);
     if (diff >= 0 && diff < weeks * 7) grid[Math.floor(diff / 7)][diff % 7]++;
   }
   return { grid, start };
