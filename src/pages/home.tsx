@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -12,7 +13,7 @@ import {
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { cn } from "@/lib/utils";
 import {
-  EQUIP_LABEL, EXERCISES, REGION_LABEL, TAG_LABEL, alternative, fmt, generate,
+  EQUIP_LABEL, EXERCISES, REGION_LABEL, TAG_LABEL, alternative, fmt, generate, hardExclusion,
   type Equip, type Exercise, type GenInput, type Item, type PosMode, type Region, type Routine, type Tag,
 } from "@/data/movelet";
 
@@ -445,9 +446,105 @@ function Feedback({ routine, completed, complaint, onSave }: {
   );
 }
 
+/* ───────────── Übungsbibliothek ───────────── */
+
+const SOURCES: Record<string, string> = {
+  "SRC-01": "WHO 2020, Leitlinie zu Bewegung und sitzendem Verhalten (Bull et al., Br J Sports Med 2020)",
+  "SRC-03": "Dunstan et al. 2012, Diabetes Care – Unterbrechen langen Sitzens (RCT-Crossover)",
+  "SRC-05": "Dempsey et al. 2016, Diabetes Care – Gehen oder einfache Übungen als Sitzunterbrechung (RCT-Crossover)",
+  "SRC-11": "Konrad et al. 2024, J Sport Health Sci – Dehnen und Beweglichkeit (Metaanalyse)",
+  "SRC-14": "Chen et al. 2018, Phys Ther – Übungen am Arbeitsplatz bei Nackenbeschwerden (Metaanalyse)",
+  "SRC-20": "BAuA – Mehr Gesundheit im Büro durch Sitz-Steh-Dynamik (Praxisleitfaden)",
+};
+const DIRECT_E1 = new Set(["EX-001", "EX-003", "EX-004", "EX-005", "EX-006"]);
+function sourcesFor(ex: Exercise): string[] {
+  const out = ["SRC-01"];
+  if (DIRECT_E1.has(ex.id)) out.push(ex.id === "EX-001" ? "SRC-03" : "SRC-05");
+  if (ex.cat === "Dehnung") out.push("SRC-11");
+  if (ex.cat === "leichte Kräftigung" && ex.regions.some((r) => r === "schultern" || r === "nacken")) out.push("SRC-14");
+  if (ex.cat === "Haltungswechsel") out.push("SRC-20");
+  return out;
+}
+
+function Library({ input, onUnblock }: { input: GenInput; onUnblock: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [region, setRegion] = useState<Region | "alle">("alle");
+  const [sel, setSel] = useState<string>(EXERCISES[0].id);
+  const list = EXERCISES.filter((e) => (region === "alle" || e.regions.includes(region))
+    && (q.trim() === "" || `${e.de} ${e.en} ${e.cat}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const ex = EXERCISES.find((e) => e.id === sel) ?? list[0];
+  const reason = ex ? hardExclusion(ex, input) : null;
+  return (
+    <section aria-labelledby="lib-h" className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="space-y-4">
+        <h1 id="lib-h" className="text-xl font-semibold">Übungsbibliothek</h1>
+        <div className="space-y-1.5">
+          <Label htmlFor="lib-q">Suche</Label>
+          <Input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="z. B. Nacken, Band, Dehnung" />
+        </div>
+        <Field label="Region">
+          <Chip pressed={region === "alle"} onClick={() => setRegion("alle")}>Alle</Chip>
+          {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <Chip key={f} pressed={region === f} onClick={() => setRegion(f)}>{REGION_LABEL[f]}</Chip>)}
+        </Field>
+        <p className="text-sm tabular-nums" role="status">{list.length} Übungen</p>
+        <ul className="max-h-[60vh] divide-y divide-border overflow-auto rounded-xl border border-border">
+          {list.map((e) => (
+            <li key={e.id}>
+              <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id)}
+                className={cn("flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring", ex?.id === e.id ? "bg-muted font-medium" : "hover:bg-muted")}>
+                <span>{e.de}</span><span className="shrink-0 tabular-nums">{e.id}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {ex && (
+        <article aria-labelledby="ex-h" className="grid gap-6 rounded-xl border border-border bg-card p-5 md:grid-cols-[220px_minmax(0,1fr)]">
+          <div className="flex flex-col items-center gap-2">
+            <Figure ex={ex} seated={!ex.pos.includes("St")} speed={1} still={false} size={180} />
+            <p className="text-center text-xs">{ex.anim ? "Animation im MVP vorgesehen" : "Im MVP als Standbild mit Text"}</p>
+          </div>
+          <div className="min-w-0 space-y-4">
+            <div>
+              <h2 id="ex-h" className="text-xl font-semibold">{ex.de}</h2>
+              <p className="text-sm">{ex.en} · {ex.id} · {ex.cat}</p>
+            </div>
+            {reason ? (
+              <p className="rounded-md bg-muted p-2.5 text-sm" role="status">Passt gerade nicht zu deinen Einstellungen: {reason}.{" "}
+                {reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>Wieder freigeben</Button>}
+              </p>
+            ) : <p className="text-sm" role="status">Passt zu deinen Einstellungen.</p>}
+            <div>
+              <h3 className="mb-1 font-medium">Ausführung</h3>
+              <ol className="list-decimal space-y-1 pl-5 text-sm">{ex.steps.map((st) => <li key={st}>{st}</li>)}</ol>
+              <p className="mt-2 text-sm">Kurzanweisung: „{ex.cue}"</p>
+            </div>
+            <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-y-1.5 text-sm">
+              <dt className="font-medium">Regionen</dt><dd>{ex.regions.map((r) => REGION_LABEL[r]).join(", ")}</dd>
+              <dt className="font-medium">Positionen</dt><dd>{ex.pos.map((p) => ({ S: "Sitzen", St: "Stehen", B: "Boden" }[p])).join(", ")}</dd>
+              <dt className="font-medium">Hilfsmittel</dt><dd>{ex.req.length ? ex.req.map((r) => EQUIP_LABEL[r]).join(", ") : "keine"}</dd>
+              <dt className="font-medium">Dosierung</dt><dd>{ex.secs} s{ex.bilateral ? " je Seite" : ""}</dd>
+              <dt className="font-medium">Stufe / Intensität</dt><dd>{ex.lvl} / {INT_LABEL[ex.int]}</dd>
+              <dt className="font-medium">Risikoklasse</dt><dd>R{ex.risk}{ex.risk === 2 ? " – nur mit ausdrücklicher Freigabe" : ""}</dd>
+              <dt className="font-medium">Nicht bei</dt><dd>{ex.contra.length ? ex.contra.map((t) => TAG_LABEL[t]).join(", ") : "–"}</dd>
+            </dl>
+            <div className="flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><p>{ex.safety ?? "Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit."}</p></div>
+            <div>
+              <h3 className="mb-1 font-medium">Evidenz {ex.ev}</h3>
+              <p className="text-sm">{EV_LABEL[ex.ev]}.{ex.ev === "E3" ? " Für diese Übung wird keine spezifische Wirkung behauptet." : ""}</p>
+              <ul className="mt-1.5 space-y-1 text-sm">{sourcesFor(ex).map((s) => <li key={s}>{s}: {SOURCES[s]}</li>)}</ul>
+              <p className="mt-2 text-sm">Fachliche Prüfung: ausstehend</p>
+            </div>
+          </div>
+        </article>
+      )}
+    </section>
+  );
+}
+
 /* ───────────── Hauptansicht ───────────── */
 
-type Tab = "jetzt" | "planen" | "rueckblick" | "daten";
+type Tab = "jetzt" | "planen" | "rueckblick" | "bibliothek" | "daten";
 type View = { kind: "home" } | { kind: "player" } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
 
 export function HomePage() {
@@ -491,12 +588,12 @@ export function HomePage() {
       const now = new Date(); const hm = now.toTimeString().slice(0, 5);
       if (hm < rem.from || hm > rem.to) return;
       const shownKey = `movelet:shown:${now.toDateString()}`;
-      const shown: string[] = JSON.parse(sessionStorage.getItem(shownKey) ?? "[]");
+      const shown: string[] = JSON.parse(localStorage.getItem(shownKey) ?? "[]");
       if (shown.length >= rem.max) return;
       const due = rem.mode === "zeiten" ? rem.times.includes(hm) && !shown.includes(hm)
         : !shown.length || (now.getTime() - Number(shown[shown.length - 1].split("@")[1] ?? 0)) / 60000 >= rem.interval;
       if (!due) return;
-      sessionStorage.setItem(shownKey, JSON.stringify([...shown, rem.mode === "zeiten" ? hm : `i@${now.getTime()}`]));
+      localStorage.setItem(shownKey, JSON.stringify([...shown, rem.mode === "zeiten" ? hm : `i@${now.getTime()}`]));
       if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
         try { const n = new Notification("Movelet", { body: "Zeit für eine kurze Bewegungspause.", tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
       }
@@ -569,7 +666,7 @@ export function HomePage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-12">
       <nav aria-label="Bereiche" className="mb-5 flex gap-1 border-b border-border">
-        <TabBtn id="jetzt">Jetzt</TabBtn><TabBtn id="planen">Planen</TabBtn><TabBtn id="rueckblick">Rückblick</TabBtn><TabBtn id="daten">Daten</TabBtn>
+        <TabBtn id="jetzt">Jetzt</TabBtn><TabBtn id="planen">Planen</TabBtn><TabBtn id="rueckblick">Rückblick</TabBtn><TabBtn id="bibliothek">Bibliothek</TabBtn><TabBtn id="daten">Daten</TabBtn>
       </nav>
       <div id="arbeitsbereich" tabIndex={-1} className="outline-none">
         {tab === "jetzt" && (
@@ -745,6 +842,8 @@ export function HomePage() {
             </div>
           </section>
         )}
+
+        {tab === "bibliothek" && <Library input={input} onUnblock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))} />}
 
         {tab === "daten" && (
           <section aria-labelledby="dt-h" className="max-w-2xl space-y-6">
