@@ -1,0 +1,186 @@
+// Geführte Touren mit Spotlight: hebt echte Bedienelemente hervor und erklärt sie Schritt für Schritt.
+import type React from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  Activity, BookOpen, CalendarClock, Command, Compass, Dumbbell, Flame, Heart, ListChecks, Mic, Navigation, PartyPopper, Rocket, Sparkles, Target, Timer, TrendingUp, UserRound, Zap,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
+import { BrandMark } from "@/components/brand-logo";
+import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
+
+export type TourTab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
+export type TourId = "app" | TourTab | "player";
+interface Step { target?: string; tab?: TourTab; icon: typeof Zap; title: string; text: string }
+
+/** Ziele über stabile Selektoren (data-tour, ids, aria-labelledby) – unabhängig von der Sprache. */
+export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
+  app: { title: "Willkommen", steps: [
+    { icon: Sparkles, title: "Willkommen bei {brand}", text: "Bewegungspausen für den Arbeitstag und Workouts fürs Studio – in einer App. In einer Minute zeigen wir dir, wo du was findest." },
+    { target: ".mv-mainnav", icon: Navigation, title: "Deine Bereiche", text: "Hier wechselst du zwischen Heute, Übungen, Planen, Fortschritt, Training und Profil. Der aktive Bereich leuchtet." },
+    { target: 'button[aria-describedby="quick-desc"]', tab: "heute", icon: Zap, title: "Sofort los mit „Jetzt“", text: "Ein Tipp startet eine 3-Minuten-Pause – passend zu dem, was du diese Woche noch nicht bewegt hast." },
+    { target: '[data-tour="hero"]', tab: "heute", icon: Timer, title: "Deine Sitzzeit", text: "Der Ring zeigt, wie lange du schon ohne Bewegung bist. Ab 45 Minuten wird er orange, ab 60 rot." },
+    { target: '[data-tour="rings"]', tab: "heute", icon: Target, title: "Tagesringe", text: "Pausen, Puls-Snacks und aktive Minuten füllen sich über den Tag. Tippe einen Ring an, um mehr zu erfahren." },
+    { target: '[data-tour="nav-training"]', icon: Dumbbell, title: "Training fürs Studio", text: "Getrennt von den Pausen: Workouts für Kraft, Muskelaufbau, HIIT, Hyrox und Core – mit Fotos, Satz-Logger und Pausentimer." },
+    { target: '[data-tour="tour-btn"]', icon: Compass, title: "Touren für jeden Bereich", text: "Über diesen Knopf startest du jederzeit eine kurze Tour für den Bereich, in dem du gerade bist." },
+    { target: '[data-tour="palette"]', icon: Command, title: "Schneller mit der Tastatur", text: "Strg/⌘ + K öffnet die Befehlspalette – für jede Übung, jeden Bereich und jede Einstellung." },
+    { icon: PartyPopper, title: "Bereit!", text: "Starte mit einer kurzen Pause oder schau dich in Ruhe um. Viel Spaß mit {brand}!" },
+  ] },
+  heute: { title: "Heute", steps: [
+    { target: '[data-tour="hero"]', icon: Timer, title: "Sitzzeit und Start", text: "Hier siehst du, wie lange du ohne Bewegung warst. Darunter startest du eine 3-Minuten-Pause oder einen Puls-Snack." },
+    { target: '[data-tour="rings"]', icon: Target, title: "Tagesringe", text: "Drei Ringe für Pausen, Puls-Snacks und aktive Minuten. Ringe antippen zeigt, wofür sie stehen." },
+    { target: '[data-tour="gym-status"]', icon: Dumbbell, title: "Training im Blick", text: "Welche Muskeln sich noch erholen, deine Block-Woche und das nächste Studio-Training. Antippen öffnet den Trainingsbereich." },
+    { target: '[data-tour="week-cell"]', icon: Flame, title: "Woche und Serie", text: "Fortschritt zum Wochenziel und wie viele Arbeitstage du in Folge aktiv warst." },
+    { target: '[data-tour="gap-cell"]', icon: CalendarClock, title: "Nächste freie Lücke", text: "Aus deinem Outlook-Kalender: der nächste gute Moment für eine Pause. Antippen öffnet den Planer." },
+    { target: 'section[aria-labelledby="qs-h"]', icon: Zap, title: "Schnellstart", text: "Fertige Pausen für typische Situationen – zur Seite wischen für mehr. Eigene Routinen erscheinen hier auch." },
+    { target: 'section[aria-labelledby="pr-h"]', icon: Rocket, title: "Programme", text: "Mehrwöchige Programme, die sich automatisch steigern – etwa für Nacken oder Rücken." },
+    { target: 'section[aria-labelledby="seq-h"]', icon: Activity, title: "Vorschau und Anpassen", text: "Die vorgeschlagene Pause mit 3D-Vorschau. Daneben stellst du Dauer, Fokus, Position und Intensität ein." },
+  ] },
+  uebungen: { title: "Übungen", steps: [
+    { target: 'section[aria-labelledby="lib-h"] > :first-child', icon: ListChecks, title: "Suchen und filtern", text: "Finde Übungen nach Körperbereich, Position oder Hilfsmittel. Mit dem Herz merkst du dir Favoriten." },
+    { target: 'section[aria-labelledby="lib-h"] > :last-child', icon: BookOpen, title: "Übung im Detail", text: "3D-Ansicht, Schritt-für-Schritt-Anleitung, Atmung und typische Fehler. Leichtere und schwerere Varianten sind verlinkt." },
+    { icon: Heart, title: "Eigene Routinen", text: "Stelle aus deinen Lieblingsübungen eine eigene Abfolge zusammen – sie erscheint danach im Schnellstart." },
+  ] },
+  planen: { title: "Planen", steps: [
+    { target: '[data-tour="pl-week"]', icon: CalendarClock, title: "Deine Arbeitswoche", text: "Montag bis Freitag mit Terminen und Pausen. Ein Tag antippen zeigt ihn unten im Detail." },
+    { target: '[data-tour="pl-agenda"]', icon: Target, title: "Tagesansicht", text: "Termine sind schraffiert, freie Lücken gestrichelt. Tippe in eine Lücke, um dort selbst eine Pause zu planen." },
+    { target: '[data-tour="pl-controls"]', icon: ListChecks, title: "Vorschläge, eigene Pausen, Länge", text: "Wähle, ob Vorschläge, eigene Pausen oder beides gelten – und wie lang eine Pause sein soll." },
+    { target: '[data-tour="pl-bulk"]', icon: Rocket, title: "Mit Outlook verbinden", text: "Trägt alle Pausen der Woche als private Termine ein – mit Erinnerung, auch auf dem Handy." },
+  ] },
+  fortschritt: { title: "Fortschritt", steps: [
+    { target: '[data-tour="fs-story"]', icon: Sparkles, title: "Wochenrückblick", text: "Deine Woche als animierte Story – auch zum Speichern in Teams oder per Mail." },
+    { target: '[data-tour="fs-insight"]', icon: Activity, title: "Wochen-Einblick", text: "Was gut lief und welcher Bereich zu kurz kam – mit passender Pause zum direkten Start." },
+    { target: '[data-tour="fs-body"]', icon: Target, title: "Körperbereiche", text: "Welche Bereiche du diese Woche bewegt hast. Ziel: möglichst alle." },
+    { target: '[data-tour="fs-effect"]', icon: TrendingUp, title: "Wirkung und Gewohnheit", text: "Wie du dich nach den Pausen fühlst – und wie weit deine neue Gewohnheit schon ist." },
+    { target: '[data-tour="fs-series"]', icon: Flame, title: "Serien und Aktivität", text: "Arbeitstage in Folge und deine letzten 12 Wochen auf einen Blick." },
+  ] },
+  training: { title: "Training", steps: [
+    { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Empfehlung für heute", text: "Kineo schlägt passend zu deiner Erholung einen Schwerpunkt vor. „Sofort starten“ – fertig." },
+    { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Vier Tipps zu Schlaf, Muskeln, Kopf und Energie – an schlechten Tagen kürzt Kineo Sätze und lässt mehr Reserve." },
+    { target: '[data-tour="tr-block"]', icon: CalendarClock, title: "Trainingsblock", text: "Plane 4–6 Wochen mit Steigerung und Entlastungswoche – oder trage deinen Hyrox-Termin ein, dann plant Kineo rückwärts." },
+    { target: '[data-tour="tr-sched"]', icon: CalendarClock, title: "Studio-Termine", text: "Kineo findet freie Fenster in Outlook und verteilt deine Einheiten mit Erholung dazwischen – Eintrag per Klick." },
+    { target: '[data-tour="tr-config"]', icon: Dumbbell, title: "Workout zusammenstellen", text: "Ziel, Dauer, Intensität, Format und Geräte wählen. „Workout erstellen“ zeigt eine Vorschau, die du anpassen kannst." },
+    { target: '[data-tour="tr-muscles"]', icon: Target, title: "Muskel-Explorer", text: "Tippe einen Muskel an: passende Übungen, dein Wochenvolumen und ein Fokus-Workout mit einem Klick." },
+    { target: '[data-tour="tr-library"]', icon: BookOpen, title: "Übungsbibliothek", text: "Alle Studio-Übungen mit Foto-Ablauf, Muskelkarte und Schritt-Anleitung." },
+    { target: '[data-tour="tr-chart"]', icon: TrendingUp, title: "Kraftentwicklung", text: "Deine geschätzte Maximalkraft je Übung über die Zeit – Punkte antippen für Details." },
+  ] },
+  player: { title: "Training läuft", steps: [
+    { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Start- und Endposition im Wechsel, darunter die beanspruchten Muskeln und die Schritte." },
+    { target: '[data-tour="tr-sets"]', icon: ListChecks, title: "Sätze erfassen", text: "Gewicht und Wiederholungen mit + und − einstellen, Reserve antippen, abhaken. Danach startet die Satzpause automatisch." },
+    { target: '[data-tour="tr-plates"]', icon: Dumbbell, title: "Scheibenrechner", text: "Zeigt, welche Scheiben pro Seite auf die Stange gehören." },
+    { target: '[data-tour="tr-voice"]', icon: Mic, title: "Freihändig per Sprache", text: "Sag „fertig“, „weiter“, „zurück“, „Pause“ oder „Start“ – ohne das Handy anzufassen." },
+  ] },
+  profil: { title: "Profil", steps: [
+    { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Alles auf einer Seite", text: "Springe direkt zu Einstellungen, Arbeitstag, Daten oder Smartphone." },
+    { target: "#prof-set", icon: Sparkles, title: "Einstellungen", text: "Design, Sprache, Bewegungsumgebung, Ton, Vibration und Barrierefreiheit." },
+    { target: "#prof-day", icon: CalendarClock, title: "Mein Arbeitstag", text: "Arbeitstage, Arbeitszeit, Mittagspause, Wochenziel und Wenn-Dann-Pläne." },
+    { target: "#prof-data", icon: ListChecks, title: "Daten & Datenschutz", text: "Export, Sicherung, CSV und Löschen – deine Daten bleiben bei dir." },
+    { target: "#prof-mobile", icon: Rocket, title: "Smartphone & Verbindungen", text: "Geräte-Sync über OneDrive und den Link aufs Handy." },
+  ] },
+};
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | null; onClose: () => void; onShowTab: (tab: TourTab) => void; brand: string }) {
+  const [i, setI] = useState(0);
+  const [rect, setRect] = useState<Rect | null>(null);
+  const [vw, setVw] = useState(() => window.innerWidth);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const tour = id ? TOURS[id] : null;
+  const steps = tour?.steps ?? [];
+  const step = steps[i];
+  useEffect(() => { setI(0); }, [id]);
+  /* Bereich wechseln, Ziel suchen, ins Bild scrollen */
+  useEffect(() => {
+    if (!step) return;
+    if (step.tab) onShowTab(step.tab);
+    setRect(null);
+    let raf = 0; let alive = true;
+    const t0 = window.setTimeout(() => {
+      const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
+      if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      const track = () => {
+        if (!alive) return;
+        const e = step.target ? document.querySelector<HTMLElement>(step.target) : null;
+        const r = e?.getBoundingClientRect();
+        setRect(r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null);
+        setVw(window.innerWidth);
+        raf = window.requestAnimationFrame(track);
+      };
+      track();
+    }, step.tab ? 380 : 60);
+    return () => { alive = false; window.clearTimeout(t0); window.cancelAnimationFrame(raf); };
+  }, [step, onShowTab]);
+  useLayoutEffect(() => { cardRef.current?.focus(); }, [i, id]);
+  const close = () => { onClose(); setI(0); };
+  const next = () => (i < steps.length - 1 ? setI(i + 1) : close());
+  const prev = () => setI(Math.max(0, i - 1));
+  if (!id || !step) return null;
+
+  const pad = 8;
+  const hole = rect ? { x: Math.max(4, rect.x - pad), y: Math.max(4, rect.y - pad), w: Math.min(rect.w + pad * 2, vw - 8), h: rect.h + pad * 2 } : null;
+  const mobile = vw < 640;
+  const cardW = Math.min(360, vw - 24);
+  const vh = window.innerHeight;
+  let style: React.CSSProperties;
+  if (!hole || mobile) style = mobile ? { left: 12, right: 12, bottom: 12 } : { left: `calc(50% - ${cardW / 2}px)`, top: "calc(50% - 140px)", width: cardW };
+  else {
+    const below = hole.y + hole.h + 14, spaceBelow = vh - below, aboveTop = hole.y - 14;
+    const left = Math.min(Math.max(12, hole.x + hole.w / 2 - cardW / 2), vw - cardW - 12);
+    if (hole.h > vh * 0.6) style = { left: Math.min(Math.max(12, hole.x + hole.w + 14), vw - cardW - 12), top: Math.max(12, Math.min(vh - 280, hole.y + 20)), width: cardW };
+    else style = spaceBelow > 240 ? { left, top: below, width: cardW } : { left, top: Math.max(12, aboveTop - 250), width: cardW };
+  }
+  const Icon = step.icon;
+  return createPortal(
+    <div className="fixed inset-0 z-[70]">
+      <TourKeys onClose={close} onNext={next} onPrev={prev} />
+      {hole ? (
+        <div className="mv-spot pointer-events-none fixed rounded-2xl" style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }}>
+          <span className="mv-spot-ring absolute inset-0 rounded-2xl" />
+        </div>
+      ) : <div className="fixed inset-0 bg-[oklch(0.12_0.02_260/0.62)] backdrop-blur-[2px]" />}
+      <div className="fixed inset-0" onClick={(e) => e.stopPropagation()} />
+      <div ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" key={`${id}-${i}`}
+        className="mv-tour-card fixed z-[71] overflow-hidden rounded-3xl border border-line bg-background p-5 shadow-2xl outline-none" style={style}>
+        <span className="pointer-events-none absolute -right-14 -top-16 size-44 rounded-full bg-primary opacity-25 blur-3xl" aria-hidden="true" />
+        <div className="relative flex items-center gap-3">
+          {id === "app" && i === 0 ? <BrandMark className="size-11" /> : (
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-white shadow-lg" aria-hidden="true"><Icon className="size-5" /></span>
+          )}
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground/70">{t(tour!.title)} · {t("Schritt {a} von {b}", { a: i + 1, b: steps.length })}</p>
+            <h2 id="tour-title" className="text-lg font-semibold leading-tight tracking-tight">{t(step.title, { brand })}</h2>
+          </div>
+        </div>
+        <p id="tour-text" className="relative mt-3 text-[15px] leading-relaxed text-foreground/85">{t(step.text, { brand })}</p>
+        <div className="relative mt-4 h-1 overflow-hidden rounded-full bg-track" aria-hidden="true">
+          <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${((i + 1) / steps.length) * 100}%` }} />
+        </div>
+        <div className="relative mt-4 flex items-center justify-between gap-2">
+          <Button variant="ghost" size="sm" onClick={close}>{t("Überspringen")}</Button>
+          <div className="flex gap-2">
+            {i > 0 && <Button variant="outline" size="sm" onClick={prev}>{t("Zurück")}</Button>}
+            <Button size="sm" className={cn(i === steps.length - 1 && "mv-cta")} onClick={next}>{i === steps.length - 1 ? <><span className="mv-shine" aria-hidden="true" />{t("Los geht’s")}</> : t("Weiter")}</Button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Welche Tour passt zum aktuellen Bereich? Im laufenden Training die Player-Tour. */
+export function tourForTab(tab: TourTab): TourId {
+  if (tab === "training" && document.querySelector('[data-tour="tr-sets"], [data-tour="tr-photo"]')) return "player";
+  return tab;
+}
+
+function TourKeys({ onClose, onNext, onPrev }: { onClose: () => void; onNext: () => void; onPrev: () => void }) {
+  const scope = useShortcutScope("tour");
+  useAppShortcut("escape", onClose, { scope, description: t("Tour beenden") });
+  useAppShortcut("arrowright", onNext, { scope, description: t("Nächster Schritt") });
+  useAppShortcut("arrowleft", onPrev, { scope, description: t("Voriger Schritt") });
+  return null;
+}

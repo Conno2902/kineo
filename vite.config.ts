@@ -166,7 +166,8 @@ export default defineConfig(({ mode }) => {
           // ``React.lazy(() => import(...))`` and the bundle is large
           // enough that code-splitting wins outweigh the extra
           // round-trip.
-          inlineDynamicImports: true,
+          // Kineo lädt 3D-Figur (three.js) und Trainingsbereich per React.lazy nach – Code-Splitting aktiv.
+          inlineDynamicImports: false,
         },
       },
     },

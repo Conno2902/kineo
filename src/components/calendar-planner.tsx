@@ -172,7 +172,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
       ) : (
         <>
           {/* Wochenübersicht: Auslastung und Pausen pro Tag, Klick wählt den Tag */}
-          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, days.length)}, minmax(0, 1fr))` }} role="group" aria-label={t("Tage")}>
+          <div data-tour="pl-week" className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, days.length)}, minmax(0, 1fr))` }} role="group" aria-label={t("Tage")}>
             {days.map((d) => {
               const dt = new Date(d.d0);
               const load = Math.min(1, d.busyMin / Math.max(1, d.spanMin));
@@ -191,11 +191,11 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-3" data-tour="pl-controls">
               <Segmented label={t("Welche Pausen gelten?")} value={mode} onChange={setMode} options={[{ value: "auto", label: t("Vorschläge") }, { value: "eigene", label: t("Eigene Auswahl") }, { value: "beides", label: t("Beides") }]} />
               <Segmented label={t("Pausenlänge")} value={len} onChange={setLen} options={[2, 3, 5, 10, 15].map((n) => ({ value: n, label: t("{n} Min", { n }) }))} />
             </div>
-            <Button className="mv-cta h-11" onClick={() => void addWeek()} disabled={!!bulk || !range.calendar.data}>
+            <Button data-tour="pl-bulk" className="mv-cta h-11" onClick={() => void addWeek()} disabled={!!bulk || !range.calendar.data}>
               <span className="mv-shine" aria-hidden="true" /><CalendarPlus aria-hidden="true" />
               {bulk ? t("Trage ein … {a}/{b}", { a: bulk.done, b: bulk.total }) : t("Ganze Woche in Outlook eintragen ({n})", { n: weekOpen().length })}
             </Button>
@@ -218,7 +218,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
           </p>
 
           <h3 className="text-base font-semibold">{new Date(day.d0).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</h3>
-          <ol className="relative max-h-[600px] overflow-y-auto rounded-xl border border-line bg-sunken" aria-label={t("Tagesansicht {from}–{to}", { from, to })}>
+          <ol data-tour="pl-agenda" className="relative max-h-[600px] overflow-y-auto rounded-xl border border-line bg-sunken" aria-label={t("Tagesansicht {from}–{to}", { from, to })}>
             <li aria-hidden="true" className="relative" style={{ height: hours.length * HOUR_PX }}>
               {hours.map((h, i) => (
                 <div key={h} className="absolute inset-x-0 flex border-t border-line" style={{ top: i * HOUR_PX }}>

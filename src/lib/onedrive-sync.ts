@@ -17,15 +17,19 @@ export function readMeta(): SyncMeta {
 }
 export function writeMeta(m: SyncMeta) { localStorage.setItem(META_KEY, JSON.stringify(m)); }
 
-/** Inhalte kommen je nach Laufzeit als Text, als JSON-Objekt oder base64-kodiert an. */
-function decode(raw: unknown): unknown {
+/** Inhalte kommen je nach Laufzeit als Bytes (Uint8Array/ArrayBuffer), Text, JSON-Objekt oder base64 an. */
+export function decode(raw: unknown): unknown {
   if (raw == null) return null;
-  const fromB64 = (b: string) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))));
+  const parseText = (txt: string) => JSON.parse(txt.replace(/^\uFEFF/, "").trim());
+  const fromB64 = (b: string) => parseText(new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))));
+  if (raw instanceof Uint8Array) return parseText(new TextDecoder().decode(raw));
+  if (raw instanceof ArrayBuffer) return parseText(new TextDecoder().decode(new Uint8Array(raw)));
+  if (ArrayBuffer.isView(raw)) return parseText(new TextDecoder().decode(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)));
   if (typeof raw === "object") {
     const o = raw as Record<string, unknown>;
     return typeof o.$content === "string" ? fromB64(o.$content) : raw;
   }
-  if (typeof raw === "string") { const s = raw.trim(); return s.startsWith("{") ? JSON.parse(s) : fromB64(s); }
+  if (typeof raw === "string") { const s = raw.replace(/^\uFEFF/, "").trim(); return s.startsWith("{") ? parseText(s) : fromB64(s); }
   return null;
 }
 
@@ -84,12 +88,12 @@ export function deviceLabel(): string {
   return "Computer";
 }
 
-interface Mergeable { history: { at: string }[]; favorites: string[]; customRoutines: { id: string }[] }
+interface Mergeable { history: { at: string }[]; favorites: string[]; customRoutines: { id: string }[]; gym?: { sessions: { at: string }[] } }
 
 /** Merkt sich Löschungen und Neuzugänge zwischen zwei lokalen Ständen. */
 export function trackChanges<T extends Mergeable>(prev: T, next: T, meta: SyncMeta): SyncMeta {
   const now = Date.now();
-  const keys = (x: T) => new Set([...x.favorites.map((f) => `f:${f}`), ...x.customRoutines.map((r) => `r:${r.id}`), ...x.history.map((h) => `h:${h.at}`)]);
+  const keys = (x: T) => new Set([...x.favorites.map((f) => `f:${f}`), ...x.customRoutines.map((r) => `r:${r.id}`), ...x.history.map((h) => `h:${h.at}`), ...(x.gym?.sessions ?? []).map((g) => `g:${g.at}`)]);
   const a = keys(prev), b = keys(next);
   const m: SyncMeta = { tomb: { ...meta.tomb }, added: { ...meta.added } };
   let changed = false;
@@ -109,9 +113,14 @@ export function mergeStores<T extends Mergeable>(local: T, remote: T, remoteNewe
   [...remote.history, ...local.history].forEach((h) => { if (alive(`h:${h.at}`)) hist.set(h.at, h); });
   const routines = new Map<string, T["customRoutines"][number]>();
   [...(remote.customRoutines ?? []), ...(local.customRoutines ?? [])].forEach((r) => { if (alive(`r:${r.id}`)) routines.set(r.id, r); });
+  // Trainings (Fitnessstudio) wie den Verlauf zusammenführen
+  const gyms = new Map<string, { at: string }>();
+  [...(remote.gym?.sessions ?? []), ...(local.gym?.sessions ?? [])].forEach((g) => { if (alive(`g:${g.at}`)) gyms.set(g.at, g); });
+  const gymBase = remoteNewer ? (remote.gym ?? local.gym) : (local.gym ?? remote.gym);
   return {
     store: {
       ...base,
+      ...(gymBase ? { gym: { ...gymBase, sessions: [...gyms.values()].sort((a, b) => a.at.localeCompare(b.at)) } } : {}),
       history: [...hist.values()].sort((a, b) => a.at.localeCompare(b.at)),
       favorites: [...new Set([...(remote.favorites ?? []), ...(local.favorites ?? [])])].filter((f) => alive(`f:${f}`)),
       customRoutines: [...routines.values()],

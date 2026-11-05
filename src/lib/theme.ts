@@ -15,7 +15,8 @@ export function useThemePref(): [ThemePref, (t: ThemePref) => void] {
   useEffect(() => {
     localStorage.setItem(KEY, pref);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => document.documentElement.classList.toggle("dark", pref === "dunkel" || (pref === "system" && mq.matches));
+    // „light“ explizit setzen, damit ein dunkles Betriebssystem das helle Design nicht teilweise überschreibt
+    const apply = () => { const d = pref === "dunkel" || (pref === "system" && mq.matches); document.documentElement.classList.toggle("dark", d); document.documentElement.classList.toggle("light", !d); };
     apply();
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);

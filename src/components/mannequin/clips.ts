@@ -1,6 +1,6 @@
 // Bewegungs-Clips je Übung: Schlüsselposen (Grad), Dauer je Abschnitt, Kamera, Requisiten.
 // Gelenkwinkel sind fachliche Entwürfe (vgl. Storyboards Rive-Test) und vor Veröffentlichung physiotherapeutisch zu prüfen.
-import { SEAT_Y, STAND_Y, mergePose, neutralPose, type Pose, type PoseKey } from "./rig";
+import { SEAT_Y, STAND_Y, mergePose, neutralPose, type Pose, type PoseKey } from "./pose";
 
 export type View = "front" | "side" | "three" | "high" | "close";
 export type Prop = "chair" | "desk" | "wall" | "wallBack" | "door" | "band" | "anchorBand" | "footBand" | "backBand" | "step" | "kettlebell" | "kettlebellL" | "pullbar" | "miniband" | "dumbbells" | "mat" | "roller";
@@ -450,6 +450,31 @@ export const CLIPS: Record<string, Clip> = {
   "EX-102": { base: "stand", view: "high", dur: [1.2, 1.2], props: ["band"], keys: [
     { j: { ...arms([0, 0, 4], [-90, 0, 0]) } }, { j: { ...arms([0, 45, 4], [-90, 0, 0]) } },
   ], peak: 1 },
+  // ── Trainingsmodus (Studio) ──
+  "GX-01": { base: "stand", view: "side", dur: [1.0, 0.3, 1.2, 0.3], ground: true, keys: [
+    { j: { ...arms([-12, 0, 6], [-100, 0, 0]), spine: [6, 0, 0] } }, { j: { ...arms([-6, 0, 6], [-4, 0, 0]), spine: [6, 0, 0] } }, { j: { ...arms([-6, 0, 6], [-4, 0, 0]), spine: [6, 0, 0] } }, { j: { ...arms([-12, 0, 6], [-100, 0, 0]), spine: [6, 0, 0] } },
+  ], peak: 1 },
+  "GX-02": { base: "stand", view: "side", dur: [1.0, 0.4, 1.3, 0.3], ground: true, props: ["dumbbells"], keys: [
+    { root: { rx: 38, z: -0.1 }, j: { ...arms([-38, 0, -6], [0, 0, 0]), lHip: [-40, 0, 3], rHip: [-40, 0, -3], lKnee: [20, 0, 0], rKnee: [20, 0, 0], lAnkle: [-8, 0, 0], rAnkle: [-8, 0, 0], neck: [-14, 0, 0] } },
+    { root: { rx: 38, z: -0.1 }, j: { ...arms([12, 0, -10], [-95, 0, 0]), lHip: [-40, 0, 3], rHip: [-40, 0, -3], lKnee: [20, 0, 0], rKnee: [20, 0, 0], lAnkle: [-8, 0, 0], rAnkle: [-8, 0, 0], neck: [-14, 0, 0], chest: [-4, 0, 0] } },
+    { root: { rx: 38, z: -0.1 }, j: { ...arms([12, 0, -10], [-95, 0, 0]), lHip: [-40, 0, 3], rHip: [-40, 0, -3], lKnee: [20, 0, 0], rKnee: [20, 0, 0], lAnkle: [-8, 0, 0], rAnkle: [-8, 0, 0], neck: [-14, 0, 0], chest: [-4, 0, 0] } },
+    { root: { rx: 38, z: -0.1 }, j: { ...arms([-38, 0, -6], [0, 0, 0]), lHip: [-40, 0, 3], rHip: [-40, 0, -3], lKnee: [20, 0, 0], rKnee: [20, 0, 0], lAnkle: [-8, 0, 0], rAnkle: [-8, 0, 0], neck: [-14, 0, 0] } },
+  ], peak: 1 },
+  "GX-03": { base: "stand", view: "side", dur: [1.0, 0.4, 1.2, 0.3], ground: true, mirror: true, keys: [
+    { j: { ...arms([-60, 0, 6], [-20, 0, 0]), lHip: [4, 0, 0], lKnee: [6, 0, 0] } },
+    { j: { ...arms([-60, 0, 6], [-20, 0, 0]), lHip: [6, 0, 0], lKnee: [105, 0, 0], lAnkle: [10, 0, 0] } },
+    { j: { ...arms([-60, 0, 6], [-20, 0, 0]), lHip: [6, 0, 0], lKnee: [105, 0, 0], lAnkle: [10, 0, 0] } },
+    { j: { ...arms([-60, 0, 6], [-20, 0, 0]), lHip: [4, 0, 0], lKnee: [6, 0, 0] } },
+  ], peak: 1 },
+  "GX-05": { base: "stand", view: "side", dur: [0.7, 0.5, 0.6], ground: true, keys: [
+    { j: { ...arms([-160, 0, 10], [-12, 0, 0]), spine: [-6, 0, 0] } },
+    { root: { rx: 34, z: -0.1 }, j: { ...arms([22, 0, -8], [-8, 0, 0]), lHip: [-46, 0, 3], rHip: [-46, 0, -3], lKnee: [34, 0, 0], rKnee: [34, 0, 0], lAnkle: [-14, 0, 0], rAnkle: [-14, 0, 0], neck: [-10, 0, 0] } },
+    { j: { ...arms([-90, 0, 8], [-30, 0, 0]) } },
+  ], peak: 1 },
+  "GX-06": { base: "stand", view: "side", dur: 0.55, ground: true, keys: [
+    { root: { rx: 32, z: -0.08 }, j: { ...arms([-62, 0, 6], [-24, 0, 0]), lHip: [-70, 0, 0], lKnee: [80, 0, 0], lAnkle: [10, 0, 0], rHip: [-10, 0, 0], rKnee: [24, 0, 0], rAnkle: [-22, 0, 0], neck: [-18, 0, 0] } },
+    { root: { rx: 32, z: -0.08 }, j: { ...arms([-62, 0, 6], [-24, 0, 0]), rHip: [-70, 0, 0], rKnee: [80, 0, 0], rAnkle: [10, 0, 0], lHip: [-10, 0, 0], lKnee: [24, 0, 0], lAnkle: [-22, 0, 0], neck: [-18, 0, 0] } },
+  ] },
 };
 
 /** Sitzend ausführbare Übungen, die als Steh-Clip definiert sind, im Sitz-Modus auf den Stuhl setzen. */

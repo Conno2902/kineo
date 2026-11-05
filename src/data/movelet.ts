@@ -177,7 +177,7 @@ export interface GenInput {
   /** nur unauffällige Übungen (z. B. während eines Online-Meetings) */
   discreet?: boolean;
   /** Schwerpunkt: „kraft“ bevorzugt Kräftigungsübungen in kleinen Dosen */
-  goal?: "kraft";
+  goal?: "kraft" | "puls";
 }
 export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[]; pos?: Pos }
 export interface Routine { items: Item[]; totalSecs: number; targetSecs: number; notes: string[]; excludedCount: number }
@@ -266,6 +266,7 @@ export function generate(i: GenInput): Routine {
     if (role === "aus" && ex.id === BREATH_ID) { s += 0.1; why.push("ruhiger Ausklang"); }
     if (role === "ein" && ex.int === 1) why.push("sanfter Einstieg");
     if (i.goal === "kraft" && role === "haupt" && ex.cat === "leichte Kräftigung") { s += 0.25; why.unshift("Kraft in kleinen Dosen"); }
+    if (i.goal === "puls" && role === "haupt" && ex.int >= 3) { s += 0.35; why.unshift("Puls-Snack: kurz und zügig"); }
     if (i.discreet && ex.discreet) why.push("unauffällig");
     return { s, why: why.slice(0, 2) };
   };

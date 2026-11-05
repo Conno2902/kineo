@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Flame, Mail, Send, Share2, Sparkles, Target, Timer, Trophy } from "lucide-react";
+import { Dumbbell, ChevronLeft, ChevronRight, Flame, Mail, Send, Share2, Sparkles, Target, Timer, Trophy } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ModalShortcutBoundary, useAppShortcut, useModalShortcutScope } from "@/components/shortcut-provider";
@@ -9,6 +9,7 @@ import { t, tn } from "@/i18n";
 export interface StoryData {
   count: number; minutes: number; goal: number; streak: number;
   areas: string[]; missing: string[]; top?: string;
+  gym?: { count: number; minutes: number; sets: number };
 }
 
 const SLIDE_MS = 5200;
@@ -33,6 +34,9 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
     { key: "streak", icon: Flame, glow: "#ff8a3d", eyebrow: t("Serie"),
       big: <span className="tabular-nums">{data.streak}</span>, line: tn(data.streak, "Arbeitstag in Folge", "Arbeitstage in Folge"),
       sub: data.top ? t("Häufigste Übung: {name}", { name: data.top }) : t("Starte heute eine neue Serie.") },
+    ...(data.gym && data.gym.count ? [{ key: "gym", icon: Dumbbell, glow: "#ff6b6b", eyebrow: t("Training"),
+      big: <CountUp value={data.gym.count} className="tabular-nums" />, line: tn(data.gym.count, "Einheit im Studio", "Einheiten im Studio"),
+      sub: t("{m} Minuten · {s} Arbeitssätze", { m: data.gym.minutes, s: data.gym.sets }) }] : []),
     { key: "end", icon: Sparkles, glow: "var(--primary)", eyebrow: t("Fertig"),
       big: <Sparkles className="mx-auto size-16" aria-hidden="true" />, line: t("Weiter so – nächste Woche geht’s weiter."),
       sub: t("Speichere den Rückblick in Teams, per Mail oder teile ihn.") },
@@ -52,7 +56,7 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
         <DialogContent className="dark max-w-[420px] overflow-hidden border-line-strong bg-[#070a12] p-0 text-foreground">
           <StoryKeys onNext={() => setI((k) => Math.min(last, k + 1))} onPrev={() => setI((k) => Math.max(0, k - 1))} />
           <DialogTitle className="sr-only">{t("Wochenrückblick")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("Fünf Folien zu deiner Bewegungswoche. Pfeiltasten zum Blättern.")}</DialogDescription>
+          <DialogDescription className="sr-only">{t("Folien zu deiner Bewegungswoche. Pfeiltasten zum Blättern.")}</DialogDescription>
           <div className="flex gap-1.5 px-4 pt-4" aria-hidden="true">
             {slides.map((x, k) => (
               <div key={x.key} className="mv-story-bar h-1 flex-1 overflow-hidden rounded-full bg-white/15">

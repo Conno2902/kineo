@@ -81,7 +81,7 @@ export function RingTimer({ left, total, size = 220, children }: { left: number;
         <circle cx="50" cy="50" r={r} fill="none" strokeWidth="3" strokeLinecap="round" stroke="var(--primary)"
           strokeDasharray={c} strokeDashoffset={c * (1 - frac)} style={{ transition: "stroke-dashoffset 1s linear", filter: "drop-shadow(0 0 6px var(--primary))" }} />
       </svg>
-      <div className="relative text-center">{children}</div>
+      <div className="relative min-w-0 px-1 text-center" style={{ maxWidth: Math.round(size * 0.68) }}>{children}</div>
     </div>
   );
 }
