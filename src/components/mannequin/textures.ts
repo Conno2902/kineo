@@ -35,7 +35,7 @@ function normalFromHeight(h: Float32Array, size: number, strength: number) {
 }
 
 /** Strickstoff: feine V-Maschen in Reihen plus etwas Unregelmäßigkeit */
-export function knitNormal() {
+function knitNormalBuild() {
   const S = 128, h = new Float32Array(S * S), noise = valueNoise(S, 8, 3);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = (x / S) * 16, v = (y / S) * 16;
@@ -45,19 +45,19 @@ export function knitNormal() {
   return normalFromHeight(h, S, 2.2);
 }
 /** Ripp-/Funktionsstoff: feine Längsrippen */
-export function ribNormal() {
+function ribNormalBuild() {
   const S = 128, h = new Float32Array(S * S), noise = valueNoise(S, 16, 7);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) h[y * S + x] = Math.sin((x / S) * Math.PI * 2 * 24) * 0.5 + noise[y * S + x] * 0.2;
   return normalFromHeight(h, S, 1.6);
 }
 /** Haut: feine Poren-/Unregelmäßigkeitsstruktur */
-export function skinNormal() {
+function skinNormalBuild() {
   const S = 256, a = valueNoise(S, 4, 11), b = valueNoise(S, 16, 5), h = new Float32Array(S * S);
   for (let i = 0; i < h.length; i++) h[i] = a[i] * 0.35 + b[i] * 0.65;
   return normalFromHeight(h, S, 1.2);
 }
 /** Weicher, runder Kontaktschatten */
-export function contactShadow() {
+function contactShadowBuild() {
   const S = 128, data = new Uint8Array(S * S * 4);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const dx = (x / (S - 1)) * 2 - 1, dy = (y / (S - 1)) * 2 - 1, r = Math.hypot(dx, dy);
@@ -69,7 +69,7 @@ export function contactShadow() {
 }
 
 /** Holzdielen: warme Grundfarbe, Maserung, leichte Fugen (kachelbar) */
-export function woodTexture() {
+function woodTextureBuild() {
   const S = 256, data = new Uint8Array(S * S * 4), n = valueNoise(S, 32, 21), fine = valueNoise(S, 4, 9);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const plank = Math.floor((x / S) * 4), seam = (x % (S / 4)) < 2 ? 0.55 : 1;
@@ -83,3 +83,14 @@ export function woodTexture() {
   tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
   return tex;
 }
+
+/* Prozedurale Texturen nur einmal berechnen: jede 3D-Ansicht bekommt eine leichte Kopie (gleiche Pixeldaten). */
+function memo<T extends THREE.Texture>(build: () => T): () => T {
+  let master: T | null = null;
+  return () => { master ??= build(); const c = master.clone() as T; c.needsUpdate = true; return c; };
+}
+export const knitNormal = memo(knitNormalBuild);
+export const ribNormal = memo(ribNormalBuild);
+export const skinNormal = memo(skinNormalBuild);
+export const contactShadow = memo(contactShadowBuild);
+export const woodTexture = memo(woodTextureBuild);

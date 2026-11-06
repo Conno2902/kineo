@@ -1,11 +1,13 @@
 // Einstellungen „Aussehen“: Stilpakete, Akzentfarbe, Stil, Ecken, Hintergrund, Tiefschwarz, Schrift – mit Live-Vorschau.
-import { Check, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { Check, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Eyebrow, Segmented } from "@/components/movelet-ui";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { setSplashMode, splashMode, type SplashMode } from "@/components/splash";
 import { ACCENTS, APPEARANCE_DEFAULT, PRESETS, sameAppearance, type Appearance, type Bg, type Font, type Radius, type UiStyle } from "@/lib/appearance";
 
 const swatchOf = (a: Appearance) => ACCENTS.find((x) => x.id === a.accent)?.swatch ?? ACCENTS[0].swatch;
@@ -31,8 +33,9 @@ function PresetThumb({ a, dark }: { a: Appearance; dark: boolean }) {
   );
 }
 
-export function AppearanceSettings({ value, onChange, dark }: { value: Appearance; onChange: (p: Partial<Appearance>) => void; dark: boolean }) {
+export function AppearanceSettings({ value, onChange, dark, onPreviewSplash }: { value: Appearance; onChange: (p: Partial<Appearance>) => void; dark: boolean; onPreviewSplash?: () => void }) {
   const isDefault = sameAppearance(value, APPEARANCE_DEFAULT);
+  const [splash, setSplash] = useState<SplashMode>(splashMode);
   return (
     <div className="space-y-5 border-t border-line pt-5" data-tour="pf-look">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -93,6 +96,14 @@ export function AppearanceSettings({ value, onChange, dark }: { value: Appearanc
       <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
         <Switch id="look-oled" checked={value.oled} onCheckedChange={(v) => onChange({ oled: v })} />
         <div><Label htmlFor="look-oled">{t("Tiefschwarz im dunklen Design")}</Label><p className="text-xs text-foreground/75">{t("Echtes Schwarz statt Dunkelgrau – spart auf OLED-Handys Akku und wirkt besonders klar.")}</p></div>
+      </div>
+      <div className="space-y-1.5">
+        <Segmented label={t("Begrüßungsbildschirm")} value={splash} onChange={(v: SplashMode) => { setSplash(v); setSplashMode(v); }}
+          options={[{ value: "immer", label: t("Bei jedem Start") }, { value: "sitzung", label: t("Einmal pro Sitzung") }, { value: "tag", label: t("Einmal am Tag") }, { value: "aus", label: t("Aus") }]} />
+        <div className="flex flex-wrap items-center gap-2">
+          {onPreviewSplash && <Button variant="outline" size="sm" onClick={onPreviewSplash}><Play aria-hidden="true" />{t("Jetzt ansehen")}</Button>}
+          <p className="text-xs text-foreground/70">{t("Etwa 4 Sekunden, antippen überspringt. Auch über das Kineo-Logo in der Seitenleiste oder die Befehlspalette abspielbar.")}</p>
+        </div>
       </div>
       <p className="text-xs text-foreground/65">{t("„Rund“ nutzt eine abgerundete Systemschrift, wo das Gerät eine hat (z. B. iPhone, Mac); sonst die normale Systemschrift.")}</p>
     </div>

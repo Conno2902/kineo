@@ -103,8 +103,16 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
     setRect(null);
     let raf = 0; let alive = true;
     let resetMargin: number | undefined;
-    const t0 = window.setTimeout(() => {
-      const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
+    let t0 = 0;
+    // Ziel suchen – nach einem Bereichswechsel kann es einen Moment dauern, bis der Bereich sichtbar ist
+    const visibleTarget = () => {
+      if (!step.target) return null;
+      for (const e of document.querySelectorAll<HTMLElement>(step.target)) if (e.getBoundingClientRect().width > 0) return e;
+      return null;
+    };
+    const begin = (attempt: number) => {
+      const el = visibleTarget();
+      if (step.target && !el && attempt < 25) { t0 = window.setTimeout(() => begin(attempt + 1), 80); return; }
       const W = window.innerWidth, H = window.innerHeight;
       if (el) {
         const r = el.getBoundingClientRect();
@@ -127,8 +135,7 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
       }
       const track = () => {
         if (!alive) return;
-        const e = step.target ? document.querySelector<HTMLElement>(step.target) : null;
-        const r = e?.getBoundingClientRect();
+        const r = visibleTarget()?.getBoundingClientRect();
         setRect(r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null);
         setVw(window.innerWidth);
         setVh(window.innerHeight);
@@ -136,7 +143,8 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
         raf = window.requestAnimationFrame(track);
       };
       track();
-    }, step.tab ? 380 : 60);
+    };
+    t0 = window.setTimeout(() => begin(0), step.tab ? 120 : 40);
     return () => { alive = false; window.clearTimeout(t0); window.clearTimeout(resetMargin); window.cancelAnimationFrame(raf); };
   }, [step, onShowTab]);
   useLayoutEffect(() => { cardRef.current?.focus(); }, [i, id]);

@@ -73,11 +73,15 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
   const live = useRef({ speed, playing, still, ghost, view, onCycle });
   live.current = { speed, playing, still, ghost, view, onCycle };
   const orbitRef = useRef<(() => void) | null>(null);
+  const clipArgs = useRef({ exerciseId, regions, seated });
+  clipArgs.current = { exerciseId, regions, seated };
   const sceneRef = useRef<{
     setClip: (id: string, regions: Region[], seated: boolean) => void;
   } | null>(null);
 
   useEffect(() => {
+    // Aufbau erst nach dem ersten Bild: der Bereich erscheint sofort, die Figur folgt einen Augenblick später
+    const build = (): (() => void) | undefined => {
     const canvas = canvasRef.current, wrap = wrapRef.current;
     if (!canvas || !wrap) return;
     let renderer: THREE.WebGLRenderer;
@@ -488,6 +492,18 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       for (const hm of hotMats) hm.dispose();
       renderer.dispose();
     };
+    };
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
+    let tid = 0;
+    const raf = window.requestAnimationFrame(() => { tid = window.setTimeout(() => { if (cancelled) return;
+      cleanup = build();
+      // Aktuelle Übung und Ansicht nach dem Aufbau übernehmen
+      const a = clipArgs.current;
+      sceneRef.current?.setClip(a.exerciseId, a.regions, a.seated);
+      orbitRef.current?.();
+    }, 0); });
+    return () => { cancelled = true; window.cancelAnimationFrame(raf); window.clearTimeout(tid); cleanup?.(); };
   }, []);
 
   useEffect(() => { sceneRef.current?.setClip(exerciseId, regions, seated); }, [exerciseId, seated, regions]);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Activity as KeepAlive, lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { PRESETS as LOOK_PRESETS, useAppearance } from "@/lib/appearance";
 import { AppearanceSettings } from "@/components/appearance-settings";
+import { shouldShowSplash, Splash } from "@/components/splash";
 import { prefersReduced } from "@/lib/motion";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
@@ -1000,11 +1001,13 @@ export function HomePage() {
   }, []);
   const [keysOpen, setKeysOpen] = useState(false);
   const me = useMyProfile();
+  const [splash, setSplash] = useState(shouldShowSplash);
+  const endSplash = useCallback(() => setSplash(false), []);
   const [storyOpen, setStoryOpen] = useState(false);
   const [storySending, setStorySending] = useState(false);
   const [prefs, setPrefs] = useState<Record<string, string | null>>(() => Object.fromEntries(["movelet:voice", "movelet:sound", "movelet:countdown", "movelet:haptics"].map((k) => [k, localStorage.getItem(k)])));
   useAppShortcut("mod+/", () => setKeysOpen((v) => !v), { description: tr("Tastenkürzel anzeigen") });
-  useEffect(() => { if (store.onboarded && localStorage.getItem("movelet:tour") !== "1") { const id = setTimeout(() => setTourOpen(true), 900); return () => clearTimeout(id); } }, [store.onboarded]);
+  useEffect(() => { if (!splash && store.onboarded && localStorage.getItem("movelet:tour") !== "1") { const id = setTimeout(() => setTourOpen(true), 900); return () => clearTimeout(id); } }, [store.onboarded, splash]);
   const setPref = (k: string, v: string) => { localStorage.setItem(k, v); setPrefs((p) => ({ ...p, [k]: v })); };
   const [draft, setDraft] = useState<string[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1032,7 +1035,17 @@ export function HomePage() {
     const auto = suggestBreaks(busy, todayNoon, { from: store.reminders.from, to: store.reminders.to, max: store.reminders.max, now: minuteTick - 4 * 60_000, len: readLen() });
     return effectiveSlots(auto, readOwn()[dayKey(todayNoon)] ?? [], readMode()).filter((sl) => sl.end > minuteTick - 4 * 60_000);
   }, [calOn, calToday.busy, todayNoon, store.reminders.from, store.reminders.to, store.reminders.max, store.workdays, store.lunch, minuteTick, ownVersion]);
-  const [tab, setTab] = useState<Tab>("heute");
+  /* Bereichswechsel: Navigation reagiert sofort (navTab), der Inhalt folgt als Übergang (tab).
+     Schon besuchte Bereiche bleiben erhalten und werden nur versteckt – kein Neuaufbau beim Zurückwechseln. */
+  const [tab, setTabState] = useState<Tab>("heute");
+  const [navTab, setNavTab] = useState<Tab>("heute");
+  const [seen, setSeen] = useState<Tab[]>(["heute"]);
+  const curTab = useRef<Tab>("heute");
+  const setTab = useCallback((x: Tab) => {
+    if (curTab.current !== x) { curTab.current = x; window.scrollTo({ top: 0 }); }
+    setNavTab(x);
+    startTransition(() => { setTabState(x); setSeen((s) => (s.includes(x) ? s : [...s, x])); });
+  }, []);
   /* Beim ersten Besuch eines Bereichs dessen Tour einmalig anbieten (nach der Einführungstour) */
   useEffect(() => {
     if (!store.onboarded || tab === "heute" || localStorage.getItem("movelet:tour") !== "1" || localStorage.getItem(`movelet:tour:${tab}`) === "1") return;
@@ -1053,7 +1066,7 @@ export function HomePage() {
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [tab, view.kind, store.onboarded]);
+  }, [navTab, view.kind, store.onboarded]);
   const [minutes, setMinutes] = useState(3);
   const [focus, setFocus] = useState<Region>("ganzkoerper");
   const [posMode, setPosMode] = useState<PosMode>(store.profile.posMode);
@@ -1162,6 +1175,7 @@ export function HomePage() {
   if (!store.onboarded) {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
+        {splash && <Splash name={firstName(me.data)} onDone={endSplash} />}
         <Onboarding initial={store.profile} onDone={(p, tryNow) => {
           setStore((s) => ({ ...s, onboarded: true, profile: p })); setPosMode(p.posMode); setMinutes(3); setFocus("ganzkoerper");
           if (tryNow) setView({ kind: "player" });
@@ -1370,6 +1384,7 @@ export function HomePage() {
     ...LOOK_PRESETS.map((p) => ({ id: `look-${p.id}`, group: tr("Einstellungen"), label: tr("Stilpaket: {name}", { name: tr(p.label) }), icon: <Sparkles className="size-4" />, run: () => setLook(p.a) })),
     { id: "set-lang", group: tr("Einstellungen"), label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen", icon: <Gauge className="size-4" />, run: () => setLangState(lang === "de" ? "en" : "de") },
     { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); setTab("planen"); } },
+    { id: "help-splash", group: tr("Hilfe"), label: tr("Begrüßungsbildschirm ansehen"), icon: <Sparkles className="size-4" />, run: () => setSplash(true) },
     { id: "help-tour", group: tr("Hilfe"), label: tr("Einführungstour starten"), icon: <Sparkles className="size-4" />, run: () => setTourOpen(true) },
     { id: "help-section-tour", group: tr("Hilfe"), label: tr("Tour für diesen Bereich starten"), icon: <Compass className="size-4" />, run: startSectionTour },
     { id: "help-keys", group: tr("Hilfe"), label: tr("Tastenkürzel anzeigen"), icon: <Keyboard className="size-4" />, run: () => setKeysOpen(true) },
@@ -1378,12 +1393,13 @@ export function HomePage() {
 
   return (
     <div className="flex min-h-screen">
+      {splash && <Splash name={myName} onDone={endSplash} />}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
       <nav ref={navRef} aria-label={tr("Bereiche")} className="mv-mainnav fixed inset-x-0 bottom-0 z-30 flex pb-[env(safe-area-inset-bottom)] border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
-        <div className="mb-6 hidden flex-col items-center gap-1 md:flex"><BrandMark className="size-12" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
+        <div className="mb-6 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
         <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
           className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:w-[76px] md:flex-none md:rounded-xl md:py-3">
           <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
@@ -1394,10 +1410,10 @@ export function HomePage() {
         </button>
         {ind && <span aria-hidden="true" className="mv-nav-ind pointer-events-none absolute left-0 top-0 rounded-xl border border-primary/60 bg-primary/15" style={{ width: ind.w, height: ind.h, transform: `translate(${ind.x}px, ${ind.y}px)` }} />}
         {NAV.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" data-tour={`nav-${id}`} onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}
+          <button key={id} type="button" data-tour={`nav-${id}`} onClick={() => setTab(id)} aria-current={navTab === id ? "page" : undefined}
             className={cn("group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] sm:text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-ring md:w-[76px] md:flex-none md:rounded-xl md:py-3",
-              tab === id ? "text-foreground" : "text-foreground/75 hover:text-foreground")}>
-            <span className={cn("mv-nav-icon relative grid size-10 place-items-center rounded-xl transition-colors", tab === id ? "text-primary" : "group-hover:bg-glass-strong")}>
+              navTab === id ? "text-foreground" : "text-foreground/75 hover:text-foreground")}>
+            <span className={cn("mv-nav-icon relative grid size-10 place-items-center rounded-xl transition-colors", navTab === id ? "text-primary" : "group-hover:bg-glass-strong")}>
               <Icon className="size-5" aria-hidden="true" />
             </span>
             <span className="max-w-full truncate px-0.5">{tr(label)}</span>
@@ -1423,7 +1439,8 @@ export function HomePage() {
 
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:px-6 md:pb-8">
         <div key={tab} className="mv-enter">
-        {tab === "heute" && (
+        {seen.includes("heute") && (
+          <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
           <div className="space-y-5">
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
@@ -1713,18 +1730,20 @@ export function HomePage() {
             </Panel>
           </div>
           </div>
+        </KeepAlive>
         )}
 
-        {tab === "uebungen" && <Library key={`${libRegion}-${libSel}`} initialRegion={libRegion} initialSel={libSel} input={input}
+        {seen.includes("uebungen") && <KeepAlive mode={tab === "uebungen" ? "visible" : "hidden"}><Library key={`${libRegion}-${libSel}`} initialRegion={libRegion} initialSel={libSel} input={input}
           favorites={store.favorites} onToggleFav={(id) => setStore((s) => ({ ...s, favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id] }))}
           onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Routine hinzugefügt")); }}
           builder={<RoutineBuilder draft={draft} setDraft={setDraft} saved={store.customRoutines} posMode={posMode}
             onSave={(name, ids) => { setStore((s) => ({ ...s, customRoutines: [...s.customRoutines, { id: `cr-${Date.now()}`, name, ids }] })); toast.success(tr("„{name}“ gespeichert – auch unter Heute › Schnellstart", { name })); }}
             onDelete={(id) => setStore((s) => ({ ...s, customRoutines: s.customRoutines.filter((r) => r.id !== id) }))}
             onLoad={(ids) => setDraft(ids)}
-            onStart={(ids) => setView({ kind: "player", custom: buildCustomRoutine(ids, posMode) })} />} posMode={posMode} onUnblock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))} />}
+            onStart={(ids) => setView({ kind: "player", custom: buildCustomRoutine(ids, posMode) })} />} posMode={posMode} onUnblock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.filter((x) => x !== id) }))} /></KeepAlive>}
 
-        {tab === "planen" && (
+        {seen.includes("planen") && (
+          <KeepAlive mode={tab === "planen" ? "visible" : "hidden"}>
           <section aria-labelledby="pl-h" className="mx-auto max-w-5xl space-y-5">
             <h1 id="pl-h" className="mv-page-title">{tr("Planen")}</h1>
             <CalendarPlanner enabled={calOn} onEnable={setCalOn} from={store.reminders.from} to={store.reminders.to} max={store.reminders.max}
@@ -1775,9 +1794,11 @@ export function HomePage() {
               </div>
             </div>
           </section>
+        </KeepAlive>
         )}
 
-        {tab === "fortschritt" && (
+        {seen.includes("fortschritt") && (
+          <KeepAlive mode={tab === "fortschritt" ? "visible" : "hidden"}>
           <section aria-labelledby="rb-h" className="mx-auto max-w-6xl space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 id="rb-h" className="mv-page-title">{tr("Fortschritt")}</h1>
@@ -1938,16 +1959,20 @@ export function HomePage() {
               </Panel>
             </div>
           </section>
+        </KeepAlive>
         )}
 
-        {tab === "training" && (
+        {seen.includes("training") && (
+          <KeepAlive mode={tab === "training" ? "visible" : "hidden"}>
           <Suspense fallback={<div className="grid min-h-[50vh] place-items-center" role="status" aria-label={tr("Training wird geladen …")}><span className="size-10 animate-spin rounded-full border-2 border-line border-t-primary" /></div>}>
           <TrainingTab calendarOn={calOn} onCalendarEnable={setCalOn} gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
             setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))}
             exclusions={store.profile.exclusions} experience={store.profile.experience} onTour={startSectionTour} />
           </Suspense>
+        </KeepAlive>
         )}
-        {tab === "profil" && (
+        {seen.includes("profil") && (
+          <KeepAlive mode={tab === "profil" ? "visible" : "hidden"}>
           <section aria-labelledby="dt-h" className="mx-auto max-w-4xl space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <h1 id="dt-h" className="mv-page-title">{tr("Profil")}</h1>
@@ -1976,7 +2001,7 @@ export function HomePage() {
               <Segmented label={tr("Design")} value={theme} onChange={(v: ThemePref) => setTheme(v)} options={[{ value: "dunkel", label: tr("Dunkel") }, { value: "hell", label: tr("Hell") }, { value: "system", label: tr("Wie System") }]} />
               <Segmented label={tr("3D-Umgebung")} value={envPref} onChange={changeEnv} options={[{ value: "studio", label: tr("Studio") }, { value: "buero", label: tr("Homeoffice") }, { value: "futur", label: tr("Futuristisch") }]} />
               </div>
-              <AppearanceSettings value={look} onChange={setLook} dark={theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)} />
+              <AppearanceSettings onPreviewSplash={() => setSplash(true)} value={look} onChange={setLook} dark={theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)} />
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
                 {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
@@ -2186,6 +2211,7 @@ export function HomePage() {
               </DialogContent>
             </Dialog>
           </section>
+        </KeepAlive>
         )}
         </div>
       </div>
