@@ -18,6 +18,8 @@ import type { View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
 import { useThemePref, type ThemePref } from "@/lib/theme";
+import { PRESETS as LOOK_PRESETS, useAppearance } from "@/lib/appearance";
+import { AppearanceSettings } from "@/components/appearance-settings";
 import { prefersReduced } from "@/lib/motion";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
@@ -976,6 +978,7 @@ export function HomePage() {
   setLang(lang);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem("movelet:lang", lang); }, [lang]);
   const [theme, setTheme] = useThemePref();
+  const [look, setLook] = useAppearance();
   const [libRegion, setLibRegion] = useState<Region | "alle">("alle");
   const [libSel, setLibSel] = useState("EX-017");
   const [tuneOpen, setTuneOpen] = useState(false);
@@ -1364,6 +1367,7 @@ export function HomePage() {
     ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: tr(n.label), icon: <n.icon className="size-4" />, run: () => setTab(n.id) })),
     { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
     { id: "set-light", group: tr("Einstellungen"), label: tr("Helles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("hell") },
+    ...LOOK_PRESETS.map((p) => ({ id: `look-${p.id}`, group: tr("Einstellungen"), label: tr("Stilpaket: {name}", { name: tr(p.label) }), icon: <Sparkles className="size-4" />, run: () => setLook(p.a) })),
     { id: "set-lang", group: tr("Einstellungen"), label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen", icon: <Gauge className="size-4" />, run: () => setLangState(lang === "de" ? "en" : "de") },
     { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); setTab("planen"); } },
     { id: "help-tour", group: tr("Hilfe"), label: tr("Einführungstour starten"), icon: <Sparkles className="size-4" />, run: () => setTourOpen(true) },
@@ -1972,6 +1976,7 @@ export function HomePage() {
               <Segmented label={tr("Design")} value={theme} onChange={(v: ThemePref) => setTheme(v)} options={[{ value: "dunkel", label: tr("Dunkel") }, { value: "hell", label: tr("Hell") }, { value: "system", label: tr("Wie System") }]} />
               <Segmented label={tr("3D-Umgebung")} value={envPref} onChange={changeEnv} options={[{ value: "studio", label: tr("Studio") }, { value: "buero", label: tr("Homeoffice") }, { value: "futur", label: tr("Futuristisch") }]} />
               </div>
+              <AppearanceSettings value={look} onChange={setLook} dark={theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)} />
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
                 {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (

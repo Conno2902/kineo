@@ -75,6 +75,7 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   profil: { title: "Profil", steps: [
     { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Alles auf einer Seite", text: "Springe direkt zu Einstellungen, Arbeitstag, Daten oder Smartphone." },
     { target: "#prof-set", icon: Sparkles, title: "Einstellungen", text: "Design, Sprache, Bewegungsumgebung, Ton, Vibration und Barrierefreiheit." },
+    { target: '[data-tour="pf-look"]', icon: Sparkles, title: "Dein Look", text: "Stilpakete mit einem Tipp oder einzeln: Akzentfarbe, Stil, Ecken, Hintergrund, Schrift und Tiefschwarz." },
     { target: "#prof-day", icon: CalendarClock, title: "Mein Arbeitstag", text: "Arbeitstage, Arbeitszeit, Mittagspause, Wochenziel und Wenn-Dann-Pläne." },
     { target: "#prof-data", icon: ListChecks, title: "Daten & Datenschutz", text: "Export, Sicherung, CSV und Löschen – deine Daten bleiben bei dir." },
     { target: "#prof-mobile", icon: Rocket, title: "Smartphone & Verbindungen", text: "Geräte-Sync über OneDrive und den Link aufs Handy." },

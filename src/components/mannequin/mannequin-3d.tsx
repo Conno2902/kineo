@@ -65,6 +65,8 @@ interface Props {
   onCycle?: (n: number) => void;
 }
 
+const noGlText = () => t("Die 3D-Ansicht ist auf diesem Gerät oder Browser nicht verfügbar. Die Schritt-Anleitung darunter führt dich durch die Übung.");
+
 export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, playing = true, still = false, ghost = true, label, className, onCycle }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -82,6 +84,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: false });
     } catch {
+      // Kein WebGL: Hinweis statt leerer Fläche (per CSS aus data-nogl)
+      wrap.setAttribute("data-nogl", noGlText());
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

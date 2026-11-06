@@ -588,3 +588,68 @@ html:not(.dark) [aria-current="page"] .mv-nav-icon { color: var(--primary); }
 @keyframes mv-tour-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
 @media (prefers-reduced-motion: reduce) { .mv-spot { transition: none; } .mv-spot-ring, .mv-tour-card { animation: none; } }
 .mv-reduce .mv-spot { transition: none; } .mv-reduce .mv-spot-ring, .mv-reduce .mv-tour-card { animation: none; }
+
+/* ───────── Darstellung: Akzentfarben ───────── */
+html:not(.dark)[data-accent="koralle"] { --primary: oklch(0.56 0.17 32); --ring: oklch(0.56 0.17 32); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 355); --mv-accent3: oklch(.55 .16 60); }
+html.dark[data-accent="koralle"], html[data-accent="koralle"] .dark { --primary: oklch(0.74 0.16 32); --ring: oklch(0.74 0.16 32); --primary-foreground: oklch(.17 .03 32); --mv-accent2: oklch(.84 .13 355); --mv-accent3: oklch(.7 .17 60); }
+html:not(.dark)[data-accent="rose"] { --primary: oklch(0.55 0.18 355); --ring: oklch(0.55 0.18 355); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 300); --mv-accent3: oklch(.55 .16 25); }
+html.dark[data-accent="rose"], html[data-accent="rose"] .dark { --primary: oklch(0.74 0.16 355); --ring: oklch(0.74 0.16 355); --primary-foreground: oklch(.17 .03 355); --mv-accent2: oklch(.84 .13 300); --mv-accent3: oklch(.7 .17 25); }
+html:not(.dark)[data-accent="violett"] { --primary: oklch(0.52 0.19 300); --ring: oklch(0.52 0.19 300); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 255); --mv-accent3: oklch(.55 .16 340); }
+html.dark[data-accent="violett"], html[data-accent="violett"] .dark { --primary: oklch(0.72 0.17 300); --ring: oklch(0.72 0.17 300); --primary-foreground: oklch(.17 .03 300); --mv-accent2: oklch(.84 .13 255); --mv-accent3: oklch(.7 .17 340); }
+html:not(.dark)[data-accent="indigo"] { --primary: oklch(0.5 0.18 270); --ring: oklch(0.5 0.18 270); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 225); --mv-accent3: oklch(.55 .16 310); }
+html.dark[data-accent="indigo"], html[data-accent="indigo"] .dark { --primary: oklch(0.7 0.16 270); --ring: oklch(0.7 0.16 270); --primary-foreground: oklch(.17 .03 270); --mv-accent2: oklch(.84 .13 225); --mv-accent3: oklch(.7 .17 310); }
+html:not(.dark)[data-accent="ozean"] { --primary: oklch(0.52 0.15 240); --ring: oklch(0.52 0.15 240); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 200); --mv-accent3: oklch(.55 .16 280); }
+html.dark[data-accent="ozean"], html[data-accent="ozean"] .dark { --primary: oklch(0.74 0.13 240); --ring: oklch(0.74 0.13 240); --primary-foreground: oklch(.17 .03 240); --mv-accent2: oklch(.84 .13 200); --mv-accent3: oklch(.7 .17 280); }
+html:not(.dark)[data-accent="tuerkis"] { --primary: oklch(0.52 0.11 200); --ring: oklch(0.52 0.11 200); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 160); --mv-accent3: oklch(.55 .16 240); }
+html.dark[data-accent="tuerkis"], html[data-accent="tuerkis"] .dark { --primary: oklch(0.78 0.12 200); --ring: oklch(0.78 0.12 200); --primary-foreground: oklch(.17 .03 200); --mv-accent2: oklch(.84 .13 160); --mv-accent3: oklch(.7 .17 240); }
+html:not(.dark)[data-accent="mint"] { --primary: oklch(0.52 0.13 160); --ring: oklch(0.52 0.13 160); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 125); --mv-accent3: oklch(.55 .16 200); }
+html.dark[data-accent="mint"], html[data-accent="mint"] .dark { --primary: oklch(0.79 0.15 160); --ring: oklch(0.79 0.15 160); --primary-foreground: oklch(.17 .03 160); --mv-accent2: oklch(.84 .13 125); --mv-accent3: oklch(.7 .17 200); }
+html:not(.dark)[data-accent="limette"] { --primary: oklch(0.53 0.15 125); --ring: oklch(0.53 0.15 125); --primary-foreground: oklch(.99 0 0); --mv-accent2: oklch(.54 .12 90); --mv-accent3: oklch(.55 .16 165); }
+html.dark[data-accent="limette"], html[data-accent="limette"] .dark { --primary: oklch(0.84 0.17 125); --ring: oklch(0.84 0.17 125); --primary-foreground: oklch(.17 .03 125); --mv-accent2: oklch(.84 .13 90); --mv-accent3: oklch(.7 .17 165); }
+
+/* ───────── Darstellung: Stil ───────── */
+/* Klar: ohne Lichtfelder, Glanz und Glühen – ruhige, flache Flächen */
+html[data-style="klar"] .mv-backdrop::before, html[data-style="klar"] .mv-glow-card::before, html[data-style="klar"] .mv-glow-card::after,
+html[data-style="klar"] .mv-shine, html[data-style="klar"] .blur-3xl { display: none !important; }
+html[data-style="klar"] .mv-cta { box-shadow: none !important; }
+html[data-style="klar"] .mv-cta::before { display: none; }
+html.dark[data-style="klar"] { --mv-glass: rgb(255 255 255 / 0.05); }
+/* Glas: durchscheinende Karten mit Weichzeichner, kräftigere Lichtfelder */
+html:not(.dark)[data-style="glas"] { --mv-glass: oklch(1 0 0 / 0.58); }
+html.dark[data-style="glas"] { --mv-glass: rgb(255 255 255 / 0.07); --mv-line: rgb(255 255 255 / 0.14); }
+html[data-style="glas"] .bg-glass { -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); }
+html:not(.dark)[data-style="glas"] .bg-glass:not(.dark *) { background-color: oklch(1 0 0 / 0.58); }
+html[data-style="glas"] .mv-backdrop::before { opacity: 0.95; }
+html:not(.dark)[data-style="glas"] .mv-backdrop::before { opacity: 0.7; }
+/* Kontrast: kräftige Linien, volle Textfarbe, keine dekorativen Effekte */
+html:not(.dark)[data-style="kontrast"] { --mv-line: oklch(0.3 0.03 255 / 0.38); --mv-line-strong: oklch(0.25 0.03 255 / 0.6); --mv-sunken: oklch(0.95 0.006 250); }
+html.dark[data-style="kontrast"] { --mv-line: rgb(255 255 255 / 0.34); --mv-line-strong: rgb(255 255 255 / 0.6); --mv-glass: rgb(255 255 255 / 0.06); }
+html[data-style="kontrast"] :is(.text-foreground\/60, .text-foreground\/65, .text-foreground\/70, .text-foreground\/75, .text-foreground\/80, .text-foreground\/85) { color: var(--foreground); }
+html[data-style="kontrast"] .mv-backdrop::before, html[data-style="kontrast"] .blur-3xl, html[data-style="kontrast"] .mv-glow-card::before { display: none !important; }
+
+/* ───────── Darstellung: Ecken ───────── */
+html[data-radius="rund"] { --radius: 1.05rem; }
+html[data-radius="kantig"] { --radius: 0.4rem; }
+
+/* ───────── Darstellung: Hintergrund ───────── */
+html[data-bg="ruhig"] .mv-backdrop::before { animation: none !important; }
+html[data-bg="schlicht"] .mv-backdrop::before, html[data-bg="schlicht"] .mv-backdrop::after { display: none; }
+html.dark[data-bg="schlicht"] .mv-backdrop { background: var(--background); }
+html:not(.dark)[data-bg="schlicht"] .mv-backdrop { background: linear-gradient(180deg, oklch(0.985 0.004 250), oklch(0.97 0.006 250)); }
+
+/* ───────── Darstellung: Tiefschwarz (OLED) ───────── */
+html.dark[data-oled="1"] { --background: oklch(0 0 0); --card: oklch(0.13 0 0); --popover: oklch(0.13 0 0); --mv-sunken: rgb(255 255 255 / 0.03); }
+html.dark[data-oled="1"] .mv-backdrop { background: radial-gradient(1100px 600px at 12% -10%, color-mix(in oklch, var(--primary) 10%, transparent), transparent 60%), oklch(0 0 0); }
+
+/* ───────── Darstellung: Schrift ───────── */
+/* @theme inline schreibt die Schrift fest in die Utilities – daher direkt überschreiben */
+html[data-font="system"] :is(body, .font-sans, .font-heading) { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+html[data-font="rund"] :is(body, .font-sans, .font-heading) { font-family: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Segoe UI", system-ui, sans-serif; }
+
+/* Auswahl-Vorschau in den Einstellungen */
+.mv-swatch { transition: transform .2s var(--mv-spring), box-shadow .2s; }
+.mv-swatch[data-on="true"] { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px currentColor; transform: scale(1.08); }
+
+/* 3D nicht verfügbar */
+[data-nogl] { position: relative; }
+[data-nogl]::after { content: attr(data-nogl); position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; text-align: center; font-size: 0.875rem; color: color-mix(in oklch, var(--foreground) 78%, transparent); }
