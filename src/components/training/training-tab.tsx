@@ -648,9 +648,9 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: W
       <DialogContent className="mv-train">
         <DialogHeader><DialogTitle>{t("Stark trainiert!")}</DialogTitle><DialogDescription>{w.title}</DialogDescription></DialogHeader>
         <dl className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Dauer")}</dt><dd className="text-xl font-semibold tabular-nums">{minutes} {t("Min")}</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Arbeitssätze")}</dt><dd className="text-xl font-semibold tabular-nums">{sets}</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Volumen")}</dt><dd className="text-xl font-semibold tabular-nums">{volume.toLocaleString(locale())} kg</dd></div>
+          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Dauer")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{minutes} {t("Min")}</dd></div>
+          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Arbeitssätze")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{sets}</dd></div>
+          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Volumen")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{volume.toLocaleString(locale())} kg</dd></div>
         </dl>
         {splits.length > 0 && <p className="text-sm">{t("Abschnitte")}: {splits.map(mmss).join(" · ")} ({t("gesamt")} {mmss(splits.reduce((a, b) => a + b, 0))})</p>}
         {prs.length > 0 && (

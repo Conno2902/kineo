@@ -31,8 +31,8 @@ export function Segmented<T extends string | number>({ label, value, options, on
             <button
               key={String(o.value)} type="button" aria-pressed={on} onClick={() => onChange(o.value)}
               className={cn(
-                "min-w-0 flex-1 rounded-lg px-2.5 font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                size === "lg" ? "h-11 text-base tabular-nums" : "h-9 text-sm",
+                "min-w-[3.25rem] flex-auto rounded-lg px-2.5 text-center leading-tight font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                size === "lg" ? "min-h-11 py-1.5 text-base tabular-nums" : "min-h-9 py-1.5 text-sm",
                 on ? "bg-primary text-primary-foreground shadow-[0_0_24px_-6px_var(--primary)]" : "text-foreground/85 hover:bg-glass-strong hover:text-foreground",
               )}
             >

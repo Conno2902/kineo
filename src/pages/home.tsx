@@ -681,9 +681,9 @@ function Player({
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" /></Button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <Button variant="outline" className="h-11" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />{tr("Leichter")}</Button>
-              <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
-              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
+              <Button variant="outline" className="flex-col gap-1 px-1 text-xs min-h-12 h-auto py-1.5 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />{tr("Leichter")}</Button>
+              <Button variant="outline" className="flex-col gap-1 px-1 text-xs min-h-12 h-auto py-1.5 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
+              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="flex-col gap-1 px-1 text-xs min-h-12 h-auto py-1.5 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
             </div>
             <div className="grid grid-cols-[1fr_auto] items-end gap-2">
               <Segmented label={tr("Tempo der Animation")} hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
@@ -1382,7 +1382,7 @@ export function HomePage() {
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
-      <nav ref={navRef} aria-label={tr("Bereiche")} className="mv-mainnav fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
+      <nav ref={navRef} aria-label={tr("Bereiche")} className="mv-mainnav fixed inset-x-0 bottom-0 z-30 flex pb-[env(safe-area-inset-bottom)] border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
         <div className="mb-6 hidden flex-col items-center gap-1 md:flex"><BrandMark className="size-12" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
         <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
           className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:w-[76px] md:flex-none md:rounded-xl md:py-3">

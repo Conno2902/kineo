@@ -1276,4 +1276,5 @@ export const UI_EN: Record<string, string> = {
   "Dein Look": "Your look",
   "Stilpakete mit einem Tipp oder einzeln: Akzentfarbe, Stil, Ecken, Hintergrund, Schrift und Tiefschwarz.": "Style packs in one tap, or individually: accent colour, style, corners, background, font and true black.",
   "Die 3D-Ansicht ist auf diesem Gerät oder Browser nicht verfügbar. Die Schritt-Anleitung darunter führt dich durch die Übung.": "The 3D view is not available on this device or browser. The step-by-step guide below walks you through the exercise.",
+  "Der Bereich ist größer als der Bildschirm – wische, um ihn ganz zu sehen.": "This area is larger than the screen – swipe to see all of it.",
 };

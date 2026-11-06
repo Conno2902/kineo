@@ -7,7 +7,10 @@ export type Lang = "de" | "en";
 let LANG: Lang = (() => { try { return localStorage.getItem("movelet:lang") === "en" ? "en" : "de"; } catch { return "de"; } })();
 export const getLang = () => LANG;
 /** Wird beim Rendern der Seite gesetzt; alle Kinder rendern danach in derselben Sprache. */
-export function setLang(l: Lang) { LANG = l; }
+/** Sprache am <html> setzen – nötig für korrekte Silbentrennung und Vorlesen. */
+const syncHtmlLang = () => { try { document.documentElement.lang = LANG; } catch { /* kein DOM */ } };
+syncHtmlLang();
+export function setLang(l: Lang) { LANG = l; syncHtmlLang(); }
 export const locale = () => (LANG === "en" ? "en-GB" : "de-DE");
 
 /** Übersetzt einen deutschen UI-Text. Platzhalter: {name}. */

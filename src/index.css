@@ -653,3 +653,14 @@ html[data-font="rund"] :is(body, .font-sans, .font-heading) { font-family: ui-ro
 /* 3D nicht verfügbar */
 [data-nogl] { position: relative; }
 [data-nogl]::after { content: attr(data-nogl); position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; text-align: center; font-size: 0.875rem; color: color-mix(in oklch, var(--foreground) 78%, transparent); }
+
+/* ───────── Mobil: Texte passen sich an ───────── */
+/* Lange deutsche Wörter trennen statt überlaufen; keine seitliche Verschiebung der ganzen Seite */
+body { overflow-x: clip; }
+:is(h1, h2, h3, h4, p, li, label, legend, dd, dt, td, th, button, a, [role="radio"], [role="tab"]) { overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+@media (max-width: 639px) {
+  .mv-page-title { font-size: clamp(1.4rem, 6.4vw, 1.625rem); line-height: 1.12; }
+  .mv-section-title { font-size: 1.05rem; }
+  /* Zahlen und Kennzahlen dürfen nicht trennen */
+  .tabular-nums { hyphens: manual; }
+}

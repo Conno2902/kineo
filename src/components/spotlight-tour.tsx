@@ -88,6 +88,9 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [vw, setVw] = useState(() => window.innerWidth);
+  const [vh, setVh] = useState(() => window.innerHeight);
+  const [cardH, setCardH] = useState(220);
+  const [dock, setDock] = useState<"top" | "bottom">("bottom");
   const cardRef = useRef<HTMLDivElement>(null);
   const tour = id ? TOURS[id] : null;
   const steps = tour?.steps ?? [];
@@ -99,20 +102,42 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
     if (step.tab) onShowTab(step.tab);
     setRect(null);
     let raf = 0; let alive = true;
+    let resetMargin: number | undefined;
     const t0 = window.setTimeout(() => {
       const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
-      if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      const W = window.innerWidth, H = window.innerHeight;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (W < 640) {
+          // Mobil: Karte liegt unten – außer das Ziel klebt fest im unteren Bildschirmteil (z. B. Navigationsleiste)
+          let fixed = false;
+          for (let n: HTMLElement | null = el; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).position === "fixed") { fixed = true; break; }
+          const d = fixed && r.top + r.height / 2 > H / 2 ? "top" : "bottom";
+          setDock(d);
+          if (!fixed) {
+            // Ziel in den Bereich scrollen, den die Karte frei lässt; zu große Bereiche ab ihrem Anfang zeigen
+            const ch = cardRef.current?.offsetHeight ?? 220;
+            const region = H - ch - 40;
+            const top = d === "top" ? ch + 28 : 16;
+            el.style.scrollMarginTop = `${r.height < region ? top + (region - r.height) / 2 : top}px`;
+            el.scrollIntoView({ block: "start", behavior: "smooth" });
+            resetMargin = window.setTimeout(() => { el.style.scrollMarginTop = ""; }, 900);
+          }
+        } else el.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
       const track = () => {
         if (!alive) return;
         const e = step.target ? document.querySelector<HTMLElement>(step.target) : null;
         const r = e?.getBoundingClientRect();
         setRect(r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null);
         setVw(window.innerWidth);
+        setVh(window.innerHeight);
+        if (cardRef.current) setCardH(cardRef.current.offsetHeight);
         raf = window.requestAnimationFrame(track);
       };
       track();
     }, step.tab ? 380 : 60);
-    return () => { alive = false; window.clearTimeout(t0); window.cancelAnimationFrame(raf); };
+    return () => { alive = false; window.clearTimeout(t0); window.clearTimeout(resetMargin); window.cancelAnimationFrame(raf); };
   }, [step, onShowTab]);
   useLayoutEffect(() => { cardRef.current?.focus(); }, [i, id]);
   const close = () => { onClose(); setI(0); };
@@ -120,13 +145,25 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
   const prev = () => setI(Math.max(0, i - 1));
   if (!id || !step) return null;
 
-  const pad = 8;
-  const hole = rect ? { x: Math.max(4, rect.x - pad), y: Math.max(4, rect.y - pad), w: Math.min(rect.w + pad * 2, vw - 8), h: rect.h + pad * 2 } : null;
   const mobile = vw < 640;
+  const pad = mobile ? 6 : 8;
+  // Sichtbarer Bereich neben der Karte (mobil): das Spotlight wird darauf begrenzt, damit es nie unter der Karte oder außerhalb liegt
+  const regTop = mobile && dock === "top" ? cardH + 24 : 4;
+  const regBottom = mobile && dock === "bottom" ? vh - cardH - 20 : vh - 4;
+  let hole: Rect | null = null;
+  let clipped = false;
+  if (rect) {
+    const x = Math.max(4, rect.x - pad), w = Math.min(rect.w + pad * 2, vw - 8);
+    const y0 = rect.y - pad, y1 = rect.y + rect.h + pad;
+    const y = Math.max(regTop, y0), yEnd = Math.min(regBottom, y1);
+    clipped = y0 < regTop - 2 || y1 > regBottom + 2;
+    hole = yEnd - y > 16 ? { x, y, w, h: yEnd - y } : null;
+  }
   const cardW = Math.min(360, vw - 24);
-  const vh = window.innerHeight;
   let style: React.CSSProperties;
-  if (!hole || mobile) style = mobile ? { left: 12, right: 12, bottom: 12 } : { left: `calc(50% - ${cardW / 2}px)`, top: "calc(50% - 140px)", width: cardW };
+  if (!hole || mobile) style = mobile
+    ? { left: 10, right: 10, maxHeight: "46vh", ...(dock === "top" ? { top: 10 } : { bottom: "calc(10px + env(safe-area-inset-bottom))" }) }
+    : { left: `calc(50% - ${cardW / 2}px)`, top: "calc(50% - 140px)", width: cardW };
   else {
     const below = hole.y + hole.h + 14, spaceBelow = vh - below, aboveTop = hole.y - 14;
     const left = Math.min(Math.max(12, hole.x + hole.w / 2 - cardW / 2), vw - cardW - 12);
@@ -144,22 +181,23 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
       ) : <div className="fixed inset-0 bg-[oklch(0.12_0.02_260/0.62)] backdrop-blur-[2px]" />}
       <div className="fixed inset-0" onClick={(e) => e.stopPropagation()} />
       <div ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" key={`${id}-${i}`}
-        className="mv-tour-card fixed z-[71] overflow-hidden rounded-3xl border border-line bg-background p-5 shadow-2xl outline-none" style={style}>
+        className={cn("mv-tour-card fixed z-[71] overflow-y-auto overscroll-contain rounded-3xl border border-line bg-background shadow-2xl outline-none", mobile ? "p-4" : "p-5")} style={style}>
         <span className="pointer-events-none absolute -right-14 -top-16 size-44 rounded-full bg-primary opacity-25 blur-3xl" aria-hidden="true" />
         <div className="relative flex items-center gap-3">
           {id === "app" && i === 0 ? <BrandMark className="size-11" /> : (
-            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-white shadow-lg" aria-hidden="true"><Icon className="size-5" /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-2xl sm:size-11 bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-white shadow-lg" aria-hidden="true"><Icon className="size-5" /></span>
           )}
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground/70">{t(tour!.title)} · {t("Schritt {a} von {b}", { a: i + 1, b: steps.length })}</p>
             <h2 id="tour-title" className="text-lg font-semibold leading-tight tracking-tight">{t(step.title, { brand })}</h2>
           </div>
         </div>
-        <p id="tour-text" className="relative mt-3 text-[15px] leading-relaxed text-foreground/85">{t(step.text, { brand })}</p>
-        <div className="relative mt-4 h-1 overflow-hidden rounded-full bg-track" aria-hidden="true">
+        <p id="tour-text" className="relative mt-2.5 text-sm leading-relaxed text-foreground/85 sm:mt-3 sm:text-[15px]">{t(step.text, { brand })}</p>
+        {clipped && hole && <p className="relative mt-2 text-xs font-medium text-primary">{t("Der Bereich ist größer als der Bildschirm – wische, um ihn ganz zu sehen.")}</p>}
+        <div className="relative mt-3 h-1 overflow-hidden rounded-full bg-track sm:mt-4" aria-hidden="true">
           <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${((i + 1) / steps.length) * 100}%` }} />
         </div>
-        <div className="relative mt-4 flex items-center justify-between gap-2">
+        <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2 sm:mt-4">
           <Button variant="ghost" size="sm" onClick={close}>{t("Überspringen")}</Button>
           <div className="flex gap-2">
             {i > 0 && <Button variant="outline" size="sm" onClick={prev}>{t("Zurück")}</Button>}
