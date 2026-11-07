@@ -3,6 +3,7 @@ import { ALL_GEQUIP, type GEquip, type HyroxDiv } from "@/data/gym";
 import type { GFocus, GGoal, GIntensity, GymSession, Workout } from "@/lib/gym-gen";
 import type { Block, ErgBench, Readiness, SavedWorkout } from "@/lib/gym-plan";
 import type { Studio } from "@/lib/gym-studio";
+import type { Assessment, Profile } from "@/lib/gym-tests";
 
 export interface GymPrefs { goal: GGoal; focus: GFocus | "auto"; minutes: number; intensity: GIntensity; equipment: GEquip[]; hyroxDiv: HyroxDiv; variants?: Partial<Record<GGoal, string>>; erg?: ErgBench; absFinisher?: boolean; mobPrep?: boolean }
 export interface GymStore {
@@ -18,6 +19,9 @@ export interface GymStore {
   body?: BodyEntry[];
   /** Körpergröße in cm (optional, für Taille-zu-Größe) */
   heightCm?: number;
+  /** Leistungs-Checks (neuester zuletzt) und optionales Profil für Normwerte */
+  tests?: Assessment[];
+  profile?: Profile;
 }
 export interface BodyEntry { d: string; waist?: number; weight?: number }
 export const GYM_DEFAULT: GymStore = { sessions: [], prefs: { goal: "aufbau", focus: "auto", minutes: 60, intensity: "normal", equipment: ALL_GEQUIP, hyroxDiv: "open_m" } };

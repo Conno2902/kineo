@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Eyebrow, Panel, Segmented, Toggle, ToggleGroupField } from "@/components/movelet-ui";
 import { ExerciseDetail, ExercisePhoto, GymLibrary } from "@/components/training/exercise-visual";
-import { MuscleExplorer, ProgressChart } from "@/components/training/gym-extras";
+import { MuscleExplorer } from "@/components/training/gym-extras";
 import { FocusPlayer } from "@/components/training/focus-player";
 import { ACTIVE_KEY, gName, itemDetail, itemEx, itemLabel, mmss, readActive, say, vibrate, type Active } from "@/components/training/training-shared";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
@@ -21,6 +21,9 @@ import { BlockPanel, ErgBenchFields, ReadinessStrip, SavedWorkouts } from "@/com
 import { GymScheduler } from "@/components/training/gym-scheduler";
 import { StudioProfile } from "@/components/training/studio-profile";
 import { SixpackPanel } from "@/components/training/sixpack-panel";
+import { AnalysisPanel } from "@/components/training/analysis-panel";
+import { AssessmentPanel } from "@/components/training/assessment";
+import { testDue } from "@/lib/gym-tests";
 import { fitWorkout, studioOf } from "@/lib/gym-studio";
 import { t, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -159,6 +162,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             <Eyebrow>{t("Empfohlen für heute")}</Eyebrow>
             <p className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">{recoText}</p>
             <p className="mt-1 text-sm text-foreground/80">{phase ? `${t("Block")}: ${phase.label} · ` : ""}{sugg.reason}</p>
+            {gym.sessions.length >= 3 && testDue(gym.tests).due && (
+              <button type="button" onClick={() => setSub("verlauf")} className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                {gym.tests?.length ? t("Leistungs-Check fällig – zeig, was du draufhast") : t("Mach deinen ersten Leistungs-Check")}
+              </button>
+            )}
             {restricted && <p className="mt-2 rounded-lg border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 px-3 py-2 text-xs">{t("Laut Gesundheits-Check: nur lockere Einheiten, kein HIIT und keine Hyrox-Simulation – bitte vorher ärztlich abklären.")}</p>}
             {!gym.health && <p className="mt-2 text-xs text-foreground/75">{t("Vor dem ersten Training fragt Kineo einmalig 7 kurze Gesundheitsfragen.")}</p>}
             <Button className="mv-cta mt-4 h-14 w-full rounded-2xl text-lg sm:w-auto sm:px-8" onClick={() => { if (!needHealth()) start(build()); }}>
@@ -311,9 +319,13 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       {sub === "verlauf" && (
         <div className="mv-sub-in space-y-4">
           <WeekPanel sessions={gym.sessions} />
+          <AssessmentPanel tests={gym.tests ?? []} profile={gym.profile} sessions={gym.sessions} restricted={restricted}
+            weight={[...(gym.body ?? [])].reverse().find((b) => b.weight != null)?.weight}
+            onSave={(a, pr) => { setGym((g) => ({ ...g, tests: [...(g.tests ?? []), a].slice(-24), profile: pr })); toast.success(t("Leistungs-Check gespeichert")); }}
+            onGoal={(g, v) => { setPrefs({ goal: g, variants: v ? { ...prefs.variants, [g]: v } : prefs.variants }); setSub("start"); window.scrollTo({ top: 0 }); }} />
           <SixpackPanel sessions={gym.sessions} body={gym.body ?? []} heightCm={gym.heightCm} onStart={createSixpack}
             onBody={(b) => setGym((g) => ({ ...g, body: b }))} onHeight={(h) => setGym((g) => ({ ...g, heightCm: h }))} />
-          <ProgressChart sessions={gym.sessions} />
+          <AnalysisPanel sessions={gym.sessions} />
           <HistoryPanel sessions={gym.sessions} onDelete={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((s) => s.at !== at) }))} />
           <p className="text-xs text-foreground/65">{t("Grundlagen: ACSM Position Stand 2026 zum Krafttraining (alle großen Muskelgruppen mindestens 2× pro Woche; ≥10 Sätze pro Muskel und Woche für Muskelaufbau), Meta-Analyse zu HIIT (Milanović 2015), Hyrox-Regelwerk 25/26. Inhalte sind ein Entwurf und ersetzen keine Trainerbetreuung.")}</p>
         </div>
