@@ -1,0 +1,39 @@
+// Gemeinsame Helfer für Trainingsbereich und Fokus-Player.
+import { beep, speak } from "@/lib/coach";
+import { t, getLang } from "@/i18n";
+import { gById, type GymEx } from "@/data/gym";
+import type { WItem, Workout } from "@/lib/gym-gen";
+
+export const ACTIVE_KEY = "movelet:gymActive";
+export interface Active { w: Workout; idx: number; startedAt: number }
+export const readActive = (): Active | null => { try { const a = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "null"); return a && a.w && Array.isArray(a.w.items) ? a : null; } catch { return null; } };
+
+export const gName = (ex?: GymEx) => (ex ? (getLang() === "en" ? ex.en : ex.de) : "");
+export const gCue = (ex?: GymEx) => (ex ? (getLang() === "en" ? ex.cueEn : ex.cueDe) : "");
+export const mmss = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.floor(Math.max(0, sec) % 60)).padStart(2, "0")}`;
+
+/* Rückmeldung: Vibration, Töne, Coach-Stimme – jeweils abschaltbar */
+const pref = (k: string, def: "1" | "0") => { try { return (localStorage.getItem(k) ?? def) !== "0"; } catch { return def === "1"; } };
+export const soundOn = () => pref("movelet:sound", "1");
+export const coachOn = () => pref("movelet:gymCoach", "1");
+export const setPref = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* voll */ } };
+export const vibrate = (p: number | number[]) => { if (!pref("movelet:haptics", "1")) return; try { navigator.vibrate?.(p); } catch { /* nicht unterstützt */ } };
+export const sound = (f: number, ms: number) => { if (soundOn()) beep(f, ms); };
+export const say = (text: string) => { if (coachOn()) speak(text); };
+
+export const itemEx = (it: WItem) => (it.kind === "timed" ? (it.exIds[0] ? gById(it.exIds[0]) : undefined) : gById(it.exId));
+export function itemLabel(it: WItem) {
+  if (it.kind === "sets") return gName(gById(it.exId));
+  if (it.kind === "timed") return it.title;
+  return `${it.runM} m + ${gName(gById(it.exId))}`;
+}
+export function itemDetail(it: WItem) {
+  if (it.kind === "sets") {
+    const w = it.sets.filter((s) => !s.warm).length; const ex = gById(it.exId);
+    return ex?.unit === "sek" ? t("{s} × {lo}–{hi} s", { s: w, lo: it.lo, hi: it.hi }) : t("{s} × {lo}–{hi} Wdh. · Pause {p}", { s: w, lo: it.lo, hi: it.hi, p: mmss(it.rest) }) + (it.suggestKg ? ` · ${it.suggestKg} kg` : "");
+  }
+  if (it.kind === "timed") return it.rounds > 1 ? t("{r} × {w} s / {p} s", { r: it.rounds, w: it.workSec, p: it.restSec }) : mmss(it.workSec);
+  return `${it.amount} ${it.unit}${it.load ? ` · ${it.load}` : ""}`;
+}
+/** Ist ein Abschnitt erledigt? */
+export const itemDone = (it: WItem) => (it.kind === "sets" ? it.sets.every((s) => s.done) : it.kind === "station" ? !!it.done : false);

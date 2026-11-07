@@ -39,6 +39,241 @@ const PREVIEW_TOKEN_RE = /\/v1\/preview\/[^/\s"'\\]+/g;
 const scrubPreviewToken = (s: string): string =>
   s.replace(PREVIEW_TOKEN_RE, "/v1/preview/<token>");
 
+// Boot-stage tracker parent channel. A copy of `COWORK_PARENT_ORIGINS` in
+// src/lib/cowork-parent-transport.ts, because this file is refreshed into
+// existing apps on its own and cannot import app source; a container test pins
+// the two lists equal, so adding a host fails until both are updated.
+export const BOOT_STAGE_PARENT_ORIGINS: readonly string[] = [
+  "https://agentbuilder.local.microsoft.com:44300",
+  "http://localhost:44300",
+  "https://local.loop.microsoft.com:8080",
+  "https://m365.cloud.microsoft",
+  "https://copilot.cloud.microsoft",
+  "https://m365copilotapp.svc.cloud.microsoft",
+  "https://cr.m365copilotapp.svc.cloud.microsoft",
+  "https://www.microsoft365.com",
+  "https://outlook.office.com",
+];
+export const BOOT_STAGE_MESSAGE_TYPE = "aether-boot-stage";
+// A missing named export is a SyntaxError in every engine, worded per engine:
+// V8 "does not provide an export named", SpiderMonkey "import not found",
+// JavaScriptCore "Importing binding name ... is not found".
+export const MISSING_EXPORT_PATTERN =
+  /does not provide an export named|import not found|Importing binding name/;
+
+// A classic inline script, prepended to <head> of the dev index.html, so it
+// runs before any module script: a module-graph LINK failure (missing export,
+// browser-side syntax error) and a failed module fetch (Vite answers a
+// transform or resolve failure with a 500 on the importer) happen before
+// console-capture.ts has evaluated, so nothing else in the page can see them
+// and the preview stays blank. The tracker records the boot stages on
+// window.__aetherBoot, posts each stage to the Cowork host as a fixed-vocabulary
+// envelope (stage, category, status, counts; never a message, path or URL),
+// and POSTs a boot failure, with its details, to the app root's __dev/console so it lands in
+// .browser-errors.log. Only failures before #root first renders are reported,
+// at most one per page load; a runtime throw is left to console-capture.ts,
+// which is installed by then and already logs it, and a module status that does
+// not point at app source (502, 503, 504) is staged but not logged.
+//
+// String.raw keeps the regex backslashes literal; the body may use no backtick
+// and no dollar-brace beyond the three constant interpolations.
+export const BOOT_STAGE_TRACKER_SCRIPT = String.raw`
+(function () {
+  if (window.__aetherBoot) return;
+  var ORIGINS = ${JSON.stringify(BOOT_STAGE_PARENT_ORIGINS)};
+  var TYPE = ${JSON.stringify(BOOT_STAGE_MESSAGE_TYPE)};
+  var TOKEN_RE = /\/v1\/preview\/[^\/\s"'\\]+/g;
+  var MESSAGE_CAP = 2000;
+  var MODULES_CAP = 5;
+  var boot = { stages: [], error: null };
+  window.__aetherBoot = boot;
+  // Large apps fetch more than the default 250 resources before a late failure.
+  try { if (performance.setResourceTimingBufferSize) performance.setResourceTimingBufferSize(4096); } catch (e) {}
+  var own = Object.prototype.hasOwnProperty;
+  var embedded = window.parent !== window;
+  var rendered = false;
+  var failed = false;
+  function scrub(s) { return String(s).replace(TOKEN_RE, '/v1/preview/<token>'); }
+  function cap(s) { return s == null ? null : String(s).slice(0, MESSAGE_CAP); }
+  function pathOf(url) {
+    try { var u = new URL(url, location.href); return scrub(u.pathname + u.search); }
+    catch (e) { return scrub(url); }
+  }
+  function stage(name, fields) {
+    for (var i = 0; i < boot.stages.length; i++) if (boot.stages[i].stage === name) return;
+    var rec = { stage: name, t: Math.round(performance.now()) };
+    var msg = { type: TYPE, v: 1, stage: name, t: rec.t };
+    for (var k in fields) if (own.call(fields, k)) { rec[k] = fields[k]; msg[k] = fields[k]; }
+    boot.stages.push(rec);
+    if (!embedded) return;
+    for (var j = 0; j < ORIGINS.length; j++) {
+      try { window.parent.postMessage(msg, ORIGINS[j]); } catch (e) {}
+    }
+  }
+  function moduleEntries() {
+    var out = [];
+    var list = performance.getEntriesByType ? performance.getEntriesByType('resource') : [];
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (e.initiatorType !== 'script' && e.initiatorType !== 'other') continue;
+      var u;
+      try { u = new URL(e.name); } catch (err) { continue; }
+      if (u.origin !== location.origin || u.pathname.indexOf('/__dev/') >= 0) continue;
+      out.push(e);
+    }
+    return out;
+  }
+  function failedStatus(e) { return typeof e.responseStatus === 'number' && e.responseStatus >= 400; }
+  // The proxy accepts the console POST only at the app root, and a nested
+  // client route makes './__dev/console' resolve below it; Vite's injected
+  // client script sits at the app root, so its URL locates the endpoint.
+  function consoleUrl() {
+    var vc = document.querySelector('script[type="module"][src*="/@vite/client"]');
+    if (vc && vc.src) return vc.src.slice(0, vc.src.indexOf('@vite/client')) + '__dev/console';
+    return './__dev/console';
+  }
+  function post(entry) {
+    try {
+      fetch(consoleUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: scrub(JSON.stringify(entry)),
+        keepalive: true
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  // Reads #root itself rather than trusting the observer, which has not run yet
+  // when a module renders and throws in the same task.
+  function hasRendered() {
+    if (rendered) return true;
+    var root = document.getElementById('root');
+    if (root && root.children.length) { onRendered(); return true; }
+    return false;
+  }
+  // A parse or link failure is raised before any code runs, so its error has
+  // no call frames; a SyntaxError thrown by running code (JSON.parse, RegExp)
+  // carries V8's "    at" or SpiderMonkey/JSC's "@url:line:col" frames.
+  function thrownByCode(err) {
+    var s = err && err.stack ? String(err.stack) : '';
+    return /\n\s+at |@\S*:\d+:\d+/.test(s);
+  }
+  function fail(category, detail, logIt) {
+    if (failed || hasRendered()) return null;
+    failed = true;
+    boot.error = { category: category, detail: detail };
+    stage('error', { category: category });
+    if (!logIt) return null;
+    return function () {
+      var entry = { kind: 'boot.error', category: category };
+      for (var k in detail) if (own.call(detail, k)) entry[k] = detail[k];
+      entry.time = Date.now();
+      entry.url = location.href;
+      post(entry);
+    };
+  }
+  // The runtime's JSON error layer wraps an untyped 5xx body as
+  // {"error":{"details":{"original_error": <Vite's HTML>}}}.
+  function viteErrorMessage(text) {
+    try {
+      var env = JSON.parse(text);
+      var orig = env && env.error && env.error.details && env.error.details.original_error;
+      if (typeof orig === 'string') text = orig;
+    } catch (e) {}
+    var m = /const error = (\{.*\})\s*\n/.exec(text);
+    if (!m) return null;
+    try { var o = JSON.parse(m[1]); return typeof o.message === 'string' ? o.message : null; }
+    catch (e) { return null; }
+  }
+  function onModuleFetchFailed(src) {
+    var bad = [];
+    var all = moduleEntries();
+    var dropped = false;
+    for (var i = 0; i < all.length; i++) {
+      if (failedStatus(all[i])) bad.push(all[i]);
+      else if (all[i].responseStatus === 0) dropped = true;
+    }
+    var first = bad[0];
+    var detail = { message: null, modules: [] };
+    for (var j = 0; j < bad.length && j < MODULES_CAP; j++) {
+      detail.modules.push({ path: pathOf(bad[j].name), status: bad[j].responseStatus });
+    }
+    // No failed fetch: the dev server's SPA fallback answered the script with
+    // index.html (200), which the browser refused as a module.
+    if (!bad.length && src) {
+      var es = performance.getEntriesByName ? performance.getEntriesByName(src) : [];
+      var last = es[es.length - 1];
+      detail.modules.push({ path: pathOf(src), status: last && typeof last.responseStatus === 'number' ? last.responseStatus : null });
+    }
+    var compile = !!first && first.responseStatus === 500;
+    // Only a 404, a 500 or the SPA fallback points at app source. Any other
+    // status (the proxy's 504 read timeout and 503 transport fault, a 502 or
+    // 504 during dependency pre-bundling) and a connection the network dropped
+    // (Chromium records it with status 0) are staged to the parent but not
+    // logged, so they cannot fail the deploy gate of an app with no fault.
+    var logIt = first ? first.responseStatus === 404 || compile : !dropped;
+    var send = fail(compile ? 'compile_error' : 'module_fetch_failed', detail, logIt);
+    if (!send) return;
+    if (!compile) { send(); return; }
+    fetch(first.name, { cache: 'no-store' })
+      .then(function (r) { return r.text(); })
+      .then(function (t) { detail.message = cap(viteErrorMessage(t)); }, function () {})
+      .then(send);
+  }
+  window.addEventListener('error', function (ev) {
+    if (failed || hasRendered()) return;
+    var t = ev.target;
+    if (t && t !== window && t.tagName === 'SCRIPT') {
+      var sameOrigin = false;
+      try { sameOrigin = new URL(t.src, location.href).origin === location.origin; } catch (e) {}
+      if (t.type === 'module' && sameOrigin) setTimeout(function () { onModuleFetchFailed(t.src); }, 0);
+      return;
+    }
+    if (typeof ErrorEvent === 'undefined' || !(ev instanceof ErrorEvent)) return;
+    var msg = String(ev.message || '');
+    var where = {
+      message: cap(msg),
+      file: ev.filename ? pathOf(ev.filename) : null,
+      line: ev.lineno || null,
+      col: ev.colno || null
+    };
+    var send;
+    if (${MISSING_EXPORT_PATTERN.toString()}.test(msg)) send = fail('missing_export', where, true);
+    else if (/SyntaxError/.test(msg) && !thrownByCode(ev.error)) send = fail('syntax_error', where, true);
+    else send = fail('runtime_throw', where, false);
+    if (send) send();
+  }, true);
+  stage('html');
+  function onRendered() {
+    if (rendered) return;
+    rendered = true;
+    stage('root_rendered');
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var scripts = document.querySelectorAll('script[type="module"][src]');
+    for (var i = 0; i < scripts.length; i++) {
+      var src = scripts[i].src;
+      if (src.indexOf('/@vite/') >= 0) continue;
+      var es = performance.getEntriesByName ? performance.getEntriesByName(src) : [];
+      var e = es[es.length - 1];
+      if (e) stage('entry_fetched', { status: typeof e.responseStatus === 'number' ? e.responseStatus : null });
+      break;
+    }
+    var root = document.getElementById('root');
+    if (!root) return;
+    if (root.children.length) { onRendered(); return; }
+    var mo = new MutationObserver(function () {
+      if (root.children.length) { mo.disconnect(); onRendered(); }
+    });
+    mo.observe(root, { childList: true });
+  });
+  window.addEventListener('load', function () {
+    var all = moduleEntries();
+    var bad = 0;
+    for (var i = 0; i < all.length; i++) if (failedStatus(all[i])) bad++;
+    stage('modules_fetched', { count: all.length, failed: bad });
+  });
+})();`;
+
 interface PendingChange {
   file: string;
   isCSS: boolean;
@@ -1144,6 +1379,11 @@ export default function devReload(
             injectTo: "head",
             attrs: { type: "module" },
             children: script,
+          },
+          {
+            tag: "script",
+            injectTo: "head-prepend",
+            children: BOOT_STAGE_TRACKER_SCRIPT,
           },
         ],
       };

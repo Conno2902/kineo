@@ -3,7 +3,7 @@ import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  Activity, BookOpen, CalendarClock, Command, Compass, Dumbbell, Flame, Heart, ListChecks, Mic, Navigation, PartyPopper, Rocket, Sparkles, Target, Timer, TrendingUp, UserRound, Zap,
+  Activity, BookOpen, CalendarClock, Command, Compass, Dumbbell, Flame, Heart, ListChecks, Navigation, PartyPopper, Rocket, Sparkles, Target, Timer, TrendingUp, UserRound, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
@@ -57,20 +57,16 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: '[data-tour="fs-series"]', icon: Flame, title: "Serien und Aktivität", text: "Arbeitstage in Folge und deine letzten 12 Wochen auf einen Blick." },
   ] },
   training: { title: "Training", steps: [
-    { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Empfehlung für heute", text: "Kineo schlägt passend zu deiner Erholung einen Schwerpunkt vor. „Sofort starten“ – fertig." },
-    { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Vier Tipps zu Schlaf, Muskeln, Kopf und Energie – an schlechten Tagen kürzt Kineo Sätze und lässt mehr Reserve." },
-    { target: '[data-tour="tr-block"]', icon: CalendarClock, title: "Trainingsblock", text: "Plane 4–6 Wochen mit Steigerung und Entlastungswoche – oder trage deinen Hyrox-Termin ein, dann plant Kineo rückwärts." },
-    { target: '[data-tour="tr-sched"]', icon: CalendarClock, title: "Studio-Termine", text: "Kineo findet freie Fenster in Outlook und verteilt deine Einheiten mit Erholung dazwischen – Eintrag per Klick." },
-    { target: '[data-tour="tr-config"]', icon: Dumbbell, title: "Workout zusammenstellen", text: "Ziel, Dauer, Intensität, Format und Geräte wählen. „Workout erstellen“ zeigt eine Vorschau, die du anpassen kannst." },
-    { target: '[data-tour="tr-muscles"]', icon: Target, title: "Muskel-Explorer", text: "Tippe einen Muskel an: passende Übungen, dein Wochenvolumen und ein Fokus-Workout mit einem Klick." },
-    { target: '[data-tour="tr-library"]', icon: BookOpen, title: "Übungsbibliothek", text: "Alle Studio-Übungen mit Foto-Ablauf, Muskelkarte und Schritt-Anleitung." },
-    { target: '[data-tour="tr-chart"]', icon: TrendingUp, title: "Kraftentwicklung", text: "Deine geschätzte Maximalkraft je Übung über die Zeit – Punkte antippen für Details." },
+    { target: '[data-tour="tr-subnav"]', icon: Compass, title: "Vier Bereiche", text: "Start zum Trainieren, Planen für Block und Termine, Übungen mit Bibliothek und Muskel-Explorer, Verlauf mit Kraftkurven." },
+    { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Ein Tipp genügt", text: "Kineo schlägt passend zu deiner Erholung ein Workout vor. „Sofort starten“ – und los." },
+    { target: '[data-tour="tr-config"]', icon: Dumbbell, title: "Selbst zusammenstellen", text: "Ziel, Zeit und Tagesform antippen – mehr braucht es nicht. Feinheiten wie Format und Geräte stecken unter „Mehr Optionen“." },
+    { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Müde? Dann kürzt Kineo Sätze und lässt mehr Reserve. Richtig fit? Volles Programm." },
   ] },
   player: { title: "Training läuft", steps: [
-    { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Start- und Endposition im Wechsel, darunter die beanspruchten Muskeln und die Schritte." },
-    { target: '[data-tour="tr-sets"]', icon: ListChecks, title: "Sätze erfassen", text: "Gewicht und Wiederholungen mit + und − einstellen, Reserve antippen, abhaken. Danach startet die Satzpause automatisch." },
-    { target: '[data-tour="tr-plates"]', icon: Dumbbell, title: "Scheibenrechner", text: "Zeigt, welche Scheiben pro Seite auf die Stange gehören." },
-    { target: '[data-tour="tr-voice"]', icon: Mic, title: "Freihändig per Sprache", text: "Sag „fertig“, „weiter“, „zurück“, „Pause“ oder „Start“ – ohne das Handy anzufassen." },
+    { target: '[data-tour="tr-progress"]', icon: ListChecks, title: "Immer im Blick", text: "Oben siehst du den Fortschritt aller Übungen und die Zeit. Rechts: Töne, Coach-Stimme, Sprachsteuerung und der Ablauf." },
+    { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Start- und Endposition im Wechsel. Das i-Symbol öffnet Anleitung, Muskelkarte, Scheibenrechner und Tauschen." },
+    { target: '[data-tour="tr-sets"]', icon: Dumbbell, title: "Aktueller Satz", text: "Gewicht und Wiederholungen mit großen + und − anpassen. Optional: wie viele noch gegangen wären." },
+    { target: '[data-tour="tr-done"]', icon: Zap, title: "Ein großer Knopf", text: "„Satz geschafft“ – danach läuft die Pause im Vollbild, die Coach-Stimme sagt den nächsten Satz an. Wischen wechselt die Übung." },
   ] },
   profil: { title: "Profil", steps: [
     { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Alles auf einer Seite", text: "Springe direkt zu Einstellungen, Arbeitstag, Daten oder Smartphone." },

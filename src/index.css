@@ -740,3 +740,33 @@ body { overflow-x: clip; }
 .mv-splash-calm .mv-splash-scene, .mv-splash-calm .mv-splash-layer, .mv-splash-calm .mv-splash-ui { transform: none !important; }
 .mv-splash-calm .mv-splash-far { transform: scale(1) !important; }
 @media (prefers-reduced-motion: reduce) { .mv-splash-plate img, .mv-splash-person img, .mv-splash-aura, .mv-splash-rays { animation: none; } }
+
+/* ───────── Fokus-Player (Training) ───────── */
+.mv-player { height: 100dvh; }
+.mv-player::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s ease, background .6s ease; }
+.mv-player-work::before { opacity: 1; background: radial-gradient(120% 70% at 50% 30%, color-mix(in oklch, var(--primary) 26%, transparent), transparent 70%); animation: mv-work-glow 1.6s ease-in-out infinite alternate; }
+.mv-player-rest::before { opacity: 1; background: radial-gradient(120% 70% at 50% 30%, oklch(.62 .12 230 / .28), transparent 70%); }
+@keyframes mv-work-glow { to { filter: brightness(1.25); } }
+.mv-player-in { animation: mv-player-in .38s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes mv-player-in { from { opacity: 0; transform: translateX(18px); } }
+.mv-sub-in { animation: mv-player-in .3s cubic-bezier(.2,.8,.2,1) both; }
+.mv-sheet-in { animation: mv-sheet-in .34s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes mv-sheet-in { from { transform: translateY(24px); opacity: 0; } }
+.mv-rest-in { animation: mv-rest-in .35s ease-out both; }
+@keyframes mv-rest-in { from { opacity: 0; transform: scale(1.03); } }
+.mv-count-pop { animation: mv-count-pop .9s cubic-bezier(.2,1.4,.4,1) both; text-shadow: 0 0 40px color-mix(in oklch, var(--primary) 60%, transparent); }
+@keyframes mv-count-pop { from { opacity: 0; transform: scale(2.2); } 60% { opacity: 1; transform: scale(1); } to { opacity: .2; transform: scale(.85); } }
+.mv-set-pop { animation: mv-set-pop .45s cubic-bezier(.2,1.3,.4,1) both; }
+@keyframes mv-set-pop { from { transform: scale(.96); opacity: .4; } }
+.mv-pulse-soft { animation: mv-pulse-soft 1.6s ease-in-out infinite; }
+@keyframes mv-pulse-soft { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .mv-player-in, .mv-sub-in, .mv-sheet-in, .mv-rest-in, .mv-count-pop, .mv-set-pop, .mv-pulse-soft, .mv-player-work::before { animation: none !important; }
+}
+html.mv-reduce :is(.mv-player-in, .mv-sub-in, .mv-sheet-in, .mv-rest-in, .mv-count-pop, .mv-set-pop, .mv-pulse-soft) { animation: none !important; }
+
+/* Konfetti zum Trainingsabschluss */
+.mv-confetti span { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; opacity: 0; animation: mv-confetti linear forwards; }
+@keyframes mv-confetti { 0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); } 100% { opacity: 0; transform: translate3d(var(--dx, 0), 420px, 0) rotate(calc(var(--r, 180deg) + 540deg)); } }
+@media (prefers-reduced-motion: reduce) { .mv-confetti { display: none; } }
+html.mv-reduce .mv-confetti { display: none; }
