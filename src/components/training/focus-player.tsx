@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2,
+  Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,8 +17,10 @@ import { stopSpeaking } from "@/lib/coach";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
-import { gById, type GEquip } from "@/data/gym";
-import { alternatives, lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
+import { gById, GEQUIP_LABEL, MOB, type GEquip } from "@/data/gym";
+import { getLang } from "@/i18n";
+import { fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
+import { lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
 import { coachOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, setPref, sound, soundOn, vibrate, type Active } from "@/components/training/training-shared";
 
 type Rest = { until: number; total: number; then?: number; label: string };
@@ -36,11 +38,11 @@ function PlayerKeys({ onMain, onNext, onPrev }: { onMain: () => void; onNext: ()
 }
 
 /** Große Zahl mit Plus/Minus – für Daumen gemacht. */
-function BigStepper({ label, value, step, unit, onChange, ghost }: { label: string; value: number | null; step: number; unit: string; onChange: (v: number | null) => void; ghost?: number | null }) {
+function BigStepper({ label, value, step, unit, onChange, ghost, stepFn, min = 0 }: { label: string; value: number | null; step: number; unit: string; onChange: (v: number | null) => void; ghost?: number | null; stepFn?: (base: number | null, dir: 1 | -1) => number; min?: number }) {
   const [txt, setTxt] = useState(value == null ? "" : String(value));
   useEffect(() => { setTxt(value == null ? "" : String(value)); }, [value]);
   const base = value ?? ghost ?? 0;
-  const bump = (d: number) => { onChange(Math.max(0, Math.round((base + d) * 100) / 100)); vibrate(10); };
+  const bump = (d: number) => { onChange(stepFn ? stepFn(value ?? ghost ?? null, d > 0 ? 1 : -1) : Math.max(min, Math.round((base + d) * 100) / 100)); vibrate(10); };
   return (
     <div className="min-w-0 flex-1 rounded-2xl border border-line bg-sunken/70 p-2" role="group" aria-label={label}>
       <p className="text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground/65">{label}</p>
@@ -79,7 +81,8 @@ function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () 
   );
 }
 
-export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, onTour }: {
+export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, onTour, studio, notes, onNote }: {
+  studio: Studio; notes: Record<string, string>; onNote: (exId: string, txt: string) => void;
   onTour?: () => void; active: Active; setActive: (a: Active | null) => void; sessions: GymSession[]; onFinish: (w: Workout) => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[];
 }) {
   const { w, idx } = active;
@@ -89,7 +92,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const [tm, setTm] = useState<Tm | null>(null);
   const [getReady, setGetReady] = useState<number | null>(null);
   const [seg, setSeg] = useState<number | null>(null);
-  const [sheet, setSheet] = useState<"list" | "more" | null>(null);
+  const [sheet, setSheet] = useState<"list" | "more" | "busy" | null>(null);
+  const [noteEdit, setNoteEdit] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [snd, setSnd] = useState(soundOn);
   const [coach, setCoach] = useState(coachOn);
@@ -120,7 +124,10 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const workTotal = sets ? sets.sets.filter((x) => !x.warm).length : 0;
   const last = sets ? lastPerf(sets.exId, sessions) : null;
   const prevDone = sets && curSi > 0 ? sets.sets[curSi - 1] : null;
-  const repsGhost = cur ? (cur.warm ? cur.reps : (prevDone && !prevDone.warm ? prevDone.reps : null) ?? sets!.hi) : null;
+  /* Weicht das Gewicht vom Plan ab, rechnet der Coach das Wiederholungsziel um (gleiche Anstrengung). */
+  const fit = sets && cur && !cur.warm && ex?.unit === "kg" && sets.suggestKg && cur.kg && Math.abs(cur.kg - sets.suggestKg) > 1e-9
+    ? fitReps(sets.suggestKg, cur.kg, sets.lo, sets.hi, sets.rir) : null;
+  const repsGhost = cur ? (cur.warm ? cur.reps : fit ?? (prevDone && !prevDone.warm ? prevDone.reps : null) ?? sets!.hi) : null;
   const next = w.items[idx + 1];
   const isLast = idx >= w.items.length - 1;
 
@@ -160,7 +167,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     if (getReady == null) return;
     if (getReady <= 0) {
       setGetReady(null);
-      if (it.kind === "timed") { sound(990, 300); vibrate(120); say(t("Los!")); setTm({ k: 0, phase: "work", until: Date.now() + it.workSec * 1000 }); }
+      if (it.kind === "timed") { sound(990, 300); vibrate(120); const e0 = it.mob ? gById(it.exIds[0]) : undefined; say(e0 ? `${t("Los: {n}", { n: gName(e0) })}. ${gCue(e0)}` : t("Los!")); setTm({ k: 0, phase: "work", until: Date.now() + it.workSec * 1000 }); }
       else if (it.kind === "station") { sound(990, 300); vibrate(120); say(t("Los!")); setSeg(Date.now()); }
       return;
     }
@@ -176,16 +183,20 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     if (tmLeft <= 3 && tmLeft >= 1 && lastTick.current !== tmLeft) { lastTick.current = tmLeft; sound(740, 90); }
     if (tmLeft > 0) return;
     lastTick.current = 0; vibrate(80); setFlash((f) => f + 1);
-    const nextEx = timed.exIds.length > 1 ? gName(gById(timed.exIds[(tm.k + 1) % timed.exIds.length])) : "";
+    const nextId = timed.exIds[(tm.k + 1) % Math.max(1, timed.exIds.length)];
+    const sameSide = timed.mob && timed.exIds.length > 1 && nextId === timed.exIds[tm.k % timed.exIds.length];
+    const nextEx = timed.exIds.length > 1 ? gName(gById(nextId)) : "";
+    const mobSay = sameSide ? t("Seite wechseln.") : timed.mob && nextEx ? `${t("Als Nächstes: {n}", { n: nextEx })}. ${gCue(gById(nextId))}` : "";
     if (tm.phase === "work" && timed.restSec > 0 && tm.k < timed.rounds - 1) {
-      sound(620, 220); say(nextEx ? t("Pause. Als Nächstes: {n}", { n: nextEx }) : t("Pause."));
+      sound(620, 220); say(mobSay || (nextEx ? t("Pause. Als Nächstes: {n}", { n: nextEx }) : t("Pause.")));
       setTm({ k: tm.k, phase: "rest", until: Date.now() + timed.restSec * 1000 });
     } else if (tm.k < timed.rounds - 1) {
-      sound(990, 220); say(nextEx ? t("Los: {n}", { n: nextEx }) : t("Los!"));
+      sound(990, 220); say(mobSay || (nextEx ? t("Los: {n}", { n: nextEx }) : t("Los!")));
       setTm({ k: tm.k + 1, phase: "work", until: Date.now() + timed.workSec * 1000 });
     } else {
       sound(990, 420); vibrate([150, 80, 150]); setTm(null); setBlockDone(true); say(t("Block geschafft. Stark!"));
-      if (idx < w.items.length - 1) setRest({ until: Date.now() + 60_000, total: 60, then: idx + 1, label: "" });
+      const gap = timed.mob || timed.phase !== "main" ? 15 : 60;
+      if (idx < w.items.length - 1) setRest({ until: Date.now() + gap * 1000, total: gap, then: idx + 1, label: "" });
     }
   }, [tmLeft, tm, timed, idx, w.items.length]);
 
@@ -271,7 +282,29 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   };
 
   const curKg = cur && !cur.warm ? cur.kg : sets?.sets.find((x) => !x.done && !x.warm)?.kg ?? null;
-  const alts = sets ? alternatives(sets.exId, { equipment, exclusions, level: experience }) : [];
+  const alts = sets ? rankAlternatives(sets.exId, { equipment, exclusions, level: experience }, sessions, w.items.map((x) => (x.kind === "sets" ? x.exId : ""))) : [];
+  const laterIdx = w.items.findIndex((x, k) => k > idx && !itemDone(x));
+  /** Gerät belegt → Übung nach hinten schieben (hinter die nächste offene). */
+  const postpone = () => {
+    if (laterIdx < 0) return;
+    const g = it.kind === "sets" ? it.group?.[0] : undefined;
+    const items = w.items.map((x) => (g && x.kind === "sets" && x.group?.[0] === g ? { ...x, group: undefined } : x));
+    const [moved] = items.splice(idx, 1);
+    items.splice(laterIdx, 0, moved);
+    setTm(null); setSeg(null); setGetReady(null); setSheet(null); setBlockDone(false); announced.current = -2;
+    setW({ ...w, items }, idx);
+    toast.success(t("Kommt später dran: {n}", { n: itemLabel(moved) }));
+  };
+  /** Gerät belegt → gleichwertige Übung nehmen; Gewicht nach Verlauf und Studio-Stufen. */
+  const swapTo = (id: string) => {
+    if (!sets) return;
+    const nx = gById(id)!; const sug = suggestKg(nx, sets.lo, sets.hi, sets.rir, sessions); const kg = roundLoad(sug.kg, nx, studio);
+    setW({ ...w, items: w.items.map((x, j) => (j === idx && x.kind === "sets" ? { ...x, exId: id, note: sug.note, suggestKg: kg, sets: x.sets.filter((q) => !q.warm || q.done).map((q) => (q.done ? q : { kg, reps: null, rir: null })) } as SetsItem : x)) as WItem[] });
+    setSheet(null); announced.current = -2; toast.success(t("Getauscht: {n}", { n: gName(nx) }));
+  };
+  const lastSame = last && cur && !cur.warm ? last.sets[Math.min(last.sets.length - 1, Math.max(0, workNo(curSi) - 1))] : null;
+  const exNote = ex ? notes[ex.id] ?? "" : "";
+  const kgLabel = ex?.unit === "bw" ? t("Zusatzgewicht") : perHand(ex) ? t("Gewicht je Hand") : t("Gewicht");
   const working = !!tm && tm.left == null;
   const unit = ex?.unit;
 
@@ -334,8 +367,23 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
               </p>
               <h1 className="text-2xl font-semibold leading-tight tracking-tight" aria-live="polite">{it.kind === "timed" ? it.title : gName(ex)}</h1>
               {ex && it.kind !== "timed" && <p className="mt-0.5 text-sm text-foreground/80">{gCue(ex)}</p>}
+              {ex && it.kind !== "timed" && (noteEdit != null ? (
+                <form className="mt-1.5 flex gap-1.5" data-noswipe onSubmit={(e) => { e.preventDefault(); onNote(ex.id, noteEdit.trim()); setNoteEdit(null); toast.success(t("Notiz gespeichert")); }}>
+                  <label className="min-w-0 flex-1"><span className="sr-only">{t("Notiz zur Übung")}</span>
+                    <input autoFocus value={noteEdit} maxLength={80} onChange={(e) => setNoteEdit(e.target.value)} placeholder={t("z. B. Sitz 4, Polster Loch 3")}
+                      className="h-9 w-full rounded-lg border border-line bg-sunken px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" /></label>
+                  <Button type="submit" size="sm" className="h-9">{t("Speichern")}</Button>
+                </form>
+              ) : (
+                <button type="button" onClick={() => setNoteEdit(exNote)} className={cn("mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs", exNote ? "border-primary/40 bg-primary/10 font-medium" : "border-dashed border-line text-foreground/65")}>
+                  <Pencil className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{exNote || t("Geräte-Einstellung notieren")}</span>
+                </button>
+              ))}
             </div>
-            {ex && <Button variant="outline" size="icon" className="size-10 shrink-0 rounded-xl" onClick={() => setSheet("more")} aria-label={t("Anleitung und Optionen")} data-tour="tr-more"><Info aria-hidden="true" /></Button>}
+            <div className="flex shrink-0 gap-1.5">
+              {sets && <Button variant="outline" className="h-10 rounded-xl px-2.5 text-sm" onClick={() => setSheet("busy")} data-tour="tr-busy"><Repeat aria-hidden="true" />{t("Belegt?")}</Button>}
+              {ex && <Button variant="outline" size="icon" className="size-10 rounded-xl" onClick={() => setSheet("more")} aria-label={t("Anleitung und Optionen")} data-tour="tr-more"><Info aria-hidden="true" /></Button>}
+            </div>
           </div>
 
           {/* Sätze */}
@@ -351,10 +399,26 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
                 <div className={cn("space-y-2 rounded-3xl border border-primary/40 bg-primary/[0.06] p-3", flash && "mv-set-pop")} key={`cur-${curSi}`} data-tour="tr-sets">
                   <p className="text-sm font-semibold">{cur.warm ? t("Aufwärmsatz") : t("Satz {n} von {m}", { n: workNo(curSi), m: workTotal })}{cur.warm && <span className="font-normal text-foreground/70"> · {t("locker, Technik einschleifen")}</span>}</p>
                   <div className="flex gap-2">
-                    {(unit === "kg" || unit === "bw") && <BigStepper label={t("Gewicht")} unit="kg" value={cur.kg} step={ex?.step || 2.5} onChange={(v) => updSet(curSi, { kg: v })} ghost={unit === "bw" ? 0 : null} />}
+                    {(unit === "kg" || unit === "bw") && <BigStepper label={kgLabel} unit="kg" value={cur.kg} step={ex?.step || 2.5} onChange={(v) => updSet(curSi, { kg: v })} ghost={unit === "bw" ? 0 : null}
+                      min={unit === "bw" ? -60 : 0} stepFn={loadKind(ex) ? (b, d) => stepLoad(b, d, ex, studio) : undefined} />}
                     <BigStepper label={unit === "sek" ? t("Sekunden") : unit === "m" ? t("Meter") : t("Wiederholungen")} unit={unit === "sek" ? "s" : unit === "m" ? "m" : t("Wdh.")}
                       value={cur.reps} ghost={repsGhost} step={unit === "m" ? 10 : unit === "sek" ? 5 : 1} onChange={(v) => updSet(curSi, { reps: v })} />
                   </div>
+                  {fit != null && (
+                    <p className="flex items-start gap-1.5 rounded-xl bg-background/60 px-2.5 py-1.5 text-xs leading-snug" aria-live="polite">
+                      <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      {t("Mit {kg} kg statt {p} kg: Ziel etwa {r} Wdh. – gleiche Anstrengung.", { kg: kgText(cur.kg), p: kgText(sets.suggestKg), r: fit })}
+                    </p>
+                  )}
+                  {!cur.warm && (lastSame || (sets.suggestKg && cur.kg !== sets.suggestKg) || unit === "bw") && (
+                    <div className="flex flex-wrap gap-1.5" data-noswipe>
+                      {lastSame && <button type="button" className="mv-press inline-flex items-center gap-1 rounded-full border border-line bg-background/60 px-2.5 py-1 text-xs"
+                        onClick={() => { updSet(curSi, { kg: lastSame.kg, reps: lastSame.reps }); vibrate(10); }}><History className="size-3.5" aria-hidden="true" />{t("Wie letztes Mal")}: {lastSame.kg ?? "–"}×{lastSame.reps}</button>}
+                      {sets.suggestKg != null && cur.kg !== sets.suggestKg && <button type="button" className="mv-press inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs"
+                        onClick={() => { updSet(curSi, { kg: sets.suggestKg ?? null }); vibrate(10); }}><Sparkles className="size-3.5" aria-hidden="true" />{t("Vorschlag")}: {kgText(sets.suggestKg)} kg</button>}
+                      {unit === "bw" && <span className="px-1 py-1 text-[11px] text-foreground/65">{t("Minus = Unterstützung (z. B. −20 kg an der Maschine)")}</span>}
+                    </div>
+                  )}
                   {!cur.warm && (
                     <div className="flex items-center gap-2" role="group" aria-label={t("Wie viele wären noch gegangen?")}>
                       <span className="shrink-0 text-xs text-foreground/70">{t("Noch drin")}</span>
@@ -401,7 +465,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
                   <span className={cn("mt-1 block text-xs font-bold uppercase tracking-[0.2em]", tm?.phase === "rest" ? "text-sky-400" : "text-primary")}>{!tm ? t("bereit") : tm.left != null ? t("pausiert") : tm.phase === "work" ? t("Belastung") : t("Pause")}</span>
                   {timed.rounds > 1 && <span className="mt-0.5 block text-sm tabular-nums text-foreground/75">{t("Runde {a}/{b}", { a: (tm?.k ?? 0) + 1, b: timed.rounds })}</span>}
                 </RingTimer>
-                <p className="mt-2 text-center text-lg font-semibold">{gName(ex)}</p>
+                <p className="mt-2 text-center text-lg font-semibold">{gName(ex)}{timed.mob && ex && MOB[ex.id]?.side ? <span className="ml-1.5 text-sm font-normal text-foreground/70">· {(tm?.k ?? 0) % Math.max(1, timed.exIds.length) === timed.exIds.indexOf(ex.id) ? t("Seite 1") : t("Seite 2")}</span> : null}</p>
+                {timed.mob && ex && <p className="max-w-sm text-center text-sm text-foreground/80">{gCue(ex)}</p>}
                 {timed.exIds.length > 1 && timed.rounds > 1 && <p className="text-center text-sm text-foreground/70">{t("Als Nächstes")}: {gName(gById(timed.exIds[((tm?.k ?? 0) + 1) % timed.exIds.length]))}</p>}
               </div>
               <p className="rounded-2xl border border-line bg-sunken/60 p-3 text-sm leading-snug">{timed.note}</p>
@@ -507,6 +572,44 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
         </div>
       </Sheet>
 
+      {/* Gerät belegt */}
+      <Sheet open={sheet === "busy"} onClose={() => setSheet(null)} title={t("Gerät belegt?")}>
+        <p className="mb-3 text-sm text-foreground/80">{t("Kein Problem – wähle, wie es weitergeht. Dein Fortschritt bleibt erhalten.")}</p>
+        <button type="button" disabled={laterIdx < 0} onClick={postpone}
+          className="mv-press flex w-full items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-3 text-left disabled:opacity-50">
+          <Clock className="size-6 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{t("Später machen")}</span>
+            <span className="block truncate text-xs text-foreground/75">{laterIdx >= 0 ? t("Erst {n}, dann zurück zu dieser Übung", { n: itemLabel(w.items[laterIdx]) }) : t("Keine weitere offene Übung")}</span>
+          </span>
+        </button>
+        {alts.length > 0 && (
+          <>
+            <p className="mb-1.5 mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground/65">{t("Stattdessen – gleiche Muskeln")}</p>
+            <ol className="space-y-1.5">
+              {alts.map((a) => {
+                const kg = roundLoad(suggestKg(a.ex, sets?.lo ?? 8, sets?.hi ?? 12, sets?.rir ?? 2, sessions).kg, a.ex, studio);
+                return (
+                  <li key={a.ex.id}>
+                    <button type="button" onClick={() => swapTo(a.ex.id)} className="mv-press flex w-full items-center gap-3 rounded-2xl border border-line bg-sunken/60 p-2 text-left">
+                      <ExercisePhoto ex={a.ex} compact className="aspect-[4/3] w-16 shrink-0 rounded-lg" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{gName(a.ex)}</span>
+                        <span className="block truncate text-xs text-foreground/70">
+                          {GEQUIP_LABEL[a.ex.equip[0]][getLang() === "en" ? 1 : 0]}{a.sameEquip ? "" : ` · ${t("anderes Gerät")}`}
+                          {a.last ? ` · ${t("Letztes Mal")} ${a.last.sets[0].kg ?? "–"}×${a.last.sets[0].reps}` : ` · ${t("neu")}`}{kg ? ` · ${kgText(kg)} kg` : ""}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-5 shrink-0 text-foreground/50" aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </>
+        )}
+      </Sheet>
+
       {/* Anleitung & Optionen */}
       <Sheet open={sheet === "more"} onClose={() => setSheet(null)} title={gName(ex)}>
         {ex && (
@@ -517,18 +620,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             {sets && (
               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                 <Button variant="outline" onClick={() => { setW({ ...w, items: w.items.map((x, j) => (j === idx && x.kind === "sets" ? { ...x, sets: [...x.sets, { kg: x.sets[x.sets.length - 1]?.kg ?? null, reps: null, rir: null }] } : x)) }); toast(t("Satz hinzugefügt")); }}><Plus aria-hidden="true" />{t("Satz hinzufügen")}</Button>
-                {alts.length > 0 && (
-                  <label className="flex min-w-0 flex-1 items-center gap-2">
-                    <Repeat className="size-4 shrink-0" aria-hidden="true" />
-                    <select className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-sunken px-2 text-sm" value="" aria-label={t("Gerät belegt? Übung tauschen")}
-                      onChange={(e) => { const id = e.target.value; if (!id || !sets) return; const nx = gById(id)!; const sug = suggestKg(nx, sets.lo, sets.hi, sets.rir, sessions);
-                        setW({ ...w, items: w.items.map((x, j) => (j === idx && x.kind === "sets" ? { ...x, exId: id, note: sug.note, suggestKg: sug.kg, sets: x.sets.filter((q) => !q.warm).map((q) => (q.done ? q : { kg: sug.kg, reps: null, rir: null })) } as SetsItem : x)) as WItem[] });
-                        setSheet(null); toast.success(t("Getauscht: {n}", { n: gName(nx) })); }}>
-                      <option value="">{t("Gerät belegt? Tauschen …")}</option>
-                      {alts.map((a) => <option key={a.id} value={a.id}>{gName(a)}</option>)}
-                    </select>
-                  </label>
-                )}
+                <Button variant="outline" onClick={() => setSheet("busy")}><Repeat aria-hidden="true" />{t("Gerät belegt? Optionen")}</Button>
               </div>
             )}
             {timed && tm && <Button variant="ghost" onClick={() => { setTm(null); setSheet(null); }}><RotateCcw aria-hidden="true" />{t("Block neu starten")}</Button>}

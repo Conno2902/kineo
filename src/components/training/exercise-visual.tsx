@@ -170,7 +170,7 @@ export function ExerciseDetail({ ex, open, onOpenChange }: { ex: GymEx | null; o
   );
 }
 
-const PATTERNS: Pattern[] = ["knie", "huefte", "ausfall", "druck_h", "druck_v", "zug_v", "zug_h", "arm_bi", "arm_tri", "schulter", "wade", "core", "tragen", "kondition"];
+const PATTERNS: Pattern[] = ["knie", "huefte", "ausfall", "druck_h", "druck_v", "zug_v", "zug_h", "arm_bi", "arm_tri", "schulter", "wade", "core", "tragen", "kondition", "mobil"];
 
 /** Übungsbibliothek im Trainingsmodus. */
 export function GymLibrary({ equipment }: { equipment: GEquip[] }) {

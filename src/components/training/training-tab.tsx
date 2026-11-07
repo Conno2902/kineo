@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, HeartPulse, LineChart, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, HeartPulse, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -19,12 +19,15 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, type Level3 } from "@/lib/gym-plan";
 import { BlockPanel, ErgBenchFields, ReadinessStrip, SavedWorkouts } from "@/components/training/plan-panels";
 import { GymScheduler } from "@/components/training/gym-scheduler";
+import { StudioProfile } from "@/components/training/studio-profile";
+import { SixpackPanel } from "@/components/training/sixpack-panel";
+import { fitWorkout, studioOf } from "@/lib/gym-studio";
 import { t, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { ALL_GEQUIP, GEQUIP_LABEL, MUSCLE_LABEL, gById, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
-  alternatives, muscleWorkout, CORE_FORMATS, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, HIIT_FORMATS, HYROX_MODES, STRENGTH_FORMATS, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
+  alternatives, muscleWorkout, CORE_FORMATS, MOB_FORMATS, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, HIIT_FORMATS, HYROX_MODES, sixpackStatus, STRENGTH_FORMATS, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
   type GFocus, type GGoal, type GymSession, type SetsItem, type Workout,
 } from "@/lib/gym-gen";
 
@@ -40,7 +43,8 @@ const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string }[] = [
   { id: "fitness", icon: Activity, desc: "10–15 Wdh., kurze Pausen", glow: "linear-gradient(135deg,#5ee7ff,#3b82f6)" },
   { id: "hiit", icon: Flame, desc: "Intervalle am Gerät", glow: "linear-gradient(135deg,#ffd166,#ff6b35)" },
   { id: "hyrox", icon: Timer, desc: "8 Stationen + Laufen", glow: "linear-gradient(135deg,#c084fc,#6366f1)" },
-  { id: "core", icon: Shield, desc: "Rumpfkraft & Stabilität", glow: "linear-gradient(135deg,#34d399,#0ea5e9)" },
+  { id: "core", icon: Shield, desc: "Sixpack-Programm & Stabilität", glow: "linear-gradient(135deg,#34d399,#0ea5e9)" },
+  { id: "mobil", icon: PersonStanding, desc: "Beweglichkeit & Dehnen", glow: "linear-gradient(135deg,#a3e635,#14b8a6)" },
 ];
 const HEALTH_Q = [
   "Hat dir eine Ärztin oder ein Arzt gesagt, dass du eine Herzerkrankung oder Bluthochdruck hast?",
@@ -97,17 +101,20 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const feel = readyEff ? (readyEff.level === "niedrig" ? 1 : readyEff.level === "mittel" ? 3 : 5) : null;
   const effIntensity = restricted ? "locker" : intensityFor(prefs.intensity, phase, readyEff);
   const adjust = (w: Workout) => adjustWorkout(w, { phase, readiness: readyEff, erg: prefs.erg, sessions: gym.sessions });
-  const build = () => {
+  const build = (over?: { goal: GGoal; variant: string }) => {
     const focus: GFocus = prefs.focus === "auto" ? sugg.focus : prefs.focus;
-    const pref = prefs.variants?.[goal] ?? "auto";
+    const pref = over?.variant ?? prefs.variants?.[goal] ?? "auto";
     // Im Hyrox-Block bestimmt die Phase die Trainingsart, solange „Abwechselnd“ gewählt ist
     const variant = goal === "hyrox" && pref === "auto" && phase?.hyroxVariant && !(restricted && phase.hyroxVariant === "simulation") ? phase.hyroxVariant : pref;
-    return adjust(generateWorkout({ goal, focus, minutes: prefs.minutes, intensity: effIntensity, level: experience,
+    return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: prefs.minutes, intensity: effIntensity, level: experience,
       equipment: prefs.equipment, exclusions, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
   };
   const needHealth = () => { if (!gym.health) { setHealthOpen(true); return true; } return false; };
   const create = () => { if (needHealth()) return; setPreview(build()); };
-  const start = (w: Workout) => { setActive({ w, idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w })); };
+  const createSixpack = () => { if (needHealth()) return; setPrefs({ goal: "core", variants: { ...prefs.variants, core: "sixpack" } }); setPreview(build({ goal: "core", variant: "sixpack" })); };
+  const six = useMemo(() => sixpackStatus(gym.sessions), [gym.sessions]);
+  const mobWeek = useMemo(() => { const cut = Date.now() - 7 * 864e5; return gym.sessions.filter((s) => s.goal === "mobil" && new Date(s.at).getTime() >= cut).length; }, [gym.sessions]);
+  const start = (w: Workout) => { setActive({ w: fitWorkout(w, studioOf(gym.studio)), idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w })); };
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
   const saveWorkout = (w: Workout) => {
     setGym((g) => ({ ...g, saved: [...(g.saved ?? []).filter((x) => x.name !== w.title), { id: `S-${Date.now().toString(36)}`, name: w.title, at: new Date().toISOString(), w }].slice(-12) }));
@@ -117,6 +124,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""} · ${prefs.minutes} ${t("Min")}`;
 
   if (active) return <FocusPlayer onTour={onTour} active={active} setActive={setActive} sessions={gym.sessions} exclusions={exclusions} experience={experience} equipment={prefs.equipment}
+    studio={studioOf(gym.studio)} notes={gym.exNotes ?? {}} onNote={(id, txt) => setGym((g) => ({ ...g, exNotes: { ...(g.exNotes ?? {}), [id]: txt } }))}
     onFinish={(w) => { setSummary({ w, startedAt: active.startedAt }); setActive(null); }} />;
 
   return (
@@ -163,13 +171,14 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <Panel className="space-y-5 p-4 md:p-5" data-tour="tr-config">
             <div>
               <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">1</span>{t("Was trainierst du?")}</p>
-              <div className="grid grid-cols-3 gap-2 lg:grid-cols-6">
+              <div className="grid grid-cols-3 gap-2 lg:grid-cols-7">
                 {GOALS.map((g) => {
                   const dis = restricted && (g.id === "hiit" || g.id === "hyrox");
                   const on = prefs.goal === g.id;
                   return (
                     <button key={g.id} type="button" disabled={dis} aria-pressed={on} onClick={() => setPrefs({ goal: g.id })}
                       className={cn("mv-press flex flex-col items-center gap-1.5 rounded-2xl border px-1 py-3 text-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40",
+                        g.id === "mobil" && "col-span-3 flex-row justify-center gap-3 py-2.5 lg:col-span-1 lg:flex-col lg:gap-1.5 lg:py-3",
                         on ? "border-primary bg-primary/10 shadow-[0_0_24px_-10px_var(--primary)]" : "border-line bg-sunken hover:border-line-strong")}>
                       <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: g.glow }} aria-hidden="true"><g.icon className="size-5" /></span>
                       <span className="text-sm font-semibold leading-tight">{t(GOAL_LABEL[g.id])}</span>
@@ -178,6 +187,18 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                   );
                 })}
               </div>
+              {goal === "mobil" && (
+                <p className="mt-2 rounded-xl border border-line bg-sunken px-3 py-2 text-xs text-foreground/80">
+                  {t("Mobility diese Woche: {n} · Ziel 2–3×. Fortschritte zeigen sich nach etwa 4–6 Wochen.", { n: mobWeek })}
+                </p>
+              )}
+              {goal === "core" && (
+                <p className="mt-2 rounded-xl border border-line bg-sunken px-3 py-2 text-xs text-foreground/80">
+                  {t("Sixpack · Phase {p}/3 · diese Woche {w} von 2–3 Einheiten", { p: six.phase, w: six.week })}
+                  {six.hoursSince != null && six.hoursSince < 44 ? ` · ${t("letzte vor {h} h", { h: Math.round(six.hoursSince) })}` : ""}
+                  {" · "}<button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setSub("verlauf")}>{t("Taille messen")}</button>
+                </p>
+              )}
             </div>
             <div>
               <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">2</span>{t("Wie viel Zeit hast du?")}</p>
@@ -226,7 +247,19 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                       options={[{ value: "auto", label: t("Automatisch") }, ...(["ganz", "ober", "unter", "push", "pull"] as GFocus[]).map((f) => ({ value: f, label: t(FOCUS_LABEL[f]) }))]} />
                   )}
                   <Segmented label={goal === "hyrox" ? t("Trainingsart") : t("Format")} value={prefs.variants?.[goal] ?? "auto"} onChange={(v) => setPrefs({ variants: { ...prefs.variants, [goal]: v } })}
-                    options={[{ value: "auto", label: t("Abwechselnd") }, ...((goal === "hiit" ? HIIT_FORMATS : goal === "hyrox" ? HYROX_MODES : goal === "core" ? CORE_FORMATS : STRENGTH_FORMATS) as readonly string[]).map((v) => ({ value: v, label: t(VARIANT_LABEL[v] ?? v) }))]} />
+                    options={[{ value: "auto", label: t("Abwechselnd") }, ...((goal === "hiit" ? HIIT_FORMATS : goal === "hyrox" ? HYROX_MODES : goal === "core" ? CORE_FORMATS : goal === "mobil" ? MOB_FORMATS : STRENGTH_FORMATS) as readonly string[]).map((v) => ({ value: v, label: t(VARIANT_LABEL[v] ?? v) }))]} />
+                  {(goal === "kraft" || goal === "aufbau" || goal === "fitness") && (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5">
+                      <Label htmlFor="tr-absfin" className="min-w-0 text-sm">{t("Bauch-Finisher anhängen")}<span className="block text-xs font-normal text-foreground/65">{t("2 Bauch-Supersätze am Ende, etwa 7 Min – zählt fürs Sixpack-Ziel")}</span></Label>
+                      <Switch id="tr-absfin" checked={!!prefs.absFinisher} onCheckedChange={(v) => setPrefs({ absFinisher: v })} />
+                    </div>
+                  )}
+                  {goal !== "mobil" && (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5">
+                      <Label htmlFor="tr-mobprep" className="min-w-0 text-sm">{t("Mobilisieren & Dehnen einbauen")}<span className="block text-xs font-normal text-foreground/65">{t("Vorher 3 dynamische Übungen, nachher gezielte Dehnungen – ab 30 Min")}</span></Label>
+                      <Switch id="tr-mobprep" checked={prefs.mobPrep !== false} onCheckedChange={(v) => setPrefs({ mobPrep: v })} />
+                    </div>
+                  )}
                   {goal === "hyrox" && (
                     <Segmented label={t("Hyrox-Division (Gewichte)")} value={prefs.hyroxDiv} onChange={(d) => setPrefs({ hyroxDiv: d })}
                       options={[{ value: "open_w", label: t("Open Frauen") }, { value: "open_m", label: t("Open Männer") }, { value: "pro_w", label: t("Pro Frauen") }, { value: "pro_m", label: t("Pro Männer") }]} />
@@ -253,6 +286,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <BlockPanel block={gym.block} goal={goal} onChange={(b) => setGym((g) => ({ ...g, block: b }))} />
           {onCalendarEnable && <GymScheduler enabled={calendarOn} onEnable={onCalendarEnable} minutes={prefs.minutes} title={t(GOAL_LABEL[goal])}
             events={gym.events ?? {}} onEvents={(fn) => setGym((g) => ({ ...g, events: fn(g.events ?? {}) }))} />}
+          <StudioProfile value={gym.studio} onChange={(st) => setGym((g) => ({ ...g, studio: st }))} />
           <Panel className="space-y-4 p-5">
             <ErgBenchFields value={prefs.erg} onChange={(erg) => setPrefs({ erg })} />
             <div className="border-t border-line pt-4">
@@ -277,6 +311,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       {sub === "verlauf" && (
         <div className="mv-sub-in space-y-4">
           <WeekPanel sessions={gym.sessions} />
+          <SixpackPanel sessions={gym.sessions} body={gym.body ?? []} heightCm={gym.heightCm} onStart={createSixpack}
+            onBody={(b) => setGym((g) => ({ ...g, body: b }))} onHeight={(h) => setGym((g) => ({ ...g, heightCm: h }))} />
           <ProgressChart sessions={gym.sessions} />
           <HistoryPanel sessions={gym.sessions} onDelete={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((s) => s.at !== at) }))} />
           <p className="text-xs text-foreground/65">{t("Grundlagen: ACSM Position Stand 2026 zum Krafttraining (alle großen Muskelgruppen mindestens 2× pro Woche; ≥10 Sätze pro Muskel und Woche für Muskelaufbau), Meta-Analyse zu HIIT (Milanović 2015), Hyrox-Regelwerk 25/26. Inhalte sind ein Entwurf und ersetzen keine Trainerbetreuung.")}</p>
@@ -443,6 +479,7 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: W
   const sets = items.reduce((a, x) => a + x.sets.filter((s) => !s.warm).length, 0);
   const volume = Math.round(items.reduce((a, x) => a + x.sets.filter((s) => !s.warm).reduce((b, s) => b + (s.kg ?? 0) * (s.reps ?? 0), 0), 0));
   const splits = w.items.flatMap((x) => (x.kind === "station" && x.splitSec ? [x.splitSec] : []));
+  const mobMin = Math.round(w.items.reduce((a, x) => a + (x.kind === "timed" && x.mob ? x.workSec * x.rounds : 0), 0) / 60);
   const prs = items.flatMap((x) => {
     const best = Math.max(0, ...x.sets.filter((s) => !s.warm && s.kg && s.reps).map((s) => e1rm(s.kg!, s.reps!)));
     const prev = Math.max(0, ...sessions.flatMap((s) => s.items.filter((y) => y.exId === x.exId).flatMap((y) => y.sets.filter((q) => !q.warm && q.done && q.kg && q.reps).map((q) => e1rm(q.kg!, q.reps!)))));
@@ -456,7 +493,7 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: W
         <dl className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Dauer")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{minutes} {t("Min")}</dd></div>
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Arbeitssätze")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{sets}</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Volumen")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{volume.toLocaleString(locale())} kg</dd></div>
+          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{volume || !mobMin ? t("Volumen") : t("Mobility")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{volume || !mobMin ? `${volume.toLocaleString(locale())} kg` : `${mobMin} ${t("Min")}`}</dd></div>
         </dl>
         {splits.length > 0 && <p className="text-sm">{t("Abschnitte")}: {splits.map(mmss).join(" · ")} ({t("gesamt")} {mmss(splits.reduce((a, b) => a + b, 0))})</p>}
         {prs.length > 0 && (

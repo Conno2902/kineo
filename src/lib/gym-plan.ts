@@ -106,6 +106,7 @@ export function adjustWorkout(w: Workout, opts: { phase: Phase | null; readiness
       const erg = ex?.unit === "m" ? ergTarget(it.exId, "rennen", opts.erg) : null;
       return { ...it, sets: list, rir, suggestKg: kg, note: erg ? `${note ?? ""}${note ? " · " : ""}${erg}` : note };
     }
+    if (it.kind === "timed" && it.mob) return it;
     if (it.kind === "timed") {
       const zone: Zone = it.phase !== "main" ? "locker" : it.workSec >= 150 ? (it.restSec >= 120 ? "vo2" : "schwelle") : it.workSec <= 20 ? "sprint" : "vo2";
       const rounds = it.phase === "main" && it.rounds > 1 ? Math.max(Math.min(it.rounds, it.exIds.length || 1), Math.round(it.rounds * vol)) : it.rounds;

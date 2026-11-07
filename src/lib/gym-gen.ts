@@ -1,17 +1,17 @@
 // Ad-hoc-Workout-Generator für den Trainingsmodus.
 // Grundlage: ACSM Position Stand 2026 (Krafttraining), Milanović 2015 (HIIT), Hyrox-Regelwerk 25/26.
 import type { Tag } from "@/data/movelet";
-import { GYM, gById, HYROX_STATIONS, HYROX_WEIGHTS, MUSCLE_LABEL, type GEquip, type GymEx, type HyroxDiv, type Muscle, type Pattern } from "@/data/gym";
+import { CORE_FN, GYM, MOB, gById, HYROX_STATIONS, HYROX_WEIGHTS, MUSCLE_LABEL, type CoreFn, type GEquip, type MobRegion, type GymEx, type HyroxDiv, type Muscle, type Pattern } from "@/data/gym";
 import { t, getLang } from "@/i18n";
 
-export type GGoal = "kraft" | "aufbau" | "fitness" | "hiit" | "hyrox" | "core";
+export type GGoal = "kraft" | "aufbau" | "fitness" | "hiit" | "hyrox" | "core" | "mobil";
 export type GFocus = "ganz" | "ober" | "unter" | "push" | "pull";
 export type GIntensity = "locker" | "normal" | "hart";
 
 export interface GymSet { kg: number | null; reps: number | null; rir: number | null; warm?: boolean; done?: boolean }
 export interface SetsItem { kind: "sets"; exId: string; sets: GymSet[]; lo: number; hi: number; rir: number; rest: number; note?: string; suggestKg?: number | null; group?: string }
 /** `rounds` = Anzahl Intervalle insgesamt; Intervall k nutzt exIds[k % exIds.length]. */
-export interface TimedItem { kind: "timed"; title: string; exIds: string[]; workSec: number; restSec: number; rounds: number; note: string; phase: "warm" | "main" | "cool"; list?: string[] }
+export interface TimedItem { kind: "timed"; title: string; exIds: string[]; workSec: number; restSec: number; rounds: number; note: string; phase: "warm" | "main" | "cool"; list?: string[]; mob?: boolean }
 export interface StationItem { kind: "station"; runM: number; exId: string; amount: number; unit: string; load?: string; done?: boolean; splitSec?: number; estSec: number }
 export type WItem = SetsItem | TimedItem | StationItem;
 export interface Workout { id: string; title: string; goal: GGoal; focus: GFocus; minutes: number; intensity: GIntensity; items: WItem[]; why: string[]; variant?: string }
@@ -24,6 +24,10 @@ export interface GymInput {
   equipment: GEquip[]; exclusions: Tag[]; sessions: GymSession[]; seed: number; hyroxDiv: HyroxDiv;
   /** Format/Variante: Kraft „klassisch|supersatz|zirkel“, HIIT-Format, Hyrox-Art, Core-Format – „auto“ wählt abwechslungsreich. */
   variant?: string;
+  /** Bauch-Finisher (2 Supersätze) an Kraft-/Aufbau-/Fitness-Einheiten anhängen. */
+  absFinisher?: boolean;
+  /** Dynamisch mobilisieren vor und gezielt dehnen nach dem Training (Standard: an). */
+  mobPrep?: boolean;
 }
 
 /** Ziel-Parameter je Trainingsziel (Wiederholungsbereich, Sätze, Pause in s). */
@@ -114,16 +118,29 @@ const cooldown = (): TimedItem => ({ kind: "timed", title: t("Ausklang"), exIds:
 export const STRENGTH_FORMATS = ["klassisch", "supersatz", "zirkel"] as const;
 export const HIIT_FORMATS = ["10x1", "4x4", "30-30", "40-20", "pyramide", "amrap", "emom"] as const;
 export const HYROX_MODES = ["stationen", "compromised", "engine", "kraft", "simulation"] as const;
-export const CORE_FORMATS = ["zirkel", "saetze"] as const;
+export const CORE_FORMATS = ["sixpack", "zirkel", "saetze"] as const;
+export const MOB_FORMATS = ["flow", "huefte", "oberkoerper", "regeneration"] as const;
 export const VARIANT_LABEL: Record<string, string> = {
   klassisch: "Klassische Sätze", supersatz: "Supersätze", zirkel: "Zirkel", "10x1": "10 × 1 Minute", "4x4": "4 × 4 Minuten", "30-30": "30/30-Intervalle", "40-20": "40/20-Intervalle",
-  pyramide: "Pyramide", amrap: "AMRAP", emom: "EMOM", stationen: "Stationstraining", compromised: "Compromised Running", engine: "Ausdauer-Motor", kraft: "Hyrox-Kraft", simulation: "Simulation", saetze: "Rumpf in Sätzen",
+  pyramide: "Pyramide", amrap: "AMRAP", emom: "EMOM", stationen: "Stationstraining", compromised: "Compromised Running", engine: "Ausdauer-Motor", kraft: "Hyrox-Kraft", simulation: "Simulation", saetze: "Rumpf in Sätzen", sixpack: "Sixpack-Programm", flow: "Ganzkörper-Flow", huefte: "Hüfte & Beine", oberkoerper: "Schultern & Rücken", regeneration: "Regeneration",
 };
 /** Hyrox-Vorbereitung: Station → passende Vorbereitungsübungen (nicht nur die Originalübung). */
 const HYROX_PREP: string[][] = [
   ["G-54", "G-115", "G-104", "G-81"], ["G-57", "G-111", "G-04", "G-16"], ["G-58", "G-112", "G-34", "G-82"], ["G-59", "G-113", "G-63", "G-108"],
   ["G-53", "G-110", "G-33"], ["G-51", "G-102", "G-101", "G-52"], ["G-60", "G-114", "G-15", "G-14"], ["G-61", "G-103", "G-109", "G-64"],
 ];
+
+const isAbsSession = (s: GymSession) => s.variant === "sixpack" || s.items.filter((x) => CORE_FN[x.exId] && x.sets.some((st) => st.done && !st.warm)).length >= 2;
+
+/** Sixpack-Status: Phase 1–3 nach Einheiten der letzten 8 Wochen, Einheiten diese Woche, Stunden seit der letzten. */
+export function sixpackStatus(sessions: GymSession[], now = Date.now()) {
+  const abs = sessions.filter(isAbsSession);
+  const n8 = abs.filter((s) => now - new Date(s.at).getTime() <= 56 * 864e5).length;
+  const week = abs.filter((s) => now - new Date(s.at).getTime() <= 7 * 864e5).length;
+  const last = abs.length ? new Date(abs[abs.length - 1].at).getTime() : null;
+  const phase: 1 | 2 | 3 = n8 < 6 ? 1 : n8 < 12 ? 2 : 3;
+  return { phase, n8, week, hoursSince: last == null ? null : (now - last) / 3600_000, toNext: phase === 3 ? 0 : (phase === 1 ? 6 : 12) - n8 };
+}
 
 export function generateWorkout(i: GymInput): Workout {
   const r = rng(i.seed);
@@ -140,7 +157,25 @@ export function generateWorkout(i: GymInput): Workout {
   const why: string[] = [];
   let variant = "";
   const items: WItem[] = [warmup(i, () => ergs()[0])];
-  const mainBudget = Math.max(8, i.minutes - 8) * 60;
+  const mobPrep = i.mobPrep !== false && i.goal !== "mobil";
+  const mainBudget = Math.max(6 * 60, Math.max(8, i.minutes - 8) * 60 - (mobPrep && i.minutes >= 30 ? 240 : 0));
+  /** Mobility-Übungen nach Art und Region; bevorzugt Muskeln aus `prefer`. */
+  const mobPick = (type: "dyn" | "stat", regions: MobRegion[], n: number, prefer?: Set<Muscle>) =>
+    GYM.filter((g) => MOB[g.id]?.type === type && ok(g) && MOB[g.id].region.some((x) => regions.includes(x)))
+      .map((g) => ({ g, s: (prefer && g.muscles.some((m) => prefer.has(m)) ? 1 : 0) - 0.3 * (recentCount.get(g.id) ?? 0) + r() * 0.6 }))
+      .sort((a, b) => b.s - a.s).slice(0, n).map((x) => x.g);
+  /** Zeitblock: einseitige Übungen bekommen je Seite ein eigenes Intervall. */
+  const mobBlock = (title: string, list: GymEx[], workSec: number, restSec: number, passes: number, phase: TimedItem["phase"], note: string): TimedItem => {
+    const ids = list.flatMap((g) => (MOB[g.id]?.side ? [g.id, g.id] : [g.id]));
+    return { kind: "timed", title, exIds: ids, workSec, restSec, rounds: ids.length * passes, phase, note, mob: true,
+      list: list.map((g) => (MOB[g.id]?.side ? `${getName(g)} (${t("je Seite")})` : getName(g))) };
+  };
+  const focusRegions: MobRegion[] = i.focus === "unter" ? ["huefte", "beine"] : i.focus === "ganz" ? ["huefte", "wirbelsaeule", "schulter", "beine"] : ["schulter", "wirbelsaeule"];
+  if (mobPrep && i.minutes >= 30) {
+    const regs: MobRegion[] = i.goal === "hiit" || i.goal === "hyrox" ? ["huefte", "beine", "wirbelsaeule"] : i.goal === "core" ? ["huefte", "wirbelsaeule"] : focusRegions;
+    const dyn = mobPick("dyn", regs, 3);
+    if (dyn.length) items.push(mobBlock(t("Mobilisieren"), dyn, 30, 5, 1, "warm", t("Dynamisch, ohne lange zu halten – macht Gelenke und Muskeln bereit, ohne Kraft zu kosten.")));
+  }
   const hard = i.intensity === "hart" ? t("sehr hart (9/10)") : i.intensity === "normal" ? t("hart (8/10)") : t("zügig (7/10)");
   const amountText = (ex: GymEx, scale = 1) => ex.unit === "m" ? `${Math.round((ex.pattern === "tragen" ? 50 : ex.equip[0] === "schlitten" ? 25 : 250) * scale)} m` : ex.unit === "sek" ? `${Math.round(30 * scale)} s` : t("{n} Wdh.", { n: Math.round((ex.compound ? 10 : 12) * scale) });
 
@@ -205,10 +240,47 @@ export function generateWorkout(i: GymInput): Workout {
     return { spent, rir, p };
   };
 
+  /** Bauch-Supersätze nach Funktion (Sixpack-Programm und Bauch-Finisher). */
+  const absUsed = new Set<string>();
+  const absPick = (fn: CoreFn, phase: number) => {
+    const cap = Math.min(i.level, phase);
+    const pool = GYM.filter((g) => CORE_FN[g.id] === fn && g.unit !== "m" && ok(g) && !absUsed.has(g.id));
+    const score = (g: GymEx) => (fn === "flex" && g.unit === "kg" ? 0.8 : 0) + (g.lvl === cap ? 0.5 : g.lvl < cap ? 0.2 : -1.5)
+      - 0.3 * (recentCount.get(g.id) ?? 0) + r() * 0.5;
+    return pool.sort((a, b) => score(b) - score(a))[0];
+  };
+  const absPair = (fns: [CoreFn, CoreFn], phase: number, sets: number, rir: number) => {
+    const letter = String.fromCharCode(65 + new Set(items.filter((x): x is SetsItem => x.kind === "sets" && !!x.group).map((x) => x.group!.slice(0, 1))).size);
+    const out: SetsItem[] = [];
+    for (const fn of fns) {
+      const ex = absPick(fn, phase); if (!ex) continue;
+      absUsed.add(ex.id);
+      const isTime = ex.unit === "sek";
+      const lo = isTime ? [20, 30, 40][phase - 1] : fn === "rot" || fn === "lat" ? 8 : phase === 1 ? 10 : 8;
+      const hi = isTime ? [30, 45, 60][phase - 1] : fn === "rot" || fn === "lat" ? 12 : 15;
+      const sug = suggestKg(ex, lo, hi, rir, i.sessions);
+      const side = (fn === "rot" || fn === "lat") && !isTime ? t("Wiederholungen je Seite.") : "";
+      const prog = !sug.kg && ex.unit === "bw" && (fn === "flex" || fn === "hip") ? t("Gehen {hi} Wdh. locker: Zusatzgewicht oder die schwerere Variante.", { hi }) : "";
+      out.push({ kind: "sets", exId: ex.id, sets: Array.from({ length: fn === "flex" || fn === "hip" ? sets : Math.max(2, sets - (phase === 3 ? 1 : 0)) }, () => ({ kg: sug.kg, reps: null, rir: null })),
+        lo, hi, rir, rest: 60, note: [sug.note, side, prog].filter(Boolean).join(" "), suggestKg: sug.kg });
+    }
+    if (out.length === 2) { out[0].group = `${letter}1`; out[1].group = `${letter}2`; out[0].rest = 20; out[1].rest = phase === 1 ? 75 : 60; }
+    items.push(...out);
+    return out.reduce((a, x) => a + estSets(x) * (out.length === 2 ? 0.65 : 1), 0);
+  };
+  const six = sixpackStatus(i.sessions);
+
   if (i.goal === "kraft" || i.goal === "aufbau" || i.goal === "fitness") {
     const fmts = i.goal === "kraft" ? ["klassisch", "klassisch", "supersatz"] : i.goal === "aufbau" ? ["klassisch", "supersatz"] : ["supersatz", "zirkel", "klassisch"];
     variant = i.variant && (STRENGTH_FORMATS as readonly string[]).includes(i.variant) ? i.variant : choose(fmts as unknown as readonly string[]);
-    const { spent, rir, p } = strength(i.goal, SLOTS[i.focus], variant, mainBudget);
+    const finisher = !!i.absFinisher && variant !== "zirkel";
+    const res = strength(i.goal, SLOTS[i.focus].filter((x) => !(finisher && x === "core")), variant, mainBudget - (finisher ? 420 : 0));
+    const { rir, p } = res;
+    let spent = res.spent;
+    if (finisher) {
+      spent += absPair(["flex", six.phase === 1 ? "ext" : "hip"], six.phase, six.phase === 1 ? 2 : 3, Math.max(1, RIR[i.intensity] - 1));
+      why.push(t("Bauch-Finisher: zwei Übungen im Supersatz – zählt für dein Sixpack-Wochenziel."));
+    }
     if (mainBudget - spent >= 300 && i.goal !== "kraft" && variant !== "zirkel") {
       const erg = ergs()[0];
       if (erg) items.push({ kind: "timed", title: t("Finisher"), exIds: [erg.id], workSec: 30, restSec: 30, rounds: Math.min(8, Math.floor((mainBudget - spent) / 60)), phase: "main",
@@ -251,10 +323,27 @@ export function generateWorkout(i: GymInput): Workout {
     }
     why.push(t("HIIT verbessert die Ausdauer mindestens so gut wie lockeres Dauertraining – in weniger Zeit."));
   } else if (i.goal === "core") {
-    variant = choose(CORE_FORMATS, i.variant);
+    variant = i.variant && i.variant !== "auto" ? choose(CORE_FORMATS, i.variant) : recentVariants[recentVariants.length - 1] === "sixpack" && r() < 0.35 ? choose(["zirkel", "saetze"] as const) : "sixpack";
     const core = shuffle(GYM.filter((g) => g.pattern === "core" && ok(g))).sort((a, b) => (recentCount.get(a.id) ?? 0) - (recentCount.get(b.id) ?? 0));
     const carry = shuffle(GYM.filter((g) => g.pattern === "tragen" && ok(g)))[0];
-    if (variant === "saetze") {
+    if (variant === "sixpack") {
+      const ph = six.phase;
+      const rir = i.intensity === "locker" ? 3 : ph === 1 ? 2 : 1;
+      const sets = i.minutes <= 20 ? 2 : ph === 3 ? 4 : 3;
+      let spent = absPair(["flex", "rot"], ph, sets, rir);
+      spent += absPair(["hip", "ext"], ph, sets, rir);
+      if (mainBudget - spent >= 480) spent += absPair([r() < 0.5 ? "flex" : "hip", "lat"], ph, Math.max(2, sets - 1), rir);
+      const erg = ergs()[0];
+      const left = Math.floor((mainBudget - spent) / 60);
+      if (erg && left >= 5) items.push({ kind: "timed", title: t("Puls-Finisher"), exIds: [erg.id], workSec: 30, restSec: 30, rounds: Math.min(12, left), phase: "main",
+        note: t("30 s zügig, 30 s locker – stärkt die Ausdauer. Fett schmilzt aber vor allem über die Ernährung.") });
+      why.push(t("Sixpack-Programm, Phase {p} von 3 ({n} Bauch-Einheiten in 8 Wochen).", { p: ph, n: six.n8 }));
+      why.push(t("Bauchmuskeln wachsen wie jeder Muskel: 8–15 Wdh. nah am Muskelversagen, dann mit Zusatzgewicht steigern."));
+      why.push(t("Alle Funktionen: gerader Bauch, unterer Bauch (Becken einrollen), Schräge und tiefe Stabilität."));
+      why.push(t("Ziel: 2–3 Bauch-Einheiten pro Woche mit 48 h Abstand, zusammen etwa 10–16 harte Sätze."));
+      if (six.hoursSince != null && six.hoursSince < 44) why.push(t("Letzte Bauch-Einheit vor weniger als 48 h – heute lieber locker oder morgen."));
+      why.push(t("Ehrlich: Bauchtraining verbrennt kein Bauchfett an genau dieser Stelle. Sichtbar wird das Sixpack über weniger Körperfett – Ernährung und Ganzkörpertraining entscheiden."));
+    } else if (variant === "saetze") {
       strength("fitness", ["core", "core", "tragen", "core", "core"], "supersatz", mainBudget * 0.75);
     } else {
       const list = carry ? [...core.slice(0, 4), carry] : core.slice(0, 5);
@@ -263,7 +352,31 @@ export function generateWorkout(i: GymInput): Workout {
       items.push({ kind: "timed", title: t("Rumpf-Zirkel"), exIds: list.map((e) => e.id), workSec: per[0], restSec: per[1], rounds, phase: "main",
         note: t("Jede Übung einmal pro Runde, saubere Spannung statt Tempo."), list: list.map(getName) });
     }
-    why.push(t("Rumpfkraft und Stabilität. Sichtbare Bauchmuskeln hängen vor allem vom Körperfett ab."));
+    if (variant !== "sixpack") why.push(t("Rumpfkraft und Stabilität. Sichtbare Bauchmuskeln hängen vor allem vom Körperfett ab."));
+  } else if (i.goal === "mobil") {
+    variant = choose(MOB_FORMATS, i.variant);
+    items.length = 0;
+    const regions: MobRegion[] = variant === "huefte" ? ["huefte", "beine"] : variant === "oberkoerper" ? ["schulter", "wirbelsaeule"] : ["huefte", "wirbelsaeule", "schulter", "beine"];
+    const rec = recentMuscles(i.sessions, 72);
+    const total = Math.max(8, i.minutes) * 60 - 120;
+    const regen = variant === "regeneration";
+    const dynB = total * (regen ? 0.25 : 0.45);
+    const dyn = mobPick("dyn", regions, regen ? 4 : 6, rec);
+    const dynN = dyn.reduce((a, g) => a + (MOB[g.id].side ? 2 : 1), 0) || 1;
+    const dynP = Math.max(1, Math.min(3, Math.floor(dynB / (dynN * 45))));
+    if (dyn.length) items.push(mobBlock(t("Dynamisch mobilisieren"), dyn, 40, 5, dynP, "warm",
+      t("Fließend in die Endpositionen bewegen, nicht halten. Bereitet Gelenke vor und wärmt auf.")));
+    const work = regen ? 60 : 45;
+    const stat = mobPick("stat", regions, regen ? 6 : 5, rec);
+    const statN = stat.reduce((a, g) => a + (MOB[g.id].side ? 2 : 1), 0) || 1;
+    if (stat.length) items.push(mobBlock(t("Dehnen"), stat, work, 10, Math.max(1, Math.min(4, Math.round((total - (dyn.length ? dynN * 45 * dynP : 0)) / (statN * (work + 10)) - 0.25))), "main",
+      t("Langsam in die Dehnung, bis es deutlich zieht – nicht schmerzt. Halten und ruhig ausatmen, mit jedem Atemzug etwas weiter.")));
+    items.push({ kind: "timed", title: t("Atmen & Entspannen"), exIds: [], workSec: 120, restSec: 0, rounds: 1, phase: "cool", mob: true,
+      note: t("Bequem liegen, 4 s durch die Nase ein, 6 s langsam aus. Lange Ausatmung beruhigt den Puls und fördert die Erholung.") });
+    why.push(regen ? t("Regeneration: längere, sanfte Dehnungen – ideal an trainingsfreien Tagen oder nach harten Einheiten.") : t("Erst dynamisch mobilisieren, dann statisch dehnen – die empfohlene Reihenfolge."));
+    if (rec.size) why.push(t("Schwerpunkt auf den Muskeln, die du in den letzten 3 Tagen trainiert hast."));
+    why.push(t("Für mehr Beweglichkeit zählt Regelmäßigkeit: 2–3× pro Woche, je Dehnung insgesamt etwa 60 s. Sichtbare Fortschritte nach 4–6 Wochen."));
+    why.push(t("Statisches Dehnen über 60 s direkt vor Maximalkraft oder Sprints kann die Leistung kurz senken – davor besser dynamisch."));
   } else {
     variant = choose(i.variant === "simulation" ? HYROX_MODES : HYROX_MODES.filter((m) => m !== "simulation"), i.variant);
     const main = mainBudget / 60;
@@ -316,9 +429,18 @@ export function generateWorkout(i: GymInput): Workout {
       why.push(t("Stationstraining: Technik und Kraftausdauer für einzelne Hyrox-Stationen – auch mit Ersatzübungen."));
     }
   }
-  items.push(cooldown());
+  if (i.goal !== "mobil") {
+    // Ausklang: gezielt die heute trainierten Muskeln dehnen (statisch, nach dem Training)
+    const trained = new Set<Muscle>();
+    items.forEach((x) => (x.kind === "sets" ? [x.exId] : x.kind === "timed" ? (x.phase === "main" ? x.exIds : []) : [x.exId]).forEach((id) => gById(id)?.muscles.slice(0, 2).forEach((m) => trained.add(m))));
+    const st = mobPrep && i.minutes >= 30 ? mobPick("stat", ["huefte", "wirbelsaeule", "schulter", "beine"], 3, trained) : [];
+    if (st.length) {
+      items.push(mobBlock(t("Ausklang & Dehnen"), st, 30, 5, 1, "cool", t("Puls kommt runter. Jede Dehnung 30 s halten, ruhig atmen – gezielt für die Muskeln von heute.")));
+      why.push(t("Vorher dynamisch mobilisieren, nachher statisch dehnen – so bleibt die Kraft erhalten und die Beweglichkeit wächst."));
+    } else items.push(cooldown());
+  }
   if (i.intensity === "locker") why.push(t("Lockere Einheit: gut für Erholung oder nach stressigen Tagen."));
-  const base = i.goal === "hyrox" ? t("Hyrox") : i.goal === "hiit" ? t("HIIT") : i.goal === "core" ? t("Core & Rumpf") : t(i.goal === "kraft" ? "Kraft" : i.goal === "aufbau" ? "Muskelaufbau" : "Fitness");
+  const base = i.goal === "hyrox" ? t("Hyrox") : i.goal === "hiit" ? t("HIIT") : i.goal === "core" ? t("Sixpack & Core") : i.goal === "mobil" ? t("Mobility") : t(i.goal === "kraft" ? "Kraft" : i.goal === "aufbau" ? "Muskelaufbau" : "Fitness");
   const title = `${base} · ${(i.goal === "kraft" || i.goal === "aufbau" || i.goal === "fitness") ? t(FOCUS_LABEL[i.focus]) : t(VARIANT_LABEL[variant] ?? variant)}`;
   return { id, title, goal: i.goal, focus: i.focus, minutes: i.minutes, intensity: i.intensity, items, why, variant };
 }
@@ -328,7 +450,7 @@ const getName = (ex: GymEx) => (getLang() === "en" ? ex.en : ex.de);
 const BASE_SEC: Record<string, number> = { "G-54": 270, "G-57": 180, "G-58": 240, "G-59": 330, "G-53": 270, "G-51": 120, "G-60": 300, "G-61": 360 };
 
 export const FOCUS_LABEL: Record<GFocus, string> = { ganz: "Ganzkörper", ober: "Oberkörper", unter: "Unterkörper", push: "Drücken", pull: "Ziehen" };
-export const GOAL_LABEL: Record<GGoal, string> = { kraft: "Kraft", aufbau: "Muskelaufbau", fitness: "Fitness", hiit: "HIIT", hyrox: "Hyrox", core: "Core & Rumpf" };
+export const GOAL_LABEL: Record<GGoal, string> = { kraft: "Kraft", aufbau: "Muskelaufbau", fitness: "Fitness", hiit: "HIIT", hyrox: "Hyrox", core: "Sixpack & Core", mobil: "Mobility" };
 
 /** Alternativen für „Übung tauschen“ (gleiches Bewegungsmuster). */
 export function alternatives(exId: string, i: Pick<GymInput, "equipment" | "exclusions" | "level">): GymEx[] {
@@ -355,7 +477,7 @@ export function weeklySets(sessions: GymSession[]): Record<Muscle, number> {
 export function muscleWorkout(muscle: Muscle, i: GymInput): Workout {
   const r = rng(i.seed);
   const rir = RIR[i.intensity];
-  const cands = GYM.filter((g) => available(g, i) && g.muscles.includes(muscle) && (g.unit === "kg" || g.unit === "bw" || g.unit === "sek"))
+  const cands = GYM.filter((g) => available(g, i) && g.pattern !== "mobil" && g.muscles.includes(muscle) && (g.unit === "kg" || g.unit === "bw" || g.unit === "sek"))
     .map((g) => ({ g, s: (g.muscles[0] === muscle ? 1 : 0.4) + (g.compound ? 0.3 : 0) + r() * 0.6 })).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.g);
   const items: WItem[] = [warmup(i, () => GYM.find((g) => g.id === "G-53" && available(g, i)))];
   cands.forEach((ex) => {

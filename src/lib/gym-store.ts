@@ -2,13 +2,23 @@
 import { ALL_GEQUIP, type GEquip, type HyroxDiv } from "@/data/gym";
 import type { GFocus, GGoal, GIntensity, GymSession, Workout } from "@/lib/gym-gen";
 import type { Block, ErgBench, Readiness, SavedWorkout } from "@/lib/gym-plan";
+import type { Studio } from "@/lib/gym-studio";
 
-export interface GymPrefs { goal: GGoal; focus: GFocus | "auto"; minutes: number; intensity: GIntensity; equipment: GEquip[]; hyroxDiv: HyroxDiv; variants?: Partial<Record<GGoal, string>>; erg?: ErgBench }
+export interface GymPrefs { goal: GGoal; focus: GFocus | "auto"; minutes: number; intensity: GIntensity; equipment: GEquip[]; hyroxDiv: HyroxDiv; variants?: Partial<Record<GGoal, string>>; erg?: ErgBench; absFinisher?: boolean; mobPrep?: boolean }
 export interface GymStore {
   sessions: GymSession[]; prefs: GymPrefs; health?: { at: string; flags: boolean; cleared: boolean };
   readiness?: Readiness; block?: Block; saved?: SavedWorkout[]; last?: Workout;
   /** Eingetragene Studio-Termine: Start (ms) → Outlook-Termin-ID */
   events?: Record<string, string>;
+  /** Vorhandene Gewichte im eigenen Studio */
+  studio?: Studio;
+  /** Notizen je Übung, z. B. Sitzeinstellung */
+  exNotes?: Record<string, string>;
+  /** Körpermaße (Taille in cm, Gewicht in kg) je Tag */
+  body?: BodyEntry[];
+  /** Körpergröße in cm (optional, für Taille-zu-Größe) */
+  heightCm?: number;
 }
+export interface BodyEntry { d: string; waist?: number; weight?: number }
 export const GYM_DEFAULT: GymStore = { sessions: [], prefs: { goal: "aufbau", focus: "auto", minutes: 60, intensity: "normal", equipment: ALL_GEQUIP, hyroxDiv: "open_m" } };
 

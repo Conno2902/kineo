@@ -7,7 +7,7 @@ export type GEquip =
   | "medizinball" | "rudergeraet" | "skierg" | "bike" | "laufband" | "schlitten" | "sandsack" | "springseil" | "battlerope" | "schlinge" | "koerper";
 export type Pattern =
   | "knie" | "huefte" | "ausfall" | "druck_h" | "druck_v" | "zug_v" | "zug_h"
-  | "arm_bi" | "arm_tri" | "schulter" | "wade" | "core" | "tragen" | "kondition";
+  | "arm_bi" | "arm_tri" | "schulter" | "wade" | "core" | "tragen" | "kondition" | "mobil";
 export type Muscle = "brust" | "ruecken" | "schultern" | "bizeps" | "trizeps" | "quadrizeps" | "beinbeuger" | "gesaess" | "waden" | "rumpf" | "ausdauer";
 export type GUnit = "kg" | "bw" | "sek" | "m";
 
@@ -132,6 +132,33 @@ export const GYM: GymEx[] = [
   G("G-97", "Holzhacker am Kabel", "Cable woodchop", "core", ["rumpf"], ["kabel"], 1, false, ["keine_rumpfbeuge"], 2.5, "kg", "Aus Hüfte und Rumpf drehen, Arme lang.", "Rotate from hips and trunk, long arms.", { clip: "EX-065" }),
   G("G-98", "Bärengang", "Bear crawl", "core", ["rumpf", "schultern"], ["koerper"], 2, false, ["kein_boden", "handgelenke_schonen"], 0, "m", "Knie knapp über dem Boden, Rücken flach.", "Knees just off the floor, flat back.", { clip: "EX-087" }),
   G("G-99", "Hängendes Beinheben", "Hanging leg raise", "core", ["rumpf"], ["klimmzug"], 3, false, ["kein_ueberkopf", "schulter_schonen"], 0, "bw", "Gestreckte Beine kontrolliert hoch, kein Schwung.", "Straight legs up under control, no swing.", { clip: "EX-098" }),
+  // Sixpack-Programm (Bauchmuskeln: Beugen, Hüftbeugen, Anti-Rotation, Seite)
+  G("G-116", "Reverse Crunch", "Reverse crunch", "core", ["rumpf"], ["koerper"], 1, false, ["kein_boden"], 0, "bw", "Becken einrollen, Knie zur Brust – nicht mit Schwung.", "Curl the pelvis, knees to chest – no momentum.", { clip: "EX-059" }),
+  G("G-117", "Crunch", "Crunch", "core", ["rumpf"], ["koerper"], 1, false, ["kein_boden", "keine_rumpfbeuge"], 0, "bw", "Rippen zum Becken, Lendenwirbelsäule bleibt am Boden. Mit Scheibe auf der Brust schwerer.", "Ribs to pelvis, lower back stays down. Hold a plate on the chest to load it.", { clip: "EX-059" }),
+  G("G-118", "Stütz mit Schulter-Tippen", "Plank shoulder taps", "core", ["rumpf", "schultern"], ["koerper"], 2, false, ["kein_boden", "handgelenke_schonen"], 0, "bw", "Füße breit, Hüfte bleibt ruhig und waagerecht.", "Wide feet, hips stay still and level.", { clip: "EX-054" }),
+  G("G-119", "Bauchmaschine", "Ab crunch machine", "core", ["rumpf"], ["maschine"], 1, false, ["keine_rumpfbeuge"], 2.5, "kg", "Rippen zum Becken einrollen, nicht mit den Armen ziehen.", "Curl ribs to pelvis, don't pull with the arms.", { clip: "EX-059" }),
+  G("G-120", "Knieheben am Dip-Barren", "Captain's chair knee raise", "core", ["rumpf"], ["dip"], 1, false, ["schulter_schonen"], 0, "bw", "Rücken am Polster, Becken einrollen, langsam ablassen.", "Back on the pad, curl the pelvis, lower slowly.", { clip: "EX-098" }),
+  G("G-121", "Seitstütz mit Hüftheben", "Side plank hip dips", "core", ["rumpf"], ["koerper"], 2, false, ["kein_boden", "schulter_schonen"], 0, "bw", "Hüfte kontrolliert senken und hoch über die Linie heben, Seiten wechseln.", "Lower the hip under control, lift above the line, switch sides."),
+  G("G-122", "Toes to Bar", "Toes to bar", "core", ["rumpf", "ruecken"], ["klimmzug"], 3, false, ["kein_ueberkopf", "schulter_schonen"], 0, "bw", "Lat anspannen, Füße zur Stange, kontrolliert zurück.", "Engage the lats, toes to the bar, control the descent.", { clip: "EX-098" }),
+  G("G-123", "Landmine-Rotation", "Landmine rotation", "core", ["rumpf", "schultern"], ["langhantel"], 2, false, ["keine_rumpfbeuge"], 2.5, "kg", "Arme lang, Drehung aus der Hüfte, Rumpf bremst ab.", "Long arms, rotate from the hips, the trunk brakes.", { clip: "EX-065" }),
+  // Mobility & Dehnen (dynamisch vor dem Training, statisch danach oder an eigenen Tagen)
+  G("G-124", "Weltbeste Dehnung", "World's greatest stretch", "mobil", ["gesaess", "beinbeuger", "ruecken"], ["koerper"], 1, false, ["kein_boden"], 0, "sek", "Tiefer Ausfallschritt, Ellbogen zum Fuß, dann Arm zur Decke aufdrehen.", "Deep lunge, elbow to instep, then rotate the arm to the ceiling.", { clip: "EX-029" }),
+  G("G-125", "Beinpendel", "Leg swings", "mobil", ["beinbeuger", "gesaess"], ["koerper"], 1, false, [], 0, "sek", "Am Rack festhalten, Bein locker vor und zurück schwingen, Oberkörper ruhig.", "Hold the rack, swing the leg front to back, torso still.", { clip: "EX-035" }),
+  G("G-126", "Katze-Kuh", "Cat-cow", "mobil", ["ruecken", "rumpf"], ["koerper"], 1, false, ["kein_boden", "nicht_knien"], 0, "sek", "Im Vierfüßlerstand Wirbel für Wirbel rund und hohl, mit dem Atem.", "On all fours, round and arch vertebra by vertebra, with the breath.", { clip: "EX-043" }),
+  G("G-127", "Offenes Buch", "Open book", "mobil", ["ruecken", "brust"], ["koerper"], 1, false, ["kein_boden"], 0, "sek", "Knie bleiben gestapelt, oberen Arm weit aufdrehen, Blick folgt.", "Knees stay stacked, sweep the top arm open, eyes follow.", { clip: "EX-016" }),
+  G("G-128", "Wandengel", "Wall slides", "mobil", ["schultern", "ruecken"], ["koerper"], 1, false, ["kein_ueberkopf", "schulter_schonen"], 0, "sek", "Rücken und Arme an der Wand, langsam hoch und runter gleiten.", "Back and arms on the wall, slide slowly up and down.", { clip: "EX-016" }),
+  G("G-129", "Tiefe Hocke mit Rotation", "Deep squat with rotation", "mobil", ["gesaess", "quadrizeps"], ["koerper"], 1, false, ["knie_schonen"], 0, "sek", "Fersen unten, Brust hoch, abwechselnd einen Arm zur Decke drehen.", "Heels down, chest up, rotate one arm to the ceiling, alternate.", { clip: "EX-004" }),
+  G("G-130", "Inchworm", "Inchworm", "mobil", ["beinbeuger", "schultern"], ["koerper"], 2, false, ["kein_boden", "keine_rumpfbeuge", "handgelenke_schonen"], 0, "sek", "Hände nach vorn in den Stütz laufen, Füße kleine Schritte zurück.", "Walk the hands out to a plank, walk the feet in with small steps.", { clip: "EX-031" }),
+  G("G-131", "Knie zur Wand", "Knee-to-wall ankle mobilisation", "mobil", ["waden"], ["koerper"], 1, false, ["nicht_knien"], 0, "sek", "Ferse bleibt am Boden, Knie über die Zehen zur Wand schieben.", "Heel stays down, drive the knee over the toes to the wall.", { clip: "EX-069" }),
+  G("G-132", "Hüftbeuger-Dehnung kniend", "Half-kneeling hip flexor stretch", "mobil", ["quadrizeps", "gesaess"], ["koerper"], 1, false, ["nicht_knien"], 0, "sek", "Gesäß anspannen, Becken einrollen, Hüfte sanft nach vorn.", "Squeeze the glute, tuck the pelvis, shift the hips gently forward.", { clip: "EX-029" }),
+  G("G-133", "Taubenhaltung", "Pigeon stretch", "mobil", ["gesaess"], ["koerper"], 2, false, ["kein_boden", "knie_schonen"], 0, "sek", "Hüfte gerade, Oberkörper über das vordere Bein sinken lassen.", "Square hips, let the torso sink over the front leg.", { clip: "EX-034" }),
+  G("G-134", "Beinrückseite mit Band", "Supine hamstring stretch with strap", "mobil", ["beinbeuger"], ["koerper"], 1, false, ["kein_boden"], 0, "sek", "Bein gestreckt nach oben ziehen, bis es deutlich zieht – nicht schmerzt.", "Pull the straight leg up until you feel a clear stretch – not pain.", { clip: "EX-032" }),
+  G("G-135", "Brustdehnung am Rack", "Chest stretch at the rack", "mobil", ["brust", "schultern"], ["koerper"], 1, false, ["schulter_schonen"], 0, "sek", "Unterarm an die Stütze, Oberkörper sanft wegdrehen.", "Forearm on the upright, turn the torso gently away.", { clip: "EX-015" }),
+  G("G-136", "Lat-Dehnung an der Bank", "Kneeling bench lat stretch", "mobil", ["ruecken"], ["bank"], 1, false, ["nicht_knien", "kein_ueberkopf"], 0, "sek", "Ellbogen auf die Bank, Hüfte zu den Fersen, Brust sinkt.", "Elbows on the bench, hips to heels, chest sinks.", { clip: "EX-072" }),
+  G("G-137", "Kindhaltung", "Child's pose", "mobil", ["ruecken"], ["koerper"], 1, false, ["nicht_knien", "knie_schonen"], 0, "sek", "Gesäß zu den Fersen, Arme lang, ruhig in den Rücken atmen.", "Hips to heels, arms long, breathe into the back.", { clip: "EX-043" }),
+  G("G-138", "Quadrizeps-Dehnung im Stand", "Standing quad stretch", "mobil", ["quadrizeps"], ["koerper"], 1, false, ["kein_einbeinstand", "knie_schonen"], 0, "sek", "Knie zusammen, Becken einrollen, Ferse zum Gesäß.", "Knees together, tuck the pelvis, heel to glute.", { clip: "EX-033" }),
+  G("G-139", "Wadendehnung an der Wand", "Wall calf stretch", "mobil", ["waden"], ["koerper"], 1, false, [], 0, "sek", "Hinteres Bein gestreckt, Ferse fest am Boden.", "Back leg straight, heel firmly down.", { clip: "EX-069" }),
+  G("G-140", "90/90-Hüftwechsel", "90/90 hip switch", "mobil", ["gesaess"], ["koerper"], 1, false, ["kein_boden", "knie_schonen"], 0, "sek", "Aufrecht sitzen, beide Knie langsam zur anderen Seite drehen.", "Sit tall, rotate both knees slowly to the other side.", { clip: "EX-035" }),
   // Hyrox-Vorbereitung & Kondition
   G("G-100", "Sandsack-Cleans", "Sandbag cleans", "kondition", ["gesaess", "ruecken", "ausdauer"], ["sandsack"], 2, true, ["keine_rumpfbeuge"], 0, "bw", "Hüfte explosiv strecken, Sandsack auf die Brust ziehen.", "Drive the hips, pull the bag to your chest.", { clip: "EX-096" }),
   G("G-101", "Sandsack in Bärenumarmung tragen", "Sandbag bear-hug carry", "tragen", ["rumpf", "ruecken", "ausdauer"], ["sandsack"], 1, true, [], 0, "m", "Sandsack fest vor der Brust, aufrecht gehen.", "Hug the bag tight, walk tall.", { clip: "EX-097" }),
@@ -152,6 +179,31 @@ export const GYM: GymEx[] = [
 ];
 
 export const gById = (id: string) => GYM.find((g) => g.id === id);
+
+/** Funktion der Rumpfübungen fürs Sixpack-Programm: Beugen, Hüftbeugen (unterer Bauch), Anti-Streckung, Anti-Rotation/Rotation, Seite. */
+export type CoreFn = "flex" | "hip" | "ext" | "rot" | "lat";
+export const CORE_FN: Record<string, CoreFn> = {
+  "G-44": "ext", "G-45": "lat", "G-46": "rot", "G-47": "hip", "G-48": "ext", "G-49": "ext", "G-50": "flex", "G-52": "lat", "G-94": "rot", "G-95": "ext",
+  "G-96": "ext", "G-97": "rot", "G-98": "ext", "G-99": "hip", "G-116": "hip", "G-117": "flex", "G-118": "rot", "G-119": "flex", "G-120": "hip",
+  "G-121": "lat", "G-122": "hip", "G-123": "rot",
+};
+/** Mobility: dynamisch (vor dem Training) oder statisch (danach / eigene Tage), Körperregion, einseitig? */
+export type MobRegion = "huefte" | "wirbelsaeule" | "schulter" | "beine";
+export const MOB: Record<string, { type: "dyn" | "stat"; region: MobRegion[]; side: boolean }> = {
+  "G-124": { type: "dyn", region: ["huefte", "wirbelsaeule"], side: true }, "G-125": { type: "dyn", region: ["huefte", "beine"], side: true },
+  "G-126": { type: "dyn", region: ["wirbelsaeule"], side: false }, "G-127": { type: "dyn", region: ["wirbelsaeule", "schulter"], side: true },
+  "G-128": { type: "dyn", region: ["schulter"], side: false }, "G-129": { type: "dyn", region: ["huefte", "beine"], side: false },
+  "G-130": { type: "dyn", region: ["beine", "schulter"], side: false }, "G-131": { type: "dyn", region: ["beine"], side: true },
+  "G-140": { type: "dyn", region: ["huefte"], side: false },
+  "G-132": { type: "stat", region: ["huefte"], side: true }, "G-133": { type: "stat", region: ["huefte"], side: true },
+  "G-134": { type: "stat", region: ["beine"], side: true }, "G-135": { type: "stat", region: ["schulter"], side: true },
+  "G-136": { type: "stat", region: ["schulter", "wirbelsaeule"], side: false }, "G-137": { type: "stat", region: ["wirbelsaeule"], side: false },
+  "G-138": { type: "stat", region: ["beine"], side: true }, "G-139": { type: "stat", region: ["beine"], side: true },
+};
+export const CORE_FN_LABEL: Record<CoreFn, [string, string]> = {
+  flex: ["Gerader Bauch – Beugen", "Rectus – flexion"], hip: ["Unterer Bauch – Becken einrollen", "Lower abs – pelvic curl"],
+  ext: ["Tiefe Stabilität – Anti-Streckung", "Deep stability – anti-extension"], rot: ["Schräge – Rotation", "Obliques – rotation"], lat: ["Seitliche Kette", "Lateral chain"],
+};
 
 export const GEQUIP_LABEL: Record<GEquip, [string, string]> = {
   langhantel: ["Langhantel & Rack", "Barbell & rack"], kurzhantel: ["Kurzhanteln", "Dumbbells"], kettlebell: ["Kettlebells", "Kettlebells"],
@@ -192,7 +244,7 @@ const CLIP_FOR: Record<string, string> = {
 };
 const PATTERN_CLIP: Record<Pattern, string> = {
   knie: "EX-004", huefte: "EX-096", ausfall: "EX-052", druck_h: "EX-048", druck_v: "EX-049", zug_v: "EX-099", zug_h: "GX-02",
-  arm_bi: "EX-050", arm_tri: "GX-01", schulter: "EX-028", wade: "EX-003", core: "EX-054", tragen: "EX-097", kondition: "EX-087",
+  arm_bi: "EX-050", arm_tri: "GX-01", schulter: "EX-028", wade: "EX-003", core: "EX-054", tragen: "EX-097", kondition: "EX-087", mobil: "EX-035",
 };
 export const visualClip = (ex: GymEx) => CLIP_FOR[ex.id] ?? ex.clip ?? PATTERN_CLIP[ex.pattern];
 
@@ -212,9 +264,10 @@ export const PATTERN_STEPS: Record<Pattern, [string, string][]> = {
   core: [["Rumpf fest, Becken neutral.", "Brace the trunk, neutral pelvis."], ["Position halten oder Bewegung langsam ausführen.", "Hold the position or move slowly."], ["Ruhig weiteratmen.", "Keep breathing calmly."]],
   tragen: [["Gewicht aufnehmen wie beim Kreuzheben.", "Pick up the weight like a deadlift."], ["Aufrecht gehen, Schultern tief, kurze Schritte.", "Walk tall, shoulders down, short steps."], ["Kontrolliert absetzen.", "Set down under control."]],
   kondition: [["Kurz einrichten, Tempo planen.", "Set up, plan your pace."], ["Gleichmäßigen, kräftigen Rhythmus halten.", "Hold a steady, strong rhythm."], ["Atmung kontrollieren, Technik vor Tempo.", "Control breathing, technique before speed."]],
+  mobil: [["Ausgangsposition einnehmen, ruhig atmen.", "Get into position, breathe calmly."], ["Langsam in die Bewegung oder Dehnung gehen – ziehen ja, Schmerz nein.", "Move slowly into the movement or stretch – tension yes, pain no."], ["Mit jedem Ausatmen etwas weiter, bei einseitigen Übungen Seite wechseln.", "Go a little further with each exhale; switch sides on one-sided drills."]],
 };
 export const PATTERN_LABEL: Record<Pattern, [string, string]> = {
   knie: ["Kniebeuge-Muster", "Squat pattern"], huefte: ["Hüftbeuge-Muster", "Hinge pattern"], ausfall: ["Einbeinig / Ausfall", "Single leg / lunge"], druck_h: ["Drücken horizontal", "Horizontal push"],
   druck_v: ["Drücken vertikal", "Vertical push"], zug_v: ["Ziehen vertikal", "Vertical pull"], zug_h: ["Ziehen horizontal", "Horizontal pull"], arm_bi: ["Bizeps", "Biceps"], arm_tri: ["Trizeps", "Triceps"],
-  schulter: ["Schulter", "Shoulders"], wade: ["Waden", "Calves"], core: ["Rumpf", "Core"], tragen: ["Tragen", "Carry"], kondition: ["Kondition", "Conditioning"],
+  schulter: ["Schulter", "Shoulders"], wade: ["Waden", "Calves"], core: ["Rumpf", "Core"], tragen: ["Tragen", "Carry"], kondition: ["Kondition", "Conditioning"], mobil: ["Mobility & Dehnen", "Mobility & stretching"],
 };

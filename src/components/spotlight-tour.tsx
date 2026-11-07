@@ -65,7 +65,8 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   player: { title: "Training läuft", steps: [
     { target: '[data-tour="tr-progress"]', icon: ListChecks, title: "Immer im Blick", text: "Oben siehst du den Fortschritt aller Übungen und die Zeit. Rechts: Töne, Coach-Stimme, Sprachsteuerung und der Ablauf." },
     { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Start- und Endposition im Wechsel. Das i-Symbol öffnet Anleitung, Muskelkarte, Scheibenrechner und Tauschen." },
-    { target: '[data-tour="tr-sets"]', icon: Dumbbell, title: "Aktueller Satz", text: "Gewicht und Wiederholungen mit großen + und − anpassen. Optional: wie viele noch gegangen wären." },
+    { target: '[data-tour="tr-busy"]', icon: ListChecks, title: "Gerät belegt?", text: "Übung nach hinten schieben oder eine gleichwertige nehmen – sortiert nach deinen Geräten und deinem Verlauf." },
+    { target: '[data-tour="tr-sets"]', icon: Dumbbell, title: "Aktueller Satz", text: "+ und − springen auf die Gewichte, die es in deinem Studio gibt. „Wie letztes Mal“ übernimmt deinen letzten Satz; weicht das Gewicht ab, rechnet der Coach das Wiederholungsziel um." },
     { target: '[data-tour="tr-done"]', icon: Zap, title: "Ein großer Knopf", text: "„Satz geschafft“ – danach läuft die Pause im Vollbild, die Coach-Stimme sagt den nächsten Satz an. Wischen wechselt die Übung." },
   ] },
   profil: { title: "Profil", steps: [
