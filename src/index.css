@@ -770,3 +770,13 @@ html.mv-reduce :is(.mv-player-in, .mv-sub-in, .mv-sheet-in, .mv-rest-in, .mv-cou
 @keyframes mv-confetti { 0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); } 100% { opacity: 0; transform: translate3d(var(--dx, 0), 420px, 0) rotate(calc(var(--r, 180deg) + 540deg)); } }
 @media (prefers-reduced-motion: reduce) { .mv-confetti { display: none; } }
 html.mv-reduce .mv-confetti { display: none; }
+
+/* Dezente Scrollbalken: schmal, ohne Spur; in inneren Bereichen erst beim Darüberfahren sichtbar. Waagerechte Leisten ganz ohne Balken. */
+@layer base {
+  html, body { overflow-x: clip; }
+  html { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--foreground) 16%, transparent) transparent; }
+  body * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  body *:hover, body *:focus-within { scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent; }
+  .overflow-x-auto, .overflow-x-scroll { scrollbar-width: none; }
+  .overflow-x-auto::-webkit-scrollbar, .overflow-x-scroll::-webkit-scrollbar { display: none; }
+}

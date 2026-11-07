@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, HeartPulse, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, HeartPulse, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -23,7 +23,8 @@ import { StudioProfile } from "@/components/training/studio-profile";
 import { SixpackPanel } from "@/components/training/sixpack-panel";
 import { AnalysisPanel } from "@/components/training/analysis-panel";
 import { AssessmentPanel } from "@/components/training/assessment";
-import { testDue } from "@/lib/gym-tests";
+import { CoachCard, CoachView } from "@/components/training/coach-panel";
+import { coach, logWeek, type CoachAction, type PlanSlot } from "@/lib/gym-coach";
 import { fitWorkout, studioOf } from "@/lib/gym-studio";
 import { t, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -59,15 +60,16 @@ const HEALTH_Q = [
   "Hat man dir geraten, nur unter ärztlicher Aufsicht zu trainieren?",
 ];
 
-type Sub = "start" | "planen" | "uebungen" | "verlauf";
+type Sub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
 const SUBS: { id: Sub; label: string; icon: typeof Zap }[] = [
   { id: "start", label: "Start", icon: Zap },
+  { id: "coach", label: "Coach", icon: BrainCircuit },
   { id: "planen", label: "Planen", icon: CalendarRange },
   { id: "uebungen", label: "Übungen", icon: Dumbbell },
   { id: "verlauf", label: "Verlauf", icon: LineChart },
 ];
 const SUB_KEY = "movelet:trainSub";
-const readSub = (): Sub => { try { const v = localStorage.getItem(SUB_KEY); return v === "planen" || v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
+const readSub = (): Sub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" || v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
 const FEEL: { lv: Level3; label: string; desc: string; icon: typeof Zap }[] = [
   { lv: 1, label: "Eher müde", desc: "weniger Sätze, mehr Reserve", icon: BatteryLow },
   { lv: 3, label: "Okay", desc: "etwas weniger Umfang", icon: BatteryMedium },
@@ -104,17 +106,32 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const feel = readyEff ? (readyEff.level === "niedrig" ? 1 : readyEff.level === "mittel" ? 3 : 5) : null;
   const effIntensity = restricted ? "locker" : intensityFor(prefs.intensity, phase, readyEff);
   const adjust = (w: Workout) => adjustWorkout(w, { phase, readiness: readyEff, erg: prefs.erg, sessions: gym.sessions });
-  const build = (over?: { goal: GGoal; variant: string }) => {
-    const focus: GFocus = prefs.focus === "auto" ? sugg.focus : prefs.focus;
-    const pref = over?.variant ?? prefs.variants?.[goal] ?? "auto";
+  const build = (over?: { goal?: GGoal; variant?: string; focus?: GFocus; minutes?: number }) => {
+    const focus: GFocus = over?.focus ?? (prefs.focus === "auto" ? sugg.focus : prefs.focus);
+    const pref = over?.variant ?? prefs.variants?.[over?.goal ?? goal] ?? "auto";
     // Im Hyrox-Block bestimmt die Phase die Trainingsart, solange „Abwechselnd“ gewählt ist
     const variant = goal === "hyrox" && pref === "auto" && phase?.hyroxVariant && !(restricted && phase.hyroxVariant === "simulation") ? phase.hyroxVariant : pref;
-    return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: prefs.minutes, intensity: effIntensity, level: experience,
+    return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: over?.minutes ?? prefs.minutes, intensity: effIntensity, level: experience,
       equipment: prefs.equipment, exclusions, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
   };
   const needHealth = () => { if (!gym.health) { setHealthOpen(true); return true; } return false; };
   const create = () => { if (needHealth()) return; setPreview(build()); };
   const createSixpack = () => { if (needHealth()) return; setPrefs({ goal: "core", variants: { ...prefs.variants, core: "sixpack" } }); setPreview(build({ goal: "core", variant: "sixpack" })); };
+  // Coach: Wochenplan + Empfehlungen; Empfehlungen der Woche werden für den Rückblick gemerkt
+  const coachRes = useMemo(() => coach({ gym }), [gym]);
+  useEffect(() => { const next = logWeek(gym.coachLog, coachRes); if (next) setGym((g) => ({ ...g, coachLog: next })); }, [coachRes, gym.coachLog, setGym]);
+  const safeGoal = (g: GGoal): GGoal => (restricted && (g === "hiit" || g === "hyrox") ? "fitness" : g);
+  const startSlot = (p: { goal: GGoal; focus?: GFocus; variant?: string; minutes?: number }) => {
+    if (needHealth()) return;
+    const g = safeGoal(p.goal);
+    setPreview(build({ goal: g, focus: p.focus, variant: g === p.goal ? p.variant : undefined, minutes: p.minutes }));
+  };
+  const onCoachAction = (a: CoachAction) => {
+    if (a.kind === "train") startSlot(a);
+    else if (a.kind === "intensity") { setPrefs({ intensity: a.v }); toast.success(t("Lockere Woche aktiv: Intensität steht auf „Locker“. Nach 7 Tagen wieder auf „Normal“ stellen.")); }
+    else if (a.kind === "finisher") { setPrefs({ absFinisher: true }); toast.success(t("Bauch-Finisher eingeschaltet")); }
+    else { setSub("verlauf"); window.scrollTo({ top: 0 }); }
+  };
   const six = useMemo(() => sixpackStatus(gym.sessions), [gym.sessions]);
   const mobWeek = useMemo(() => { const cut = Date.now() - 7 * 864e5; return gym.sessions.filter((s) => s.goal === "mobil" && new Date(s.at).getTime() >= cut).length; }, [gym.sessions]);
   const start = (w: Workout) => { setActive({ w: fitWorkout(w, studioOf(gym.studio)), idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w })); };
@@ -143,7 +160,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       {/* Unterbereiche */}
       <nav aria-label={t("Bereiche im Training")} data-tour="tr-subnav"
         className="sticky top-0 z-20 -mx-4 bg-background/85 px-4 py-2 backdrop-blur-xl md:mx-0 md:rounded-2xl md:px-1">
-        <div className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-sunken p-1">
+        <div className="grid grid-cols-5 gap-1 rounded-2xl border border-line bg-sunken p-1">
           {SUBS.map((s) => (
             <button key={s.id} type="button" onClick={() => { setSub(s.id); window.scrollTo({ top: 0 }); }} aria-current={sub === s.id ? "page" : undefined}
               className={cn("mv-press flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold sm:flex-row sm:gap-1.5 sm:text-sm focus-visible:outline-2 focus-visible:outline-ring",
@@ -162,11 +179,6 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             <Eyebrow>{t("Empfohlen für heute")}</Eyebrow>
             <p className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">{recoText}</p>
             <p className="mt-1 text-sm text-foreground/80">{phase ? `${t("Block")}: ${phase.label} · ` : ""}{sugg.reason}</p>
-            {gym.sessions.length >= 3 && testDue(gym.tests).due && (
-              <button type="button" onClick={() => setSub("verlauf")} className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                {gym.tests?.length ? t("Leistungs-Check fällig – zeig, was du draufhast") : t("Mach deinen ersten Leistungs-Check")}
-              </button>
-            )}
             {restricted && <p className="mt-2 rounded-lg border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 px-3 py-2 text-xs">{t("Laut Gesundheits-Check: nur lockere Einheiten, kein HIIT und keine Hyrox-Simulation – bitte vorher ärztlich abklären.")}</p>}
             {!gym.health && <p className="mt-2 text-xs text-foreground/75">{t("Vor dem ersten Training fragt Kineo einmalig 7 kurze Gesundheitsfragen.")}</p>}
             <Button className="mv-cta mt-4 h-14 w-full rounded-2xl text-lg sm:w-auto sm:px-8" onClick={() => { if (!needHealth()) start(build()); }}>
@@ -174,6 +186,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             </Button>
             <div className="mt-3"><SavedWorkouts saved={gym.saved ?? []} last={gym.last} onStart={startSaved} onDelete={(id) => setGym((g) => ({ ...g, saved: (g.saved ?? []).filter((x) => x.id !== id) }))} /></div>
           </div>
+
+          {/* Coach: nächste Plan-Einheit mit einem Tipp */}
+          <CoachCard res={coachRes} onSlot={(p: PlanSlot) => startSlot(p)} onOpen={() => { setSub("coach"); window.scrollTo({ top: 0 }); }} />
 
           {/* Schnell-Konfigurator: drei Tipps */}
           <Panel className="space-y-5 p-4 md:p-5" data-tour="tr-config">
@@ -287,6 +302,10 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             </Button>
           </Panel>
         </div>
+      )}
+
+      {sub === "coach" && (
+        <div className="mv-sub-in"><CoachView res={coachRes} gym={gym} onAction={onCoachAction} onSlot={(p) => startSlot(p)} /></div>
       )}
 
       {sub === "planen" && (
