@@ -34,6 +34,8 @@ export interface GymInput {
   absLevel?: 1 | 2 | 3;
   /** Sixpack „Extrem“: kürzeste Pausen, 0 Wdh. in Reserve und ein mechanischer Drop-Satz. */
   extreme?: boolean;
+  /** Übungen, die es im eigenen Studio nicht gibt (IDs) – werden nie vorgeschlagen. */
+  skip?: string[];
 }
 
 /** Ziel-Parameter je Trainingsziel (Wiederholungsbereich, Sätze, Pause in s). */
@@ -56,8 +58,8 @@ const SLOTS: Record<GFocus, Pattern[]> = {
 const rng = (seed: number) => { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32); };
 const round = (kg: number, step: number) => (step > 0 ? Math.max(step, Math.round(kg / step) * step) : kg);
 
-export function available(ex: GymEx, i: Pick<GymInput, "equipment" | "exclusions" | "level">) {
-  return ex.equip.every((q) => q === "koerper" || i.equipment.includes(q)) && ex.lvl <= i.level && !ex.contra.some((c) => i.exclusions.includes(c));
+export function available(ex: GymEx, i: Pick<GymInput, "equipment" | "exclusions" | "level" | "skip">) {
+  return ex.equip.every((q) => q === "koerper" || i.equipment.includes(q)) && ex.lvl <= i.level && !ex.contra.some((c) => i.exclusions.includes(c)) && !i.skip?.includes(ex.id);
 }
 
 /** Letzte Leistung einer Übung (nur Arbeitssätze). */
@@ -521,7 +523,7 @@ export const FOCUS_LABEL: Record<GFocus, string> = { ganz: "Ganzkörper", ober: 
 export const GOAL_LABEL: Record<GGoal, string> = { kraft: "Kraft", aufbau: "Muskelaufbau", fitness: "Fitness", hiit: "HIIT", hyrox: "Hyrox", core: "Sixpack & Core", mobil: "Mobility" };
 
 /** Alternativen für „Übung tauschen“ (gleiches Bewegungsmuster). */
-export function alternatives(exId: string, i: Pick<GymInput, "equipment" | "exclusions" | "level">): GymEx[] {
+export function alternatives(exId: string, i: Pick<GymInput, "equipment" | "exclusions" | "level" | "skip">): GymEx[] {
   const ex = gById(exId); if (!ex) return [];
   return GYM.filter((g) => g.id !== exId && g.pattern === ex.pattern && available(g, i));
 }

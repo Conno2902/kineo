@@ -22,6 +22,7 @@ import { useThemePref, type ThemePref } from "@/lib/theme";
 import { PRESETS as LOOK_PRESETS, useAppearance } from "@/lib/appearance";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { shouldShowSplash, Splash } from "@/components/splash";
+import { phoneDirect } from "@/lib/phone-mode";
 import officeBg from "@/assets/splash/office-bg.webp";
 import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
@@ -29,7 +30,7 @@ import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
-import { BrainCircuit, Briefcase, LineChart } from "lucide-react";
+import { BrainCircuit, Briefcase, CalendarDays, LineChart } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
 /** Nachladen mit Wiederholung: Im Studio bricht der Empfang oft kurz weg – dann einfach erneut versuchen, sobald wieder Netz da ist. */
@@ -45,12 +46,14 @@ function retryImport<T>(load: () => Promise<T>, tries = 4): Promise<T> {
 }
 const Mannequin3D = lazy(() => retryImport(() => import("@/components/mannequin/mannequin-3d")).then((m) => ({ default: m.Mannequin3D })));
 const TrainingTab = lazy(() => retryImport(() => import("@/components/training/training-tab")).then((m) => ({ default: m.TrainingTab })));
-const StudioSettings = lazy(() => retryImport(() => import("@/components/training/studio-settings")).then((m) => ({ default: m.StudioSettings })));
 /** Nach dem ersten Bild im Leerlauf vorladen, damit der Wechsel in „Übungen“ oder „Training“ sofort klappt – und das Studio auch ohne Empfang startet. */
 const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d").catch(() => undefined); void import("@/components/training/training-tab").catch(() => undefined); void import("@/components/training/studio-settings").catch(() => undefined); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
 import { TrainingStatus } from "@/components/training/training-status";
 import { afterGymBreak, gymWeek } from "@/lib/gym-plan";
+import { weekPlan } from "@/lib/week-plan";
+import { TARGET as STUDIO_TARGET } from "@/lib/gym-coach";
+import { WeekBoard } from "@/components/week-board";
 import { BRAND } from "@/lib/brand";
 import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { BreathOrb, Celebration, CountUp, StartCountdown } from "@/components/effects";
@@ -1121,6 +1124,9 @@ export function HomePage() {
   const switchMode = (m: Mode) => { if (m === mode) return; if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); };
   const navItems = mode === "studio" ? NAV_STUDIO : NAV_BUERO;
   const endSplash = useCallback((s?: Mode) => { setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
+  // Am Smartphone (falls eingestellt): ohne Begrüßung direkt zum Studio-Start
+  const phoneJump = useRef(false);
+  useEffect(() => { if (!phoneJump.current && phoneDirect()) { phoneJump.current = true; go("tr-start"); } }, [go]);
   /* Sichtbare Welten: Studio hat ein eigenes dunkles Design, Büro nutzt deinen Stil, das Profil zeigt beide Farben */
   const shared = tab === "profil";
   const studioLook = mode === "studio" && !shared;
@@ -1374,6 +1380,10 @@ export function HomePage() {
   const pulsInt = (store.profile.experience >= 2 && !store.history.some((h) => h.complaint) ? 3 : Math.max(2, intensity)) as typeof intensity;
   const startPuls = () => setView({ kind: "player", custom: generate({ ...input, minutes: 3, focus: "ganzkoerper", energy: "munter", intensity: pulsInt, goal: "puls", seed: Math.floor(Math.random() * 1e6) }) });
   const quickStart = () => { setMinutes(3); setFocus(quickFocus); setEnergy("normal"); setView({ kind: "player" }); };
+  const startBreakFor = (r?: "huefte" | "schultern") => { setMinutes(3); setFocus(r && FOCI.includes(r as Region) ? (r as Region) : quickFocus); setEnergy("normal"); setView({ kind: "player" }); };
+  // Günstig zu rechnen (eine Woche) – daher ohne Memo, weil hier schon früh zurückgegeben werden kann
+  const weekBoard = weekPlan({ history: store.history, weeklyGoal: store.weeklyGoal, workdays: store.workdays, sessions: store.gym?.sessions ?? [],
+    events: store.gym?.events, studioGoal: STUDIO_TARGET[store.gym?.prefs?.goal ?? "aufbau"] ?? 3 });
   const weekSecs = regionSecs(week.flatMap((h) => h.ids.map((id) => byId(id)).filter(Boolean).map((ex) => ({ ex: ex as Exercise, secs: (ex as Exercise).secs }))));
   const weekMin = week.reduce((a, h) => a + h.minutes, 0);
   const myName = firstName(me.data);
@@ -2089,7 +2099,7 @@ export function HomePage() {
             setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))}
             exclusions={store.profile.exclusions} experience={store.profile.experience} onTour={startSectionTour}
             sync={{ on: sync.on, status: sync.state.status, at: sync.state.at, onEnable: () => { sync.setOn(true); toast.success(tr("Geräte-Sync ist an – deine Trainings landen in deiner OneDrive (Apps/Kineo).")); }, onSync: () => void sync.syncNow() }}
-            sub={trainSub} onSub={(x) => go(`tr-${x}`)} onSettings={() => { go("profil"); window.setTimeout(() => document.getElementById("prof-studio")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); }} />
+            sub={trainSub} onSub={(x) => go(`tr-${x}`)} />
           </Suspense>
         </KeepAlive>
         )}
@@ -2103,7 +2113,7 @@ export function HomePage() {
                 <p className="mt-1 text-sm text-foreground/75">{tr("Hier pflegst du, was beide Teile nutzen – und die Einstellungen für jeden Teil.")}</p>
               </div>
               <nav data-tour="pf-toc" aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
-                {([["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-studio", tr("Mein Studio")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
+                {([["prof-week", tr("Deine Woche")], ["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-studio", tr("Mein Studio")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
                   <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                     className="flex items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
                     <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{i + 1}</span>{l}
@@ -2111,6 +2121,13 @@ export function HomePage() {
                 ))}
               </nav>
             </div>
+            <section id="prof-week" aria-labelledby="pw-h" className="mv-scope-both scroll-mt-6 rounded-3xl border p-4 md:p-5">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="mv-dual-ring size-8"><span className="grid place-items-center"><CalendarDays className="size-4" aria-hidden="true" /></span></span>
+                <h2 id="pw-h" className="text-xl font-semibold tracking-tight">{tr("Deine Woche")}</h2><ScopeChip k="both" />
+              </div>
+              <WeekBoard plan={weekBoard} onBreak={startBreakFor} onStudio={() => go("tr-start")} />
+            </section>
             <header id="prof-set" className="flex scroll-mt-6 items-center gap-3 pt-4">
               <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">1</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Einstellungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Sprache, Darstellung, Coach und Barrierefreiheit")}</p></div>
@@ -2230,10 +2247,10 @@ export function HomePage() {
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <Dumbbell className="size-5 text-foreground/50" aria-hidden="true" />
             </header>
-              <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl border border-line bg-sunken" aria-hidden="true" />}>
-                <StudioSettings gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
-                  setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))} />
-              </Suspense>
+              <Panel className="flex flex-wrap items-center gap-3 p-4">
+                <p className="min-w-0 flex-1 text-sm text-foreground/80">{tr("Gewichte, fehlende Geräte, Musik, Ergometer-Werte und Gesundheits-Check pflegst du direkt im Studio – dort, wo du sie brauchst.")}</p>
+                <Button className="h-11 rounded-xl" onClick={() => { go("tr-start"); window.setTimeout(() => window.dispatchEvent(new Event("kineo:mein-studio")), 300); }}><Dumbbell aria-hidden="true" />{tr("Mein Studio öffnen")}</Button>
+              </Panel>
               <header id="prof-data" className="flex scroll-mt-6 items-center gap-3 pt-4">
               <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Daten & Datenschutz")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Was gespeichert wird, Export, Sicherung und Löschen")}</p></div>

@@ -97,9 +97,11 @@ export function fitWorkout(w: Workout, s: Studio): Workout {
 
 /** Alternativen, wenn Gerät/Übung belegt ist – beste zuerst. */
 export interface Alt { ex: GymEx; last: ReturnType<typeof lastPerf>; score: number; sameEquip: boolean }
-export function rankAlternatives(exId: string, i: Pick<GymInput, "equipment" | "exclusions" | "level">, sessions: GymSession[], avoid: string[] = []): Alt[] {
+export function rankAlternatives(exId: string, i: Pick<GymInput, "equipment" | "exclusions" | "level" | "skip">, sessions: GymSession[], avoid: string[] = [], limit = 6): Alt[] {
   const ex = gById(exId); if (!ex) return [];
-  return GYM.filter((g) => g.id !== exId && !avoid.includes(g.id) && g.pattern === ex.pattern && available(g, i))
+  // Breite Suche (limit > 6): auch Übungen mit gleichem Hauptmuskel aus anderem Bewegungsmuster – z. B. wenn nur ein bestimmtes Gerät frei ist.
+  const wide = limit > 6;
+  return GYM.filter((g) => g.id !== exId && !avoid.includes(g.id) && (g.pattern === ex.pattern || (wide && g.pattern !== "mobil" && g.pattern !== "kondition" && g.muscles[0] === ex.muscles[0])) && available(g, i))
     .map((g) => {
       const shared = g.muscles.filter((m) => ex.muscles.includes(m)).length;
       const last = lastPerf(g.id, sessions);
@@ -108,7 +110,7 @@ export function rankAlternatives(exId: string, i: Pick<GymInput, "equipment" | "
       return { ex: g, last, score, sameEquip };
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 6);
+    .slice(0, limit);
 }
 
 /**

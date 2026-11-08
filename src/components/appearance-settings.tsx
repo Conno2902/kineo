@@ -8,6 +8,7 @@ import { Eyebrow, Segmented } from "@/components/movelet-ui";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { setSplashMode, splashMode, type SplashMode } from "@/components/splash";
+import { phoneStudio, setPhoneStudio } from "@/lib/phone-mode";
 import { ACCENTS, APPEARANCE_DEFAULT, PRESETS, sameAppearance, type Appearance, type Bg, type Font, type Radius, type UiStyle } from "@/lib/appearance";
 
 const swatchOf = (a: Appearance) => ACCENTS.find((x) => x.id === a.accent)?.swatch ?? ACCENTS[0].swatch;
@@ -36,6 +37,7 @@ function PresetThumb({ a, dark }: { a: Appearance; dark: boolean }) {
 export function AppearanceSettings({ value, onChange, dark, onPreviewSplash }: { value: Appearance; onChange: (p: Partial<Appearance>) => void; dark: boolean; onPreviewSplash?: () => void }) {
   const isDefault = sameAppearance(value, APPEARANCE_DEFAULT);
   const [splash, setSplash] = useState<SplashMode>(splashMode);
+  const [phone, setPhone] = useState(phoneStudio);
   return (
     <div className="space-y-5 border-t border-line pt-5" data-tour="pf-look">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -102,7 +104,11 @@ export function AppearanceSettings({ value, onChange, dark, onPreviewSplash }: {
           options={[{ value: "immer", label: t("Bei jedem Start") }, { value: "sitzung", label: t("Einmal pro Sitzung") }, { value: "tag", label: t("Einmal am Tag") }, { value: "aus", label: t("Aus") }]} />
         <div className="flex flex-wrap items-center gap-2">
           {onPreviewSplash && <Button variant="outline" size="sm" onClick={onPreviewSplash}><Play aria-hidden="true" />{t("Jetzt ansehen")}</Button>}
-          <p className="text-xs text-foreground/70">{t("Etwa 4 Sekunden, antippen überspringt. Auch über das Kineo-Logo in der Seitenleiste oder die Befehlspalette abspielbar.")}</p>
+          <p className="text-xs text-foreground/70">{t("Du wählst dort Büro oder Studio. Auch über das Kineo-Logo in der Seitenleiste oder die Befehlspalette abspielbar.")}</p>
+        </div>
+        <div className="flex items-start justify-between gap-3 pt-2">
+          <div><Label htmlFor="look-phone">{t("Am Smartphone direkt ins Studio")}</Label><p className="text-xs text-foreground/75">{t("Ohne Begrüßung: Kineo öffnet am Handy sofort den Studio-Start – ideal, wenn du die App als Symbol auf dem Startbildschirm hast.")}</p></div>
+          <Switch id="look-phone" checked={phone} onCheckedChange={(v) => { setPhone(v); setPhoneStudio(v); }} />
         </div>
       </div>
       <p className="text-xs text-foreground/65">{t("„Rund“ nutzt eine abgerundete Systemschrift, wo das Gerät eine hat (z. B. iPhone, Mac); sonst die normale Systemschrift.")}</p>

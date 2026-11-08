@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, Cloud, CloudOff, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, Cloud, CloudOff, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -19,7 +19,8 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, type Level3 } from "@/lib/gym-plan";
 import { BlockPanel, ReadinessStrip, SavedWorkouts } from "@/components/training/plan-panels";
 import { GymScheduler } from "@/components/training/gym-scheduler";
-import { HealthCheck } from "@/components/training/studio-settings";
+import { HealthCheck, StudioSettings } from "@/components/training/studio-settings";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SixpackPanel } from "@/components/training/sixpack-panel";
 import { AnalysisPanel } from "@/components/training/analysis-panel";
 import { AssessmentPanel } from "@/components/training/assessment";
@@ -91,10 +92,10 @@ function SyncChip({ s }: { s: SyncInfo }) {
   );
 }
 
-export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, onSettings, sync }: {
+export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, sync }: {
   sync?: SyncInfo;
   /** Gesteuert von der Hauptnavigation (Modus „Studio“); ohne Angabe eigene Unterleiste */
-  sub?: TrainSub; onSub?: (s: TrainSub) => void; onSettings?: () => void;
+  sub?: TrainSub; onSub?: (s: TrainSub) => void;
   calendarOn?: boolean; onCalendarEnable?: (v: boolean) => void;
   gym: GymStore; setGym: (fn: (g: GymStore) => GymStore) => void; exclusions: Tag[]; experience: 1 | 2 | 3; onTour?: () => void;
 }) {
@@ -107,6 +108,13 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const [healthOpen, setHealthOpen] = useState(false);
   const [more, setMore] = useState(false);
   const [readyDetail, setReadyDetail] = useState(false);
+  /** „Mein Studio“ – alle Studio-Einstellungen an einem Ort, direkt im Studio (auch aus dem Profil erreichbar). */
+  const [mine, setMine] = useState(false);
+  useEffect(() => {
+    const open = () => setMine(true);
+    window.addEventListener("kineo:mein-studio", open);
+    return () => window.removeEventListener("kineo:mein-studio", open);
+  }, []);
   const [summary, setSummary] = useState<{ w: Workout; startedAt: number } | null>(null);
   const [subLocal, setSubState] = useState<Sub>(readSub);
   const sub = subProp ?? subLocal;
@@ -145,14 +153,14 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       const mat = abs.mat !== false;
       const lvl = abs.level ? abs.level : undefined;
       return adjust(generateWorkout({ goal: "core", focus, variant: "sixpack", minutes: over?.minutes ?? absMinutes, intensity: inten, extreme: absHard === "extrem" && inten === "hart",
-        level: lvl ?? experience, absLevel: lvl, mat, equipment: mat ? (abs.tools ?? ["kurzhantel"]) : prefs.equipment, exclusions, sessions: gym.sessions,
+        level: lvl ?? experience, absLevel: lvl, mat, equipment: mat ? (abs.tools ?? ["kurzhantel"]) : prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions,
         seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv }));
     }
     const pref = over?.variant ?? prefs.variants?.[over?.goal ?? goal] ?? "auto";
     // Im Hyrox-Block bestimmt die Phase die Trainingsart, solange „Abwechselnd“ gewählt ist
     const variant = goal === "hyrox" && pref === "auto" && phase?.hyroxVariant && !(restricted && phase.hyroxVariant === "simulation") ? phase.hyroxVariant : pref;
     return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: over?.minutes ?? prefs.minutes, intensity: effIntensity, level: experience,
-      equipment: prefs.equipment, exclusions, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
+      equipment: prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
   };
   const needHealth = () => { if (!gym.health) { setHealthOpen(true); return true; } return false; };
   const create = () => { if (needHealth()) return; setPreview(build()); };
@@ -185,6 +193,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`;
 
   if (active) return <FocusPlayer onTour={onTour} active={active} setActive={setActive} sessions={gym.sessions} exclusions={exclusions} experience={experience} equipment={prefs.equipment}
+    skip={prefs.skip} onSkip={(id) => setGym((g) => ({ ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs, skip: [...new Set([...(g.prefs.skip ?? []), id])] } }))}
     studio={studioOf(gym.studio)} notes={gym.exNotes ?? {}} onNote={(id, txt) => setGym((g) => ({ ...g, exNotes: { ...(g.exNotes ?? {}), [id]: txt } }))}
     onFinish={(w) => { setSummary({ w, startedAt: active.startedAt }); setActive(null); }} />;
 
@@ -197,6 +206,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {sync && <SyncChip s={sync} />}
+          <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setMine(true)} aria-label={t("Mein Studio")}><Settings2 aria-hidden="true" /><span className="hidden sm:inline">{t("Mein Studio")}</span></Button>
           {onTour && <Button variant="ghost" size="sm" onClick={onTour} aria-label={t("Tour")}><Compass aria-hidden="true" /><span className="hidden sm:inline">{t("Tour")}</span></Button>}
         </div>
       </div>
@@ -361,9 +371,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <BlockPanel block={gym.block} goal={goal} onChange={(b) => setGym((g) => ({ ...g, block: b }))} />
           {onCalendarEnable && <GymScheduler enabled={calendarOn} onEnable={onCalendarEnable} minutes={prefs.minutes} title={t(GOAL_LABEL[goal])}
             events={gym.events ?? {}} onEvents={(fn) => setGym((g) => ({ ...g, events: fn(g.events ?? {}) }))} />}
-          {onSettings && (
-            <button type="button" onClick={onSettings} className="mv-press flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-sunken px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
-              <span className="min-w-0"><span className="block text-sm font-semibold">{t("Mein Studio")}</span><span className="block text-xs text-foreground/70">{t("Vorhandene Gewichte, Ergometer-Werte und Gesundheits-Check findest du unter Profil.")}</span></span>
+          {(
+            <button type="button" onClick={() => setMine(true)} className="mv-press flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-sunken px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="min-w-0"><span className="block text-sm font-semibold">{t("Mein Studio")}</span><span className="block text-xs text-foreground/70">{t("Gewichte, fehlende Geräte, Musik, Ergometer-Werte und Gesundheits-Check")}</span></span>
               <ChevronDown className="size-4 shrink-0 -rotate-90" aria-hidden="true" />
             </button>
           )}
@@ -374,7 +384,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         <div className="mv-sub-in space-y-4">
           <MuscleExplorer sessions={gym.sessions} onStartMuscle={(m) => {
             if (needHealth()) return;
-            setPreview(adjust(muscleWorkout(m, { goal: "aufbau", focus: "ganz", minutes: 30, intensity: effIntensity, level: experience, equipment: prefs.equipment, exclusions, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv })));
+            setPreview(adjust(muscleWorkout(m, { goal: "aufbau", focus: "ganz", minutes: 30, intensity: effIntensity, level: experience, equipment: prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv })));
           }} />
           <div data-tour="tr-library"><GymLibrary equipment={prefs.equipment} /></div>
         </div>
@@ -395,8 +405,17 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         </div>
       )}
 
-      {preview && <Preview w={preview} setW={setPreview} onClose={() => setPreview(null)} onStart={() => start(preview)} onSave={() => saveWorkout(preview)} onReroll={create} exclusions={exclusions} experience={experience} equipment={prefs.equipment} sessions={gym.sessions} />}
+      {preview && <Preview w={preview} setW={setPreview} onClose={() => setPreview(null)} onStart={() => start(preview)} onSave={() => saveWorkout(preview)} onReroll={create} exclusions={exclusions} experience={experience} equipment={prefs.equipment} skip={prefs.skip} sessions={gym.sessions} />}
 
+      <Sheet open={mine} onOpenChange={setMine}>
+        <SheetContent side="bottom" className="no-scrollbar mv-train max-h-[92dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:mx-auto md:max-w-2xl">
+          <SheetHeader className="px-0">
+            <SheetTitle className="flex items-center gap-2 text-xl"><Settings2 className="size-5 text-primary" aria-hidden="true" />{t("Mein Studio")}</SheetTitle>
+            <SheetDescription>{t("Gewichte, fehlende Geräte, Musik, Ergometer-Werte und Gesundheits-Check")}</SheetDescription>
+          </SheetHeader>
+          {mine && <StudioSettings gym={gym} setGym={setGym} />}
+        </SheetContent>
+      </Sheet>
       <HealthCheck open={healthOpen} onOpenChange={setHealthOpen} health={gym.health} onSave={(flags, cleared) => { setGym((g) => ({ ...g, health: { at: new Date().toISOString(), flags, cleared } })); setHealthOpen(false); toast.success(t("Gesundheits-Check gespeichert")); }} />
       {summary && <Summary onFavorite={() => saveWorkout(summary.w)} w={summary.w} startedAt={summary.startedAt} sessions={gym.sessions} onClose={() => setSummary(null)}
         onSave={(sess) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess] })); setSummary(null); toast.success(t("Training gespeichert")); }} />}
@@ -434,8 +453,8 @@ function PreviewKeys({ onClose }: { onClose: () => void }) {
   return null;
 }
 
-function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, experience, equipment, sessions }: {
-  w: Workout; setW: (w: Workout) => void; onStart: () => void; onSave: () => void; onClose: () => void; onReroll: () => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; sessions: GymSession[];
+function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, experience, equipment, skip, sessions }: {
+  w: Workout; setW: (w: Workout) => void; onStart: () => void; onSave: () => void; onClose: () => void; onReroll: () => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; sessions: GymSession[];
 }) {
   const total = Math.round(w.items.reduce((a, x) => a + estItem(x), 0) / 60);
   const [detail, setDetail] = useState<GymEx | null>(null);
@@ -477,7 +496,7 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
           <p className="text-[11px] text-foreground/65">{t("Antippen zeigt die Übung. Tauschen, umsortieren oder entfernen – dann unten starten.")}</p>
       <ol className="divide-y divide-line rounded-2xl border border-line">
         {w.items.map((it, k) => {
-          const alts = it.kind === "sets" ? alternatives(it.exId, { equipment, exclusions, level: experience }) : [];
+          const alts = it.kind === "sets" ? alternatives(it.exId, { equipment, exclusions, level: experience, skip }) : [];
           return (
             <li key={`${k}-${it.kind === "timed" ? it.title : it.exId}`} draggable={movable(k)}
               onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = "move"; }} onDragOver={(e) => { if (drag != null && movable(k)) { e.preventDefault(); setOver(k); } }}

@@ -1,7 +1,9 @@
 // „Mein Studio“: gemeinsame Einstellungen fürs Training (vorhandene Gewichte, Ergometer-Werte, Gesundheits-Check).
 // Liegt im Profil, damit Planen und Start im Studio schlank bleiben; der Gesundheits-Check wird auch vor dem ersten Training abgefragt.
 import { useEffect, useState } from "react";
-import { Check, HeartPulse, Music } from "lucide-react";
+import { Check, EyeOff, HeartPulse, Music, Undo2 } from "lucide-react";
+import { gById } from "@/data/gym";
+import { gName } from "@/components/training/training-shared";
 import { Input } from "@/components/ui/input";
 import { safeUrl } from "@/lib/safe-url";
 import { studioOf } from "@/lib/gym-studio";
@@ -30,8 +32,31 @@ export function StudioSettings({ gym, setGym }: { gym: GymStore; setGym: (fn: (g
           <Button variant="outline" onClick={() => setOpen(true)}><HeartPulse aria-hidden="true" />{gym.health ? t("Gesundheits-Check wiederholen") : t("Gesundheits-Check (1 Min)")}</Button>
         </div>
       </Panel>
+      <SkippedList ids={gym.prefs.skip ?? []} onRestore={(id) => setGym((g) => ({ ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs, skip: (g.prefs.skip ?? []).filter((x) => x !== id) } }))} />
       <HealthCheck open={open} onOpenChange={setOpen} health={gym.health} onSave={(flags, cleared) => { setGym((g) => ({ ...g, health: { at: new Date().toISOString(), flags, cleared } })); setOpen(false); }} />
     </div>
+  );
+}
+
+/** Übungen, die es im eigenen Studio nicht gibt – Kineo schlägt sie nicht mehr vor; hier wieder einblenden. */
+function SkippedList({ ids, onRestore }: { ids: string[]; onRestore: (id: string) => void }) {
+  const list = ids.map((id) => gById(id)).filter((x) => !!x);
+  return (
+    <Panel className="space-y-2 p-5">
+      <p className="flex items-center gap-1.5 text-sm font-semibold"><EyeOff className="size-4 text-primary" aria-hidden="true" />{t("Gibt es in meinem Studio nicht")}</p>
+      {list.length === 0 ? (
+        <p className="text-xs text-foreground/70">{t("Fehlt dir ein Gerät, tippe im Training auf „Belegt?“ › „Gibt es in meinem Studio nicht“. Kineo schlägt die Übung dann nicht mehr vor.")}</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {list.map((ex) => (
+            <li key={ex.id} className="flex items-center gap-2 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-sm">{gName(ex)}</span>
+              <Button variant="ghost" size="sm" className="min-h-10" onClick={() => onRestore(ex.id)}><Undo2 aria-hidden="true" />{t("Wieder einblenden")}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 

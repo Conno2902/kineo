@@ -8,6 +8,7 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/lib/brand";
+import { phoneDirect } from "@/lib/phone-mode";
 import officeImg from "@/assets/splash/office.webp";
 import gymImg from "@/assets/splash/gym.webp";
 import officeTiny from "@/assets/splash/office-tiny.webp";
@@ -28,7 +29,7 @@ const today = () => new Date().toDateString();
 export const shouldShowSplash = () => {
   try {
     const m = splashMode();
-    if (m === "aus") return false;
+    if (m === "aus" || phoneDirect()) return false;
     if (m === "sitzung") return !sessionStorage.getItem(SESSION);
     if (m === "tag") return localStorage.getItem(DAY) !== today();
     return true;
@@ -74,7 +75,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   const choose = (s: SplashSide) => {
     if (pick) return;
     setPick(s); setHover(s);
-    window.setTimeout(() => onDone(s), calm ? 120 : 1250);
+    window.setTimeout(() => onDone(s), calm ? 120 : touch ? 750 : 1250);
   };
   const move = (s: SplashSide) => { user.current = true; setHover(s); btn.current[s]?.focus(); };
 

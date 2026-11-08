@@ -6,7 +6,7 @@ import type { Studio } from "@/lib/gym-studio";
 import type { Assessment, Profile } from "@/lib/gym-tests";
 import type { CoachLogEntry } from "@/lib/gym-coach";
 
-export interface GymPrefs { goal: GGoal; focus: GFocus | "auto"; minutes: number; intensity: GIntensity; equipment: GEquip[]; hyroxDiv: HyroxDiv; variants?: Partial<Record<GGoal, string>>; erg?: ErgBench; absFinisher?: boolean; mobPrep?: boolean; abs?: AbsPrefs; eqV?: number }
+export interface GymPrefs { goal: GGoal; focus: GFocus | "auto"; minutes: number; intensity: GIntensity; equipment: GEquip[]; hyroxDiv: HyroxDiv; variants?: Partial<Record<GGoal, string>>; erg?: ErgBench; absFinisher?: boolean; mobPrep?: boolean; abs?: AbsPrefs; eqV?: number; skip?: string[] }
 /** Sixpack-Einstellungen: auf der Matte (mit kleinen Hilfsmitteln) oder mit Studio-Geräten, Härte, Stufe, Dauer. */
 export type AbsHard = "sanft" | "fordernd" | "hart" | "extrem";
 export interface AbsPrefs { mat?: boolean; tools?: GEquip[]; hard?: AbsHard; level?: 0 | 1 | 2 | 3; minutes?: number }

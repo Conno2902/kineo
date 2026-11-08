@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Music, WifiOff, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
+  Music, WifiOff, EyeOff, Hourglass, Maximize2, Minimize2, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,7 +24,8 @@ import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, lo
 import { lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
 import { coachOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, setPref, sound, soundOn, vibrate, type Active } from "@/components/training/training-shared";
 
-type Rest = { until: number; total: number; then?: number; label: string; coach?: string };
+/** done: der gerade beendete Arbeitssatz (Übung i, Satz si) – in der Pause noch korrigierbar; auto: Folgegewicht stammt vom Coach. */
+type Rest = { until: number; total: number; then?: number; label: string; coach?: string; done?: { i: number; si: number; auto: boolean } };
 type Tm = { k: number; phase: "work" | "rest"; until: number; left?: number };
 type TimedIt = Extract<WItem, { kind: "timed" }>;
 
@@ -114,9 +115,9 @@ function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () 
   );
 }
 
-export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, onTour, studio, notes, onNote }: {
+export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, skip, onSkip, onTour, studio, notes, onNote }: {
   studio: Studio; notes: Record<string, string>; onNote: (exId: string, txt: string) => void;
-  onTour?: () => void; active: Active; setActive: (a: Active | null) => void; sessions: GymSession[]; onFinish: (w: Workout) => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[];
+  onTour?: () => void; active: Active; setActive: (a: Active | null) => void; sessions: GymSession[]; onFinish: (w: Workout) => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; onSkip?: (id: string) => void;
 }) {
   const { w, idx } = active;
   const it = w.items[idx];
@@ -128,6 +129,11 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const [seg, setSeg] = useState<number | null>(saved?.seg ?? null);
   const online = useOnline();
   const [sheet, setSheet] = useState<"list" | "more" | "busy" | null>(null);
+  const [freeEq, setFreeEq] = useState<GEquip | null>(null);
+  /** Foto: bekannte Übung oder ab dem ersten Arbeitssatz klein (Werte ohne Scrollen sichtbar); Tipp schaltet um. */
+  const [photoBig, setPhotoBig] = useState<Record<number, boolean>>({});
+  const waitRef = useRef<number | null>(null);
+  useEffect(() => () => { if (waitRef.current) window.clearTimeout(waitRef.current); }, []);
   const [noteEdit, setNoteEdit] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [snd, setSnd] = useState(soundOn);
@@ -282,8 +288,10 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     let list = sets.sets.map((x, j) => (j === curSi ? { ...s, reps, done: true } : j > curSi && !x.done && x.kg == null && !x.warm ? { ...x, kg: s.kg } : x));
     /* Coach: nächstes Arbeitsgewicht an die Tagesform anpassen (nur wenn du dort noch nichts eigenes eingetragen hast) */
     let coachNote = "";
+    const nj0 = list.findIndex((x, j) => j > curSi && !x.done && !x.warm);
+    const done = s.warm ? undefined : { i: idx, si: curSi, auto: nj0 >= 0 && list[nj0].kg === s.kg };
     if (!s.warm && s.kg != null) {
-      const nj = list.findIndex((x, j) => j > curSi && !x.done && !x.warm);
+      const nj = nj0;
       const adj = autoAdjust(s.kg, reps, s.rir ?? null, { lo: sets.lo, hi: sets.hi, rir: sets.rir }, ex, studio);
       if (nj >= 0 && adj.dir !== 0 && list[nj].kg === s.kg) {
         list = list.map((x, j) => (j > curSi && !x.done && !x.warm && x.kg === s.kg ? { ...x, kg: adj.kg } : x));
@@ -301,7 +309,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     const partnerOpen = partner && partner.kind === "sets" && partner.group?.[0] === sets.group?.[0] && partner.sets.some((x) => !x.done);
     if (partnerOpen && !s.warm) {
       setW(nw);
-      setRest({ until: Date.now() + sets.rest * 1000, total: sets.rest, then: pIdx, label: "", coach: coachNote || undefined });
+      setRest({ until: Date.now() + sets.rest * 1000, total: sets.rest, then: pIdx, label: "", coach: coachNote || undefined, done });
       return;
     }
     if (nextSet) {
@@ -309,13 +317,33 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
       const n = workNo(nextOpen);
       const label = nextSet.warm ? t("Nächster Aufwärmsatz.") : t("Satz {n}: {kg}{lo} bis {hi} Wiederholungen.", { n, kg: nextSet.kg ? `${kgText(nextSet.kg)} ${t("Kilo")}, ` : "", lo: sets.lo, hi: sets.hi });
       setW(nw);
-      setRest({ until: Date.now() + sec * 1000, total: sec, label, coach: coachNote || undefined });
+      setRest({ until: Date.now() + sec * 1000, total: sec, label, coach: coachNote || undefined, done });
       if (coachNote) window.setTimeout(() => say(coachNote), 900);
     } else {
       setW(nw);
       say(t("Übung geschafft!"));
-      if (idx < w.items.length - 1) { const sec = Math.min(sets.rest, 90); setRest({ until: Date.now() + sec * 1000, total: sec, then: idx + 1, label: "" }); }
+      if (idx < w.items.length - 1) { const sec = Math.min(sets.rest, 90); setRest({ until: Date.now() + sec * 1000, total: sec, then: idx + 1, label: "", done }); }
     }
+  };
+  /** In der Satzpause nachtragen, wie der Satz wirklich lief – der Coach passt das nächste Gewicht neu an. */
+  const reviseDone = (p: { reps?: number; rir?: number | null }) => {
+    const d = rest?.done; if (!rest || !d) return;
+    const item = w.items[d.i]; if (!item || item.kind !== "sets") return;
+    const s = { ...item.sets[d.si], ...p };
+    let list = item.sets.map((x, j) => (j === d.si ? s : x));
+    let coachTxt = rest.coach;
+    const nx = list.find((x, j) => j > d.si && !x.done && !x.warm);
+    if (d.auto && s.kg != null && nx) {
+      const exD = gById(item.exId);
+      const adj = autoAdjust(s.kg, s.reps ?? item.hi, s.rir ?? null, { lo: item.lo, hi: item.hi, rir: item.rir }, exD, studio);
+      const prev = nx.kg;
+      list = list.map((x, j) => (j > d.si && !x.done && !x.warm && x.kg === prev ? { ...x, kg: adj.kg } : x));
+      const diff = kgText(Math.abs(Math.round((adj.kg - s.kg) * 100) / 100));
+      coachTxt = adj.dir > 0 ? t("Coach: +{d} kg – der Satz ging leichter als geplant.", { d: diff }) : adj.dir < 0 ? t("Coach: −{d} kg – damit du sauber im Zielbereich bleibst.", { d: diff }) : undefined;
+    }
+    vibrate(10);
+    setW({ ...w, items: w.items.map((x, j) => (j === d.i ? { ...item, sets: list } : x)) as WItem[] });
+    setRest({ ...rest, coach: coachTxt });
   };
   const finishStation = () => {
     if (it.kind !== "station" || !seg) return;
@@ -368,7 +396,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   };
 
   const curKg = cur && !cur.warm ? cur.kg : sets?.sets.find((x) => !x.done && !x.warm)?.kg ?? null;
-  const alts = sets ? rankAlternatives(sets.exId, { equipment, exclusions, level: experience }, sessions, w.items.map((x) => (x.kind === "sets" ? x.exId : ""))) : [];
+  const photoSmall = !!sets && !photoBig[idx] && (!!last || sets.sets.some((q) => q.done && !q.warm));
+  const inWorkout = w.items.map((x) => (x.kind === "sets" ? x.exId : ""));
+  const alts = sets ? rankAlternatives(sets.exId, { equipment, exclusions, level: experience, skip }, sessions, inWorkout) : [];
+  // „Was ist gerade frei?“ – breite Liste, nach Gerätetyp filterbar (ersetzt das Scannen am Gerät).
+  const altsWide = sheet === "busy" && sets ? rankAlternatives(sets.exId, { equipment, exclusions, level: experience, skip }, sessions, inWorkout, 40) : [];
+  const freeEquips = [...new Set(altsWide.map((a) => a.ex.equip[0]))];
+  const shownAlts = freeEq && freeEquips.includes(freeEq) ? altsWide.filter((a) => a.ex.equip[0] === freeEq).slice(0, 8) : alts;
   const laterIdx = w.items.findIndex((x, k) => k > idx && !itemDone(x));
   /** Gerät belegt → Übung nach hinten schieben (hinter die nächste offene). */
   const postpone = () => {
@@ -387,6 +421,24 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     const nx = gById(id)!; const sug = suggestKg(nx, sets.lo, sets.hi, sets.rir, sessions); const kg = roundLoad(sug.kg, nx, studio);
     setW({ ...w, items: w.items.map((x, j) => (j === idx && x.kind === "sets" ? { ...x, exId: id, note: sug.note, suggestKg: kg, sets: x.sets.filter((q) => !q.warm || q.done).map((q) => (q.done ? q : { kg, reps: null, rir: null })) } as SetsItem : x)) as WItem[] });
     setSheet(null); announced.current = -2; toast.success(t("Getauscht: {n}", { n: gName(nx) }));
+  };
+  /** Gerät belegt: 2 Minuten warten, dann akustisch/haptisch erinnern. */
+  const waitBriefly = () => {
+    const n = gName(ex);
+    if (waitRef.current) window.clearTimeout(waitRef.current);
+    waitRef.current = window.setTimeout(() => {
+      waitRef.current = null; vibrate([60, 60, 60]); sound(880, 160);
+      say(t("Schau mal, ob {n} frei ist.", { n })); toast(t("Schau mal, ob {n} frei ist.", { n }), { duration: 8000 });
+    }, 120_000);
+    setSheet(null); toast.success(t("Ich erinnere dich in 2 Minuten."));
+  };
+  /** Übung gibt es im eigenen Studio nicht: dauerhaft ausblenden und direkt die beste Alternative nehmen. */
+  const skipForever = () => {
+    if (!ex || !onSkip) return;
+    onSkip(ex.id);
+    const best = alts[0];
+    if (best) { swapTo(best.ex.id); toast(t("{n} wird nicht mehr vorgeschlagen – wieder einblenden unter Studio › Einstellungen.", { n: gName(ex) })); }
+    else { setSheet(null); toast(t("{n} wird nicht mehr vorgeschlagen.", { n: gName(ex) })); }
   };
   const lastSame = last && cur && !cur.warm ? last.sets[Math.min(last.sets.length - 1, Math.max(0, workNo(curSi) - 1))] : null;
   const exNote = ex ? notes[ex.id] ?? "" : "";
@@ -447,7 +499,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
           {/* Foto + Titel */}
           {ex && it.kind !== "timed" && (
             <div className="relative overflow-hidden rounded-3xl" data-tour="tr-photo">
-              <ExercisePhoto ex={ex} className="aspect-[4/3] w-full" />
+              <ExercisePhoto ex={ex} className={cn("w-full transition-[aspect-ratio] duration-300", photoSmall ? "aspect-[21/9]" : "aspect-[4/3]")} />
+              {sets && (
+                <button type="button" onClick={() => setPhotoBig((m) => ({ ...m, [idx]: photoSmall }))} aria-pressed={!photoSmall}
+                  className="mv-press absolute bottom-2 right-2 inline-flex min-h-9 items-center gap-1 rounded-full bg-black/55 px-3 text-xs font-medium text-white backdrop-blur">
+                  {photoSmall ? <Maximize2 className="size-3.5" aria-hidden="true" /> : <Minimize2 className="size-3.5" aria-hidden="true" />}{photoSmall ? t("Foto groß") : t("Foto klein")}
+                </button>
+              )}
             </div>
           )}
           <div className="flex items-start gap-2">
@@ -618,6 +676,32 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
               <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{rest.coach}
             </p>
           )}
+          {(() => {
+            const d = rest.done; const item = d ? w.items[d.i] : undefined;
+            const ds = item && item.kind === "sets" && d ? item.sets[d.si] : undefined;
+            if (!d || !ds || !item || item.kind !== "sets") return null;
+            const dUnit = gById(item.exId)?.unit;
+            const r = ds.reps ?? 0;
+            return (
+              <div className="relative w-full max-w-sm rounded-2xl border border-line bg-glass p-3" data-noswipe>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("So lief der Satz")}</p>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm">{ds.kg != null ? `${kgText(ds.kg)} kg × ` : ""}<span className="text-xl font-semibold tabular-nums">{r}</span> {dUnit === "sek" ? "s" : dUnit === "m" ? "m" : t("Wdh.")}</span>
+                  <Button variant="outline" size="icon" className="size-11 rounded-xl" aria-label={t("Eine Wiederholung weniger")} disabled={r <= 0} onClick={() => reviseDone({ reps: Math.max(0, r - 1) })}><Minus aria-hidden="true" /></Button>
+                  <Button variant="outline" size="icon" className="size-11 rounded-xl" aria-label={t("Eine Wiederholung mehr")} onClick={() => reviseDone({ reps: r + 1 })}><Plus aria-hidden="true" /></Button>
+                </div>
+                <div className="mt-2 flex items-center gap-2" role="group" aria-label={t("Wie viele wären noch gegangen?")}>
+                  <span className="shrink-0 text-xs text-foreground/70">{t("Noch drin")}</span>
+                  <div className="flex flex-1 gap-1">
+                    {[0, 1, 2, 3, 4].map((v) => (
+                      <button key={v} type="button" aria-pressed={ds.rir === v} onClick={() => reviseDone({ rir: ds.rir === v ? null : v })}
+                        className={cn("mv-press h-10 flex-1 rounded-lg border text-sm font-semibold tabular-nums", ds.rir === v ? "border-primary bg-primary text-primary-foreground" : "border-line bg-background/50")}>{v === 4 ? "4+" : v}</button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
           <div className="relative flex w-full max-w-sm gap-2">
             <Button variant="outline" className="h-12 flex-1 rounded-2xl text-base" onClick={() => setRest({ ...rest, until: Math.max(Date.now() + 3000, rest.until - 15_000) })}>−15 s</Button>
             <Button variant="outline" className="h-12 flex-1 rounded-2xl text-base" onClick={() => setRest({ ...rest, until: rest.until + 15_000, total: rest.total + 15 })}>+15 s</Button>
@@ -678,11 +762,32 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <span className="block truncate text-xs text-foreground/75">{laterIdx >= 0 ? t("Erst {n}, dann zurück zu dieser Übung", { n: itemLabel(w.items[laterIdx]) }) : t("Keine weitere offene Übung")}</span>
           </span>
         </button>
-        {alts.length > 0 && (
+        <button type="button" onClick={waitBriefly}
+          className="mv-press mt-2 flex w-full items-center gap-3 rounded-2xl border border-line bg-sunken/60 p-3 text-left">
+          <Hourglass className="size-6 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{t("Kurz warten (2 Min)")}</span>
+            <span className="block truncate text-xs text-foreground/75">{t("Kineo erinnert dich, nochmal nachzuschauen")}</span>
+          </span>
+        </button>
+        {freeEquips.length > 1 && (
           <>
-            <p className="mb-1.5 mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground/65">{t("Stattdessen – gleiche Muskeln")}</p>
+            <p className="mb-1.5 mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground/65">{t("Was ist gerade frei?")}</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Was ist gerade frei?")}>
+              <button type="button" aria-pressed={!freeEq} onClick={() => setFreeEq(null)}
+                className={cn("mv-press min-h-10 rounded-full border px-3.5 text-sm font-medium", !freeEq ? "border-primary bg-primary text-primary-foreground" : "border-line bg-sunken/60")}>{t("Beste Wahl")}</button>
+              {freeEquips.map((q) => (
+                <button key={q} type="button" aria-pressed={freeEq === q} onClick={() => setFreeEq(freeEq === q ? null : q)}
+                  className={cn("mv-press min-h-10 rounded-full border px-3.5 text-sm font-medium", freeEq === q ? "border-primary bg-primary text-primary-foreground" : "border-line bg-sunken/60")}>{GEQUIP_LABEL[q][getLang() === "en" ? 1 : 0]}</button>
+              ))}
+            </div>
+          </>
+        )}
+        {shownAlts.length > 0 && (
+          <>
+            <p className="mb-1.5 mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground/65">{freeEq ? t("Stattdessen – {e}", { e: GEQUIP_LABEL[freeEq][getLang() === "en" ? 1 : 0] }) : t("Stattdessen – gleiche Muskeln")}</p>
             <ol className="space-y-1.5">
-              {alts.map((a) => {
+              {shownAlts.map((a) => {
                 const kg = roundLoad(suggestKg(a.ex, sets?.lo ?? 8, sets?.hi ?? 12, sets?.rir ?? 2, sessions).kg, a.ex, studio);
                 return (
                   <li key={a.ex.id}>
@@ -702,6 +807,11 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
               })}
             </ol>
           </>
+        )}
+        {onSkip && ex && (
+          <button type="button" onClick={skipForever} className="mv-press mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl text-sm text-foreground/75 underline-offset-4 hover:underline">
+            <EyeOff className="size-4" aria-hidden="true" />{t("Gibt es in meinem Studio nicht")}
+          </button>
         )}
       </Sheet>
 
