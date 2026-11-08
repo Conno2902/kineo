@@ -7,16 +7,34 @@ export type UiStyle = "futur" | "klar" | "glas" | "kontrast";
 export type Radius = "rund" | "standard" | "kantig";
 export type Bg = "aurora" | "ruhig" | "schlicht";
 export type Font = "geist" | "system" | "rund";
-export interface BueroLook { accent: Accent; style: UiStyle; radius: Radius; bg: Bg; oled: boolean; font: Font }
+/** Mottos verändern Hintergrund, Karten, Überschriften und Navigation eines Bereichs grundlegend. */
+export type BMotto = "tageslicht" | "aurora" | "zen" | "blaupause" | "pop";
+export type SMotto = "nachtgym" | "synthwave" | "beton" | "puls" | "carbon";
+export interface BueroLook { accent: Accent; style: UiStyle; radius: Radius; bg: Bg; oled: boolean; font: Font; bMotto: BMotto }
 /** Studio: eigene Farbwelt, Kulisse, Schriftstil und Leuchteffekte – bewusst getrennt vom Büro, damit man immer sieht, wo man ist. */
 export type StAccent = "glut" | "rot" | "gold" | "volt" | "eis" | "neon" | "violett" | "buero";
 export type StScene = "foto" | "dunkel" | "schwarz";
 export type StType = "sport" | "schlicht";
-export interface StudioLook { stAccent: StAccent; stScene: StScene; stType: StType; stGlow: boolean }
+export interface StudioLook { stAccent: StAccent; stScene: StScene; stType: StType; stGlow: boolean; sMotto: SMotto }
 export type Appearance = BueroLook & StudioLook;
 
-export const STUDIO_DEFAULT: StudioLook = { stAccent: "glut", stScene: "foto", stType: "sport", stGlow: true };
-export const APPEARANCE_DEFAULT: Appearance = { accent: "amber", style: "futur", radius: "standard", bg: "aurora", oled: false, font: "geist", ...STUDIO_DEFAULT };
+export const STUDIO_DEFAULT: StudioLook = { stAccent: "glut", stScene: "foto", stType: "sport", stGlow: true, sMotto: "nachtgym" };
+export const APPEARANCE_DEFAULT: Appearance = { accent: "amber", style: "futur", radius: "standard", bg: "aurora", oled: false, font: "geist", bMotto: "tageslicht", ...STUDIO_DEFAULT };
+
+export const B_MOTTOS: { id: BMotto; label: string; desc: string; set: Partial<BueroLook> }[] = [
+  { id: "tageslicht", label: "Tageslicht", desc: "Warmes Licht, dein Büro im Hintergrund", set: { accent: "amber", style: "futur", bg: "aurora" } },
+  { id: "aurora", label: "Aurora", desc: "Polarlichter, tiefes Glas, leuchtende Titel", set: { accent: "violett", style: "glas", bg: "aurora" } },
+  { id: "zen", label: "Zen", desc: "Papier, Tusche und viel Ruhe", set: { accent: "mint", style: "klar", bg: "schlicht" } },
+  { id: "blaupause", label: "Blaupause", desc: "Technisches Raster, präzise Linien", set: { accent: "ozean", style: "klar", bg: "schlicht" } },
+  { id: "pop", label: "Pop", desc: "Kräftige Formen, dicke Kanten, verspielt", set: { accent: "koralle", style: "futur", bg: "schlicht" } },
+];
+export const S_MOTTOS: { id: SMotto; label: string; desc: string; set: Partial<StudioLook> }[] = [
+  { id: "nachtgym", label: "Nacht-Gym", desc: "Studio-Foto, Glut und LED-Kante", set: { stAccent: "glut", stGlow: true, stType: "sport" } },
+  { id: "synthwave", label: "Synthwave", desc: "Neon-Raster und Retro-Sonne", set: { stAccent: "neon", stGlow: true, stType: "sport" } },
+  { id: "beton", label: "Beton", desc: "Rohes Industrie-Gym mit Warnstreifen", set: { stAccent: "gold", stGlow: false, stType: "sport" } },
+  { id: "puls", label: "Puls", desc: "Tiefschwarz mit Herzschlag-Linie", set: { stAccent: "rot", stGlow: true, stType: "schlicht" } },
+  { id: "carbon", label: "Carbon", desc: "Motorsport: Karbon, Metall, Rennstreifen", set: { stAccent: "eis", stGlow: true, stType: "sport" } },
+];
 
 /** Farbvorschau je Akzent (für die Auswahlkreise; die eigentlichen Werte stehen in index.css). */
 export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
@@ -51,16 +69,10 @@ export function studioTone(a: Pick<Appearance, "stAccent" | "accent">): StTone {
   return { h, h2: (h + 30) % 360, h3: (h + 340) % 360, c: 0.17, l: a.accent === "limette" || a.accent === "mint" ? 0.8 : 0.74 };
 }
 export const studioSwatch = (a: Pick<Appearance, "stAccent" | "accent">) => { const t = studioTone(a); return `oklch(${t.l} ${t.c} ${t.h})`; };
-export const STUDIO_PRESETS: { id: string; label: string; desc: string; s: StudioLook }[] = [
-  { id: "nachtgym", label: "Nacht-Gym", desc: "Glut, Studio-Foto, sportliche Titel", s: STUDIO_DEFAULT },
-  { id: "volt", label: "Volt", desc: "Neon-Gelbgrün auf Schwarz", s: { stAccent: "volt", stScene: "schwarz", stType: "sport", stGlow: true } },
-  { id: "eisbad", label: "Eisbad", desc: "Kühl, ruhig, ohne Leuchten", s: { stAccent: "eis", stScene: "dunkel", stType: "schlicht", stGlow: false } },
-  { id: "club", label: "Club", desc: "Neon-Pink mit Leuchtkanten", s: { stAccent: "neon", stScene: "foto", stType: "sport", stGlow: true } },
-];
 export const sameStudio = (x: StudioLook, y: StudioLook) => (Object.keys(STUDIO_DEFAULT) as (keyof StudioLook)[]).every((k) => x[k] === y[k]);
 
-const BUERO_DEFAULT: BueroLook = { accent: "amber", style: "futur", radius: "standard", bg: "aurora", oled: false, font: "geist" };
-export const PRESETS: { id: string; label: string; desc: string; a: BueroLook }[] = [
+const BUERO_DEFAULT: BueroLook = { accent: "amber", style: "futur", radius: "standard", bg: "aurora", oled: false, font: "geist", bMotto: "tageslicht" };
+export const PRESETS: { id: string; label: string; desc: string; a: Omit<BueroLook, "bMotto"> }[] = [
   { id: "kineo", label: "Kineo", desc: "Warm, futuristisch, mit Lichtfeldern", a: BUERO_DEFAULT },
   { id: "nordisch", label: "Nordisch", desc: "Ruhig, klar, kühles Blau", a: { accent: "ozean", style: "klar", radius: "rund", bg: "ruhig", oled: false, font: "geist" } },
   { id: "neon", label: "Neon", desc: "Violett, Glas und Leuchten", a: { accent: "violett", style: "glas", radius: "rund", bg: "aurora", oled: true, font: "geist" } },
@@ -82,6 +94,8 @@ export function applyAppearance(a: Appearance) {
   set("data-bg", a.bg === "aurora" ? null : a.bg);
   set("data-oled", a.oled ? "1" : null);
   set("data-font", a.font === "geist" ? null : a.font);
+  set("data-bm", a.bMotto === "tageslicht" ? null : a.bMotto);
+  set("data-sm", a.sMotto === "nachtgym" ? null : a.sMotto);
   set("data-st-scene", a.stScene === "foto" ? null : a.stScene);
   set("data-st-type", a.stType === "sport" ? null : a.stType);
   set("data-st-glow", a.stGlow ? null : "0");

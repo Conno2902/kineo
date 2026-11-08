@@ -9,37 +9,17 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { setSplashMode, splashMode, type SplashMode } from "@/components/splash";
 import { phoneStudio, setPhoneStudio } from "@/lib/phone-mode";
-import { ACCENTS, BUERO_DEFAULT, PRESETS, sameBuero, type Appearance, type BueroLook, type Bg, type Font, type Radius, type UiStyle } from "@/lib/appearance";
+import { setSplashSound, splashSoundOn } from "@/lib/splash-sound";
+import { ACCENTS, B_MOTTOS, BUERO_DEFAULT, sameBuero, type BMotto, type Appearance, type Bg, type Font, type Radius, type UiStyle } from "@/lib/appearance";
 import { StudioLookSettings } from "@/components/studio-look-settings";
+import { MottoPicker } from "@/components/motto-picker";
 
-const swatchOf = (a: BueroLook) => ACCENTS.find((x) => x.id === a.accent)?.swatch ?? ACCENTS[0].swatch;
-const radiusPx = (r: Radius) => (r === "rund" ? 14 : r === "kantig" ? 4 : 9);
-
-/** Mini-Vorschau eines Stilpakets: Karte, Balken und Knopf in seiner Farbe und Eckenform. */
-function PresetThumb({ a, dark }: { a: BueroLook; dark: boolean }) {
-  const c = swatchOf(a), r = radiusPx(a.radius);
-  const bg = dark ? (a.oled ? "#000" : "#15171c") : "#f5f6f8";
-  const card = dark ? (a.style === "glas" ? "rgb(255 255 255 / .09)" : "rgb(255 255 255 / .05)") : "#fff";
-  const glow = a.style === "futur" || a.style === "glas";
-  return (
-    <span className="relative block h-16 w-full overflow-hidden" style={{ background: bg, borderRadius: r }} aria-hidden="true">
-      {a.bg !== "schlicht" && glow && <span className="absolute -left-4 -top-6 size-16 rounded-full opacity-50 blur-xl" style={{ background: c }} />}
-      <span className="absolute inset-x-2 top-2 bottom-2 flex flex-col justify-between p-1.5" style={{ background: card, borderRadius: r * 0.8, border: `1px solid ${dark ? "rgb(255 255 255 / .12)" : "rgb(0 0 0 / .08)"}` }}>
-        <span className="block h-1.5 w-2/3 rounded-full" style={{ background: dark ? "rgb(255 255 255 / .5)" : "rgb(0 0 0 / .45)" }} />
-        <span className="flex items-center gap-1">
-          <span className="block h-3 w-8" style={{ background: c, borderRadius: r * 0.5, boxShadow: glow ? `0 0 10px ${c}` : "none" }} />
-          <span className="block h-1 flex-1 rounded-full" style={{ background: dark ? "rgb(255 255 255 / .18)" : "rgb(0 0 0 / .12)" }} />
-        </span>
-      </span>
-    </span>
-  );
-}
-
-export function AppearanceSettings({ value, onChange, dark, onPreviewSplash, world: initialWorld = "buero" }: { value: Appearance; onChange: (p: Partial<Appearance>) => void; dark: boolean; onPreviewSplash?: () => void; world?: "buero" | "studio" }) {
+export function AppearanceSettings({ value, onChange, onPreviewSplash, world: initialWorld = "buero" }: { value: Appearance; onChange: (p: Partial<Appearance>) => void; dark: boolean; onPreviewSplash?: () => void; world?: "buero" | "studio" }) {
   const isDefault = sameBuero(value, BUERO_DEFAULT);
   const [world, setWorld] = useState<"buero" | "studio">(initialWorld);
   const [splash, setSplash] = useState<SplashMode>(splashMode);
   const [phone, setPhone] = useState(phoneStudio);
+  const [splashSnd, setSplashSnd] = useState(splashSoundOn);
   return (
     <div className="space-y-5 border-t border-line pt-5" data-tour="pf-look">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -60,23 +40,8 @@ export function AppearanceSettings({ value, onChange, dark, onPreviewSplash, wor
       {world === "studio" ? <StudioLookSettings value={value} onChange={onChange} /> : (<>
       {!isDefault && <div className="-mt-2 flex justify-end"><Button variant="ghost" size="sm" onClick={() => onChange(BUERO_DEFAULT)}><RotateCcw aria-hidden="true" />{t("Büro-Standard")}</Button></div>}
 
-      <fieldset>
-        <legend className="mb-2"><Eyebrow>{t("Stilpakete")}</Eyebrow></legend>
-        <div role="radiogroup" aria-label={t("Stilpakete")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {PRESETS.map((p) => {
-            const on = sameBuero(value, p.a);
-            return (
-              <button key={p.id} type="button" role="radio" aria-checked={on} onClick={() => onChange(p.a)}
-                className={cn("mv-press flex flex-col gap-2 rounded-2xl border p-2 text-left focus-visible:outline-2 focus-visible:outline-ring",
-                  on ? "border-primary bg-primary/10" : "border-line bg-sunken hover:border-line-strong")}>
-                <PresetThumb a={p.a} dark={dark} />
-                <span className="flex items-center gap-1 px-0.5 text-sm font-semibold">{on && <Check className="size-3.5 text-primary" aria-hidden="true" />}{t(p.label)}</span>
-                <span className="px-0.5 text-[11px] leading-snug text-foreground/70">{t(p.desc)}</span>
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      <MottoPicker label={t("Motto")} hint={t("Ein Motto setzt Hintergrund, Karten, Überschriften und eine passende Farbe. Danach kannst du alles einzeln anpassen.")}
+        items={B_MOTTOS} value={value.bMotto} onPick={(id: BMotto) => onChange({ bMotto: id, ...B_MOTTOS.find((m) => m.id === id)?.set })} />
 
       <fieldset>
         <legend className="mb-2"><Eyebrow>{t("Akzentfarbe")}</Eyebrow></legend>
@@ -123,6 +88,10 @@ export function AppearanceSettings({ value, onChange, dark, onPreviewSplash, wor
         <div className="flex flex-wrap items-center gap-2">
           {onPreviewSplash && <Button variant="outline" size="sm" onClick={onPreviewSplash}><Play aria-hidden="true" />{t("Jetzt ansehen")}</Button>}
           <p className="text-xs text-foreground/70">{t("Du wählst dort Büro oder Studio. Auch über das Kineo-Logo in der Seitenleiste oder die Befehlspalette abspielbar.")}</p>
+        </div>
+        <div className="flex items-start justify-between gap-3 pt-2">
+          <div><Label htmlFor="look-splash-snd">{t("Klänge beim Begrüßungsbildschirm")}</Label><p className="text-xs text-foreground/75">{t("Begrüßungsklang, leise Klänge beim Wechsel zwischen Büro und Studio und bei der Wahl. Browser spielen Ton erst nach dem ersten Tippen ab – am Handy auch nicht im Lautlos-Modus.")}</p></div>
+          <Switch id="look-splash-snd" checked={splashSnd} onCheckedChange={(v) => { setSplashSnd(v); setSplashSound(v); }} />
         </div>
         <div className="flex items-start justify-between gap-3 pt-2">
           <div><Label htmlFor="look-phone">{t("Am Smartphone direkt ins Studio")}</Label><p className="text-xs text-foreground/75">{t("Ohne Begrüßung: Kineo öffnet am Handy sofort den Studio-Start – ideal, wenn du die App als Symbol auf dem Startbildschirm hast.")}</p></div>

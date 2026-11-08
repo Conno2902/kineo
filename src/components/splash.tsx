@@ -3,7 +3,8 @@
 // Darüberfahren öffnet die Szene, die andere tritt zurück; Antippen wählt den Bereich. Bleibt stehen, bis du wählst.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, Briefcase, Dumbbell } from "lucide-react";
+import { ArrowRight, Briefcase, Dumbbell, Volume2, VolumeX } from "lucide-react";
+import { playHover, playPick, playWelcome, setSplashSound, soundRunning, splashSoundOn, trySoundNow, unlockSound } from "@/lib/splash-sound";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -65,23 +66,38 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   const ready = loaded >= 2;
 
   useEffect(() => { markShown(); }, []);
-  // Ohne Maus (Handy/Tablet): die Szenen wechseln sich sanft im Rampenlicht ab, bis du tippst
+  /* Klang: Begrüßung sofort, falls der Browser Ton schon erlaubt – sonst nach dem ersten Tipp auf den Lautsprecher, eine Taste oder die Wahl */
+  const [snd, setSnd] = useState(() => splashSoundOn());
+  const [live, setLive] = useState(false);
+  const welcomed = useRef(false);
+  const welcome = () => { if (welcomed.current) return; welcomed.current = true; playWelcome(); };
   useEffect(() => {
-    if (!touch || calm || pick) return;
-    let k = 0;
-    const id = window.setInterval(() => { if (user.current) return; k++; setHover(k % 3 === 0 ? null : k % 3 === 1 ? "buero" : "studio"); }, 2600);
-    return () => window.clearInterval(id);
-  }, [touch, calm, pick]);
+    if (!splashSoundOn()) return;
+    const id = window.setTimeout(() => { if (trySoundNow()) { setLive(true); welcome(); } }, 450);
+    return () => window.clearTimeout(id);
+  }, []);
+  const wake = () => { if (!snd || soundRunning()) return Promise.resolve(soundRunning()); return unlockSound().then((ok) => { setLive(ok); return ok; }); };
+  const toggleSound = () => {
+    if (snd && live) { setSnd(false); setSplashSound(false); setLive(false); return; }
+    setSnd(true); setSplashSound(true);
+    void unlockSound().then((ok) => { setLive(ok); if (ok) { welcomed.current = false; welcome(); } });
+  };
   const choose = (s: SplashSide) => {
     if (pick) return;
     setPick(s); setHover(s);
-    window.setTimeout(() => onDone(s), calm ? 120 : touch ? 750 : 1250);
+    void wake().then((ok) => { if (ok) playPick(s); });
+    window.setTimeout(() => onDone(s), calm ? 120 : touch ? 700 : 1250);
   };
-  const move = (s: SplashSide) => { user.current = true; setHover(s); btn.current[s]?.focus(); };
+  const move = (s: SplashSide) => {
+    user.current = true; setHover(s); btn.current[s]?.focus();
+    void wake().then((ok) => { if (!ok) return; if (!welcomed.current) welcome(); else playHover(s); });
+  };
+  const hoverIn = (s: SplashSide) => { user.current = true; setHover(s); if (soundRunning()) playHover(s); };
 
   // Funken, Staub und Kreide: feste Zufallsmuster, damit nichts beim Neu-Rendern springt
-  const dust = useMemo(() => Array.from({ length: 34 }, (_, i) => ({ x: (i * 53) % 100, y: (i * 29) % 100, s: 1.5 + ((i * 7) % 4), d: 9 + ((i * 13) % 9), dl: -((i * 1.7) % 12), o: 0.35 + ((i * 11) % 6) / 10 })), []);
-  const embers = useMemo(() => Array.from({ length: 30 }, (_, i) => ({ x: 8 + ((i * 41) % 86), s: 2 + ((i * 5) % 4), d: 4 + ((i * 7) % 5), dl: -((i * 0.9) % 8), dx: ((i % 7) - 3) * 14 })), []);
+  const few = touch || (typeof window !== "undefined" && window.innerWidth < 768);
+  const dust = useMemo(() => Array.from({ length: few ? 12 : 34 }, (_, i) => ({ x: (i * 53) % 100, y: (i * 29) % 100, s: 1.5 + ((i * 7) % 4), d: 9 + ((i * 13) % 9), dl: -((i * 1.7) % 12), o: 0.35 + ((i * 11) % 6) / 10 })), [few]);
+  const embers = useMemo(() => Array.from({ length: few ? 12 : 30 }, (_, i) => ({ x: 8 + ((i * 41) % 86), s: 2 + ((i * 5) % 4), d: 4 + ((i * 7) % 5), dl: -((i * 0.9) % 8), dx: ((i % 7) - 3) * 14 })), [few]);
   const chalk = useMemo(() => Array.from({ length: 22 }, (_, i) => ({ a: (i / 22) * Math.PI * 2, r: 60 + ((i * 37) % 120), s: 3 + ((i * 3) % 6) })), []);
 
   const sides: SideInfo[] = [
@@ -98,7 +114,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
       <div className="mv-sp-split absolute inset-0 flex flex-col md:flex-row">
         {sides.map((s) => (
           <button key={s.id} ref={(el) => { btn.current[s.id] = el; }} type="button" data-side={s.id} data-state={pick ? (pick === s.id ? "on" : "gone") : hover === s.id ? "on" : hover ? "off" : "idle"}
-            onPointerEnter={(e) => { if (e.pointerType === "mouse") { user.current = true; setHover(s.id); } }}
+            onPointerEnter={(e) => { if (e.pointerType === "mouse") hoverIn(s.id); }}
             onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pick) setHover(null); }}
             onFocus={() => setHover(s.id)} onClick={() => choose(s.id)}
             aria-label={`${s.eyebrow}: ${s.title}. ${s.desc}`}
@@ -140,7 +156,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
                 <s.icon className="size-3.5" aria-hidden="true" />{s.eyebrow}
               </span>
               <span className="text-3xl font-semibold tracking-tight sm:text-5xl">{s.title}</span>
-              <span className="mv-sp-desc max-w-md text-sm text-white/85 sm:text-base">{s.desc}</span>
+              <span className="mv-sp-desc line-clamp-2 max-w-md text-sm text-white/85 sm:line-clamp-none sm:text-base">{s.desc}</span>
               {s.stat && <span className="mv-sp-desc text-xs font-medium text-white/70">{s.stat}</span>}
               <span className="mv-sp-cta mt-2 inline-flex w-fit items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold">
                 {s.id === last ? t("Weiter im {x}", { x: s.eyebrow }) : t("{x} öffnen", { x: s.eyebrow })}<ArrowRight className="size-4" aria-hidden="true" />
@@ -150,21 +166,25 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
         ))}
       </div>
 
-      {/* Kopf: Glas-Logo, Schriftzug, Begrüßung */}
-      <div className="mv-sp-head pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center px-6 pt-[calc(1.5rem+env(safe-area-inset-top))] text-center sm:pt-10">
-        <span className="mv-sp-logo relative block size-16 sm:size-20">
+      {/* Kopf: Glas-Logo, Schriftzug, Begrüßung – am Handy als eigenes Band über den Szenen, damit nichts überlappt */}
+      <div className="mv-sp-head pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center px-6 pt-[calc(1rem+env(safe-area-inset-top))] text-center sm:pt-10">
+        <span className="mv-sp-logo relative block size-12 sm:size-20">
           <img src={logo3d} alt="" className="size-full drop-shadow-[0_12px_30px_rgb(255_150_80/0.5)]" draggable={false} />
           <span className="mv-sp-logo-shine absolute inset-[6%] overflow-hidden rounded-[28%]" aria-hidden="true" />
         </span>
-        <h1 className="mt-3 flex gap-[0.04em] text-2xl font-semibold uppercase tracking-[0.42em] sm:text-3xl" aria-label={BRAND}>
+        <h1 className="mt-2 flex gap-[0.04em] pl-[0.42em] text-xl font-semibold uppercase tracking-[0.42em] sm:mt-3 sm:text-3xl" aria-label={BRAND}>
           {BRAND.split("").map((c, i) => <span key={i} className="mv-sp-letter inline-block" style={{ animationDelay: `${300 + i * 80}ms` }} aria-hidden="true">{c}</span>)}
         </h1>
-        <p className="mv-sp-greet mt-2 text-base font-medium text-white/90 sm:text-lg">{name ? t("{greet}, {name}.", { greet, name }) : `${greet}.`} {t("Wohin geht’s heute?")}</p>
+        <p className="mv-sp-greet mt-1 text-sm font-medium text-white/90 sm:mt-2 sm:text-lg">{name ? t("{greet}, {name}.", { greet, name }) : `${greet}.`} {t("Wohin geht’s heute?")}</p>
       </div>
 
       <p className="mv-sp-hint pointer-events-none absolute inset-x-0 bottom-3 hidden text-center text-[11px] tracking-wide text-white/55 md:block">
         {t("← → wählen · Enter öffnen · Esc: zuletzt genutzt ({x})", { x: last === "studio" ? t("Studio") : t("Büro") })}
       </p>
+      <button type="button" onClick={toggleSound} aria-pressed={snd && live} aria-label={snd && live ? t("Klänge aus") : t("Klänge an")}
+        className="mv-sp-sound absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[10] grid size-10 place-items-center rounded-full border border-white/25 bg-black/35 text-white/90 backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white sm:right-5 sm:top-5">
+        {snd && live ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
+      </button>
       <span className="mv-sp-grain pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-bars pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-flash pointer-events-none absolute inset-0" aria-hidden="true" />

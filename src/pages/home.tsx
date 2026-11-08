@@ -21,8 +21,9 @@ import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
 import { talkLevel, setTalkLevel, type Talk } from "@/components/training/training-shared";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useThemePref, type ThemePref } from "@/lib/theme";
-import { PRESETS as LOOK_PRESETS, useAppearance } from "@/lib/appearance";
+import { B_MOTTOS, S_MOTTOS, useAppearance } from "@/lib/appearance";
 import { AppearanceSettings } from "@/components/appearance-settings";
+import { MottoLayers } from "@/components/motto-layers";
 import { shouldShowSplash, Splash } from "@/components/splash";
 import { phoneDirect } from "@/lib/phone-mode";
 import officeBg from "@/assets/splash/office-bg.webp";
@@ -1537,7 +1538,8 @@ export function HomePage() {
     { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
     { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
     { id: "set-light", group: tr("Einstellungen"), label: tr("Helles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("hell") },
-    ...LOOK_PRESETS.map((p) => ({ id: `look-${p.id}`, group: tr("Einstellungen"), label: tr("Stilpaket: {name}", { name: tr(p.label) }), icon: <Sparkles className="size-4" />, run: () => setLook(p.a) })),
+    ...B_MOTTOS.map((m) => ({ id: `bm-${m.id}`, group: tr("Einstellungen"), label: tr("Büro-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ bMotto: m.id, ...m.set }) })),
+    ...S_MOTTOS.map((m) => ({ id: `sm-${m.id}`, group: tr("Einstellungen"), label: tr("Studio-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ sMotto: m.id, ...m.set }) })),
     { id: "set-lang", group: tr("Einstellungen"), label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen", icon: <Gauge className="size-4" />, run: () => setLangState(lang === "de" ? "en" : "de") },
     { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); setTab("planen"); } },
     { id: "help-splash", group: tr("Hilfe"), label: tr("Begrüßungsbildschirm ansehen"), icon: <Sparkles className="size-4" />, run: () => setSplash(true) },
@@ -1551,7 +1553,10 @@ export function HomePage() {
     <div className="flex min-h-screen">
       {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} />}
       {/* Hintergrund der jeweiligen Welt, Doppel-Band im gemeinsamen Bereich, Wischer beim Wechsel */}
-      <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} aria-hidden="true"><img src={studioLook ? gymBg : officeBg} alt="" /></div>
+      <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} data-m={studioLook ? look.sMotto : look.bMotto} aria-hidden="true">
+        <img src={studioLook ? gymBg : officeBg} alt="" />
+        <MottoLayers m={studioLook ? look.sMotto : look.bMotto} />
+      </div>
       {shared && <div className="mv-shared-band" aria-hidden="true" />}
       {wipe && <div key={wipe.k} className={cn("mv-wipe", wipe.m === "studio" ? "mv-wipe-studio" : "mv-wipe-buero")} aria-hidden="true"><span>{tr(wipe.m === "studio" ? "Studio" : "Büro")}</span></div>}
       <span className="sr-only" role="status">{mode === "studio" ? tr("Studio-Modus") : tr("Büro-Modus")}</span>
