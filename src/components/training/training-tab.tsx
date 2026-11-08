@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, Cloud, CloudOff, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -71,7 +71,28 @@ const FEEL: { lv: Level3; label: string; desc: string; icon: typeof Zap }[] = [
   { lv: 5, label: "Richtig fit", desc: "volles Programm", icon: BatteryFull },
 ];
 
-export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, onSettings }: {
+export type SyncInfo = { on: boolean; status: "aus" | "sync" | "ok" | "fehler"; at?: string; onEnable: () => void; onSync: () => void };
+
+/** Kleiner Hinweis oben im Studio: Sind die Trainingsdaten schon mit dem anderen Gerät abgeglichen? */
+function SyncChip({ s }: { s: SyncInfo }) {
+  const time = s.at ? new Date(s.at).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "";
+  if (!s.on) return (
+    <button type="button" onClick={s.onEnable} className="mv-press inline-flex items-center gap-1.5 rounded-full border border-dashed border-line px-2.5 py-1 text-xs text-foreground/75"
+      title={t("Trainings, Gewichte und Checks über deine OneDrive zwischen Handy und Rechner abgleichen")}>
+      <CloudOff className="size-3.5" aria-hidden="true" />{t("Nur hier gespeichert · Sync an")}
+    </button>
+  );
+  return (
+    <button type="button" onClick={s.onSync} disabled={s.status === "sync"} aria-label={t("Jetzt abgleichen")}
+      className={cn("mv-press inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs", s.status === "fehler" ? "border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10" : "border-line")}>
+      <Cloud className={cn("size-3.5", s.status === "sync" && "animate-pulse", s.status === "ok" && "text-primary")} aria-hidden="true" />
+      {s.status === "sync" ? t("Gleiche ab …") : s.status === "fehler" ? t("Sync später erneut") : time ? t("Abgeglichen {t}", { t: time }) : t("Sync an")}
+    </button>
+  );
+}
+
+export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, onSettings, sync }: {
+  sync?: SyncInfo;
   /** Gesteuert von der Hauptnavigation (Modus „Studio“); ohne Angabe eigene Unterleiste */
   sub?: TrainSub; onSub?: (s: TrainSub) => void; onSettings?: () => void;
   calendarOn?: boolean; onCalendarEnable?: (v: boolean) => void;
@@ -174,7 +195,10 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <Eyebrow>{t("Studio")}</Eyebrow>
           <h1 id="tr-h" className="mv-page-title">{t(SUB_TITLE[sub])}</h1>
         </div>
-        {onTour && <Button variant="ghost" size="sm" onClick={onTour}><Compass aria-hidden="true" />{t("Tour")}</Button>}
+        <div className="flex shrink-0 items-center gap-1">
+          {sync && <SyncChip s={sync} />}
+          {onTour && <Button variant="ghost" size="sm" onClick={onTour} aria-label={t("Tour")}><Compass aria-hidden="true" /><span className="hidden sm:inline">{t("Tour")}</span></Button>}
+        </div>
       </div>
 
       {/* Unterbereiche (nur ohne Steuerung durch die Hauptnavigation) */}

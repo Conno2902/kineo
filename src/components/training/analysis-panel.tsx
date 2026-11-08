@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 import { gById, MUSCLE_LABEL, type Muscle } from "@/data/gym";
 import type { GymSession } from "@/lib/gym-gen";
 import {
-  ANALYSIS_MUSCLES, exHistory, exPrs, exTrend, flagged, mainMetric, metricOf, toCsv, trackedExercises, volumeZone, weeks, type Metric, type TrendKind,
+  ANALYSIS_MUSCLES, strengthOverview, exHistory, exPrs, exTrend, flagged, mainMetric, metricOf, toCsv, trackedExercises, volumeZone, weeks, type Metric, type TrendKind,
 } from "@/lib/gym-analysis";
 
-type View = "uebung" | "muskeln" | "wochen";
+type View = "kraft" | "uebung" | "muskeln" | "wochen";
 const fmt = (n: number, d = 1) => n.toLocaleString(locale(), { maximumFractionDigits: d });
 const day = (iso: string | Date) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 const muLabel = (m: Muscle) => MUSCLE_LABEL[m][getLang() === "en" ? 1 : 0];
@@ -25,7 +25,8 @@ const TREND: Record<TrendKind, { label: string; cls: string; icon: typeof Trendi
 };
 
 export function AnalysisPanel({ sessions }: { sessions: GymSession[] }) {
-  const [view, setView] = useState<View>("uebung");
+  const [view, setView] = useState<View>("kraft");
+  const [sel, setSel] = useState("");
   const exportCsv = () => {
     const blob = new Blob([toCsv(sessions)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -41,17 +42,51 @@ export function AnalysisPanel({ sessions }: { sessions: GymSession[] }) {
         <Button variant="ghost" size="sm" onClick={exportCsv} disabled={!sessions.length}><Download aria-hidden="true" />{t("CSV exportieren")}</Button>
       </div>
       <Segmented label={t("Ansicht")} hideLabel value={view} onChange={setView}
-        options={[{ value: "uebung", label: t("Übung") }, { value: "muskeln", label: t("Muskeln") }, { value: "wochen", label: t("Wochen") }]} />
+        options={[{ value: "kraft", label: t("Kraft") }, { value: "uebung", label: t("Übung") }, { value: "muskeln", label: t("Muskeln") }, { value: "wochen", label: t("Wochen") }]} />
       {!sessions.length ? <p className="text-sm text-foreground/80">{t("Nach deinen ersten gespeicherten Trainings siehst du hier Kurven, Bestleistungen und dein Wochenvolumen.")}</p>
-        : view === "uebung" ? <ExerciseView sessions={sessions} /> : view === "muskeln" ? <MuscleView sessions={sessions} /> : <WeekView sessions={sessions} />}
+        : view === "kraft" ? <StrengthView sessions={sessions} onPick={(id) => { setSel(id); setView("uebung"); }} />
+        : view === "uebung" ? <ExerciseView sessions={sessions} sel={sel} setSel={setSel} /> : view === "muskeln" ? <MuscleView sessions={sessions} /> : <WeekView sessions={sessions} />}
     </Panel>
   );
 }
 
-function ExerciseView({ sessions }: { sessions: GymSession[] }) {
+/** Kraft-Überblick: alle Gewichtsübungen auf einen Blick – fürs schnelle Draufschauen am Handy. */
+function StrengthView({ sessions, onPick }: { sessions: GymSession[]; onPick: (id: string) => void }) {
+  const rows = useMemo(() => strengthOverview(sessions), [sessions]);
+  if (!rows.length) return <p className="text-sm text-foreground/80">{t("Sobald du Gewichte mit höchstens 10 Wiederholungen einträgst, siehst du hier deine Kraftentwicklung je Übung.")}</p>;
+  const up = rows.filter((r) => (r.pct ?? 0) > 0.5).length;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-foreground/80">{t("{a} von {b} Übungen stärker als vor 4 Wochen.", { a: up, b: rows.filter((r) => r.pct != null).length })}</p>
+      <ul className="space-y-1.5">
+        {rows.slice(0, 15).map((r) => {
+          const T = TREND[r.trend];
+          return (
+            <li key={r.id}>
+              <button type="button" onClick={() => onPick(r.id)} className="mv-press flex w-full items-center gap-3 rounded-2xl border border-line bg-sunken/60 px-3 py-2.5 text-left">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{gName(gById(r.id))}</span>
+                  <span className="block text-xs text-foreground/70">{t("{n} Einheiten", { n: r.n })} · {day(r.at)}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-base font-semibold tabular-nums">{fmt(r.now)} kg</span>
+                  <span className={cn("inline-flex items-center gap-1 text-xs font-semibold tabular-nums", r.pct == null ? "text-foreground/60" : r.pct > 0.5 ? "text-primary" : r.pct < -0.5 ? "text-warn" : "text-foreground/70")}>
+                    <T.icon className="size-3" aria-hidden="true" />{r.pct == null ? t(T.label) : `${r.pct > 0 ? "+" : ""}${fmt(r.pct)} %`}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-[11px] text-foreground/65">{t("Geschätzte Maximalkraft (Epley) aus Sätzen mit höchstens 10 Wdh., verglichen mit dem Stand vor rund 4 Wochen. Tippe auf eine Übung für Kurve und Bestleistungen.")}</p>
+    </div>
+  );
+}
+
+function ExerciseView({ sessions, sel, setSel }: { sessions: GymSession[]; sel: string; setSel: (id: string) => void }) {
   const list = useMemo(() => trackedExercises(sessions), [sessions]);
   const flags = useMemo(() => flagged(sessions), [sessions]);
-  const [sel, setSel] = useState("");
   const id = sel && list.some((x) => x.id === sel) ? sel : list[0]?.id;
   const ex = id ? gById(id) : undefined;
   const isKg = ex?.unit === "kg";

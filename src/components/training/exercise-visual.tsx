@@ -15,6 +15,10 @@ import { prefersReduced } from "@/lib/motion";
 const PHOTOS = import.meta.glob("../../assets/gym/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const photo = (id: string, b = false) => PHOTOS[`../../assets/gym/${id.toLowerCase()}${b ? "-b" : ""}.webp`];
 export const hasPhoto = (ex: GymEx) => !!photo(ex.id);
+/** Lädt die Fotos eines Workouts vorab, damit sie im Studio auch bei schlechtem Empfang sofort da sind. */
+export function prefetchPhotos(ids: string[]) {
+  for (const id of new Set(ids)) for (const b of [false, true]) { const u = photo(id, b); if (u) { const im = new Image(); im.decoding = "async"; im.src = u; } }
+}
 
 const L = () => (getLang() === "en" ? 1 : 0);
 export const gName = (ex?: GymEx) => (ex ? (getLang() === "en" ? ex.en : ex.de) : "");

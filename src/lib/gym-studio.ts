@@ -110,3 +110,17 @@ export function rankAlternatives(exId: string, i: Pick<GymInput, "equipment" | "
     .sort((a, b) => b.score - a.score)
     .slice(0, 6);
 }
+
+/**
+ * Autoregulation von Satz zu Satz (RIR-basiert, vgl. Helms et al. 2016; Graham & Cleather 2021 – APRE):
+ * Ging der Satz deutlich leichter als geplant, steigt das Gewicht um eine (bei sehr viel Reserve zwei) Studio-Stufe(n);
+ * war er deutlich zu schwer oder unter dem Wiederholungsziel, sinkt es um eine Stufe. Sonst bleibt es.
+ */
+export function autoAdjust(kg: number, reps: number, rir: number | null, tgt: { lo: number; hi: number; rir: number }, ex: GymEx | undefined, s: Studio): { kg: number; dir: 1 | -1 | 0; why: "leicht" | "schwer" | "" } {
+  if (!ex || ex.unit !== "kg" || !kg) return { kg, dir: 0, why: "" };
+  if (rir == null) { if (reps >= tgt.lo) return { kg, dir: 0, why: "" }; const n = stepLoad(kg, -1, ex, s); return n < kg ? { kg: n, dir: -1, why: "schwer" } : { kg, dir: 0, why: "" }; }
+  if ((rir >= tgt.rir + 3 && reps >= tgt.lo) || (rir >= tgt.rir + 2 && reps >= tgt.hi)) return { kg: stepLoad(stepLoad(kg, 1, ex, s), 1, ex, s), dir: 1, why: "leicht" };
+  if (rir >= tgt.rir + 2 || (rir >= tgt.rir + 1 && reps >= tgt.hi)) return { kg: stepLoad(kg, 1, ex, s), dir: 1, why: "leicht" };
+  if (rir <= tgt.rir - 2 || reps < tgt.lo) { const n = stepLoad(kg, -1, ex, s); return n < kg ? { kg: n, dir: -1, why: "schwer" } : { kg, dir: 0, why: "" }; }
+  return { kg, dir: 0, why: "" };
+}

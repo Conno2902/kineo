@@ -5,13 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Music, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
+  Music, WifiOff, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RingTimer } from "@/components/movelet-ui";
-import { ExercisePhoto, MuscleMap, StepGraphic } from "@/components/training/exercise-visual";
-import { PlateCalc, useVoiceCommands, type VoiceCmd } from "@/components/training/gym-extras";
+import { ExercisePhoto, MuscleMap, StepGraphic, prefetchPhotos } from "@/components/training/exercise-visual";
+import { PlateCalc, useVoiceCommands, type VoiceCmd, type VoiceValues } from "@/components/training/gym-extras";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { stopSpeaking } from "@/lib/coach";
 import { safeUrl } from "@/lib/safe-url";
@@ -20,12 +20,44 @@ import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { gById, GEQUIP_LABEL, MOB, type GEquip } from "@/data/gym";
 import { getLang } from "@/i18n";
-import { fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
+import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
 import { lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
 import { coachOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, setPref, sound, soundOn, vibrate, type Active } from "@/components/training/training-shared";
 
-type Rest = { until: number; total: number; then?: number; label: string };
+type Rest = { until: number; total: number; then?: number; label: string; coach?: string };
 type Tm = { k: number; phase: "work" | "rest"; until: number; left?: number };
+type TimedIt = Extract<WItem, { kind: "timed" }>;
+
+/* Laufende Uhren (Satzpause, Intervall, Hyrox-Abschnitt) überleben ein Neuladen der Seite –
+   z. B. wenn das Handy die App im Hintergrund beendet hat, während Musik lief. */
+const TIMER_KEY = "movelet:gymTimers";
+type Saved = { startedAt: number; idx: number; rest: Rest | null; tm: Tm | null; seg: number | null; blockDone: boolean };
+const readTimers = (startedAt: number, idx: number): Saved | null => {
+  try { const v = JSON.parse(localStorage.getItem(TIMER_KEY) ?? "null") as Saved | null; return v && v.startedAt === startedAt && v.idx === idx ? v : null; } catch { return null; }
+};
+const writeTimers = (v: Saved) => { try { localStorage.setItem(TIMER_KEY, JSON.stringify(v)); } catch { /* Speicher voll – egal */ } };
+
+/** Holt einen Intervall-Block nach, der weitergelaufen ist, während das Display aus war. */
+function catchUp(tm: Tm, it: TimedIt, now: number): { tm: Tm | null; done: boolean } {
+  let c = tm;
+  for (let guard = 0; c.until <= now && guard < 500; guard++) {
+    if (c.phase === "work" && it.restSec > 0 && c.k < it.rounds - 1) c = { k: c.k, phase: "rest", until: c.until + it.restSec * 1000 };
+    else if (c.k < it.rounds - 1) c = { k: c.k + 1, phase: "work", until: c.until + it.workSec * 1000 };
+    else return { tm: null, done: true };
+  }
+  return { tm: c, done: false };
+}
+
+/** Online-Status – im Studio-Keller ist der Empfang oft weg; das Training läuft trotzdem weiter. */
+function useOnline() {
+  const [on, setOn] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  useEffect(() => {
+    const up = () => setOn(true), down = () => setOn(false);
+    window.addEventListener("online", up); window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
+  return on;
+}
 
 /** Sprechbare Zahl für Gewichte („62,5“ statt „62.5“). */
 const kgText = (kg: number | null | undefined) => (kg == null ? "" : String(kg).replace(".", ","));
@@ -89,10 +121,12 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const { w, idx } = active;
   const it = w.items[idx];
   const [now, setNow] = useState(Date.now());
-  const [rest, setRest] = useState<Rest | null>(null);
-  const [tm, setTm] = useState<Tm | null>(null);
+  const [saved] = useState(() => readTimers(active.startedAt, idx));
+  const [rest, setRest] = useState<Rest | null>(saved?.rest ?? null);
+  const [tm, setTm] = useState<Tm | null>(saved?.tm ?? null);
   const [getReady, setGetReady] = useState<number | null>(null);
-  const [seg, setSeg] = useState<number | null>(null);
+  const [seg, setSeg] = useState<number | null>(saved?.seg ?? null);
+  const online = useOnline();
   const [sheet, setSheet] = useState<"list" | "more" | "busy" | null>(null);
   const [noteEdit, setNoteEdit] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -100,7 +134,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const [coach, setCoach] = useState(coachOn);
   const [mic, setMic] = useState(false);
   const [flash, setFlash] = useState(0);
-  const [blockDone, setBlockDone] = useState(false);
+  const [blockDone, setBlockDone] = useState(saved?.blockDone ?? false);
   const setW = useCallback((nw: Workout, nextIdx = idx) => setActive({ ...active, w: nw, idx: nextIdx }), [active, idx, setActive]);
   const go = useCallback((k: number) => {
     setTm(null); setSeg(null); setGetReady(null); setSheet(null); setBlockDone(false);
@@ -109,12 +143,23 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
 
   useEffect(() => { const i = window.setInterval(() => setNow(Date.now()), 200); return () => window.clearInterval(i); }, []);
   useEffect(() => () => stopSpeaking(), []);
-  /* Bildschirm anlassen */
+  /* Uhren sichern, damit ein Neuladen mitten in der Pause nichts verliert */
+  useEffect(() => { writeTimers({ startedAt: active.startedAt, idx, rest, tm, seg, blockDone }); }, [active.startedAt, idx, rest, tm, seg, blockDone]);
+  /* Fotos des ganzen Workouts vorladen – danach geht's auch ohne Empfang */
   useEffect(() => {
-    const wl = (navigator as unknown as { wakeLock?: { request: (x: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
-    let lock: { release: () => Promise<void> } | null = null; let alive = true;
-    wl?.request("screen").then((l) => { if (alive) lock = l; else void l.release(); }).catch(() => undefined);
-    return () => { alive = false; if (lock) void lock.release().catch(() => undefined); };
+    prefetchPhotos(w.items.flatMap((x) => (x.kind === "timed" ? x.exIds : [x.exId])));
+  }, [w.items]);
+  /* Bildschirm anlassen – und nach dem Entsperren / Zurückwechseln neu anfordern (das System gibt die Sperre dabei frei) */
+  useEffect(() => {
+    type Lock = { release: () => Promise<void>; released?: boolean };
+    const wl = (navigator as unknown as { wakeLock?: { request: (x: "screen") => Promise<Lock> } }).wakeLock;
+    if (!wl) return;
+    let lock: Lock | null = null; let alive = true;
+    const ask = () => { if (document.visibilityState !== "visible") return; wl.request("screen").then((l) => { if (alive) lock = l; else void l.release(); }).catch(() => undefined); };
+    const onVis = () => { if (document.visibilityState === "visible" && (!lock || lock.released)) ask(); };
+    ask();
+    document.addEventListener("visibilitychange", onVis);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); if (lock) void lock.release().catch(() => undefined); };
   }, []);
 
   const ex = it.kind === "timed" ? gById(it.exIds[(tm?.k ?? 0) % Math.max(1, it.exIds.length)]) : gById(it.exId);
@@ -201,6 +246,26 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     }
   }, [tmLeft, tm, timed, idx, w.items.length]);
 
+  /* Zurück aus dem Hintergrund (Display aus, Musik-App): Intervalle nachholen, verpasstes Pausenende melden */
+  const hiddenAt = useRef<number | null>(null);
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "hidden") { hiddenAt.current = Date.now(); return; }
+      const away = hiddenAt.current ? Date.now() - hiddenAt.current : 0; hiddenAt.current = null;
+      setNow(Date.now());
+      if (away < 1500) return;
+      if (rest && rest.until < Date.now() - 1500) toast(t("Deine Pause war vor {s} s zu Ende.", { s: Math.round((Date.now() - rest.until) / 1000) }), { duration: 3500 });
+      if (tm && tm.left == null && timed && tm.until < Date.now()) {
+        const c = catchUp(tm, timed, Date.now());
+        lastTick.current = 0;
+        if (c.done) { setTm(null); setBlockDone(true); toast.success(t("Der Intervall-Block ist weitergelaufen und fertig.")); }
+        else if (c.tm) { setTm(c.tm); say(c.tm.phase === "work" ? t("Runde {r}: Belastung.", { r: c.tm.k + 1 }) : t("Runde {r}: Pause.", { r: c.tm.k + 1 })); }
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [rest, tm, timed]);
+
   const elapsed = Math.floor((now - active.startedAt) / 1000);
   const doneCount = w.items.filter(itemDone).length;
 
@@ -209,11 +274,23 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     const list = sets.sets.map((s, j) => (j === si ? { ...s, ...p } : s));
     setW({ ...w, items: w.items.map((x, j) => (j === idx ? { ...sets, sets: list } : x)) });
   };
-  const completeSet = () => {
+  const completeSet = (over?: VoiceValues) => {
     if (!sets || curSi < 0) return;
-    const s = sets.sets[curSi];
+    const s0 = sets.sets[curSi];
+    const s = { ...s0, ...(over?.kg != null ? { kg: over.kg } : {}), ...(over?.reps != null ? { reps: over.reps } : {}), ...(over?.rir != null ? { rir: over.rir } : {}) };
     const reps = s.reps ?? repsGhost ?? sets.hi;
-    const list = sets.sets.map((x, j) => (j === curSi ? { ...x, reps, done: true } : j > curSi && !x.done && x.kg == null && !x.warm ? { ...x, kg: s.kg } : x));
+    let list = sets.sets.map((x, j) => (j === curSi ? { ...s, reps, done: true } : j > curSi && !x.done && x.kg == null && !x.warm ? { ...x, kg: s.kg } : x));
+    /* Coach: nächstes Arbeitsgewicht an die Tagesform anpassen (nur wenn du dort noch nichts eigenes eingetragen hast) */
+    let coachNote = "";
+    if (!s.warm && s.kg != null) {
+      const nj = list.findIndex((x, j) => j > curSi && !x.done && !x.warm);
+      const adj = autoAdjust(s.kg, reps, s.rir ?? null, { lo: sets.lo, hi: sets.hi, rir: sets.rir }, ex, studio);
+      if (nj >= 0 && adj.dir !== 0 && list[nj].kg === s.kg) {
+        list = list.map((x, j) => (j > curSi && !x.done && !x.warm && x.kg === s.kg ? { ...x, kg: adj.kg } : x));
+        const diff = kgText(Math.abs(Math.round((adj.kg - s.kg) * 100) / 100));
+        coachNote = adj.dir > 0 ? t("Coach: +{d} kg – der Satz ging leichter als geplant.", { d: diff }) : t("Coach: −{d} kg – damit du sauber im Zielbereich bleibst.", { d: diff });
+      }
+    }
     const nw = { ...w, items: w.items.map((x, j) => (j === idx ? { ...sets, sets: list } : x)) };
     vibrate(40); sound(880, 90); setFlash((f) => f + 1);
     const nextOpen = list.findIndex((x) => !x.done);
@@ -224,7 +301,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     const partnerOpen = partner && partner.kind === "sets" && partner.group?.[0] === sets.group?.[0] && partner.sets.some((x) => !x.done);
     if (partnerOpen && !s.warm) {
       setW(nw);
-      setRest({ until: Date.now() + sets.rest * 1000, total: sets.rest, then: pIdx, label: "" });
+      setRest({ until: Date.now() + sets.rest * 1000, total: sets.rest, then: pIdx, label: "", coach: coachNote || undefined });
       return;
     }
     if (nextSet) {
@@ -232,7 +309,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
       const n = workNo(nextOpen);
       const label = nextSet.warm ? t("Nächster Aufwärmsatz.") : t("Satz {n}: {kg}{lo} bis {hi} Wiederholungen.", { n, kg: nextSet.kg ? `${kgText(nextSet.kg)} ${t("Kilo")}, ` : "", lo: sets.lo, hi: sets.hi });
       setW(nw);
-      setRest({ until: Date.now() + sec * 1000, total: sec, label });
+      setRest({ until: Date.now() + sec * 1000, total: sec, label, coach: coachNote || undefined });
+      if (coachNote) window.setTimeout(() => say(coachNote), 900);
     } else {
       setW(nw);
       say(t("Übung geschafft!"));
@@ -259,8 +337,15 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     }
     if (seg) finishStation(); else if (!it.done) setGetReady(3); else if (idx < w.items.length - 1) go(idx + 1); else onFinish(w);
   };
-  const onVoice = (c: VoiceCmd, heard: string) => {
+  const onVoice = (c: VoiceCmd | null, heard: string, vals?: VoiceValues | null) => {
     toast(t("Gehört: „{w}“", { w: heard }), { duration: 1500 });
+    /* Werte ansagen: „80 Kilo, 8 Wiederholungen, 2 drin“ – mit „fertig“ dahinter wird der Satz gleich abgehakt */
+    if (vals && sets && cur && !rest) {
+      if (c === "fertig") { completeSet(vals); return; }
+      updSet(curSi, { ...(vals.kg != null ? { kg: vals.kg } : {}), ...(vals.reps != null ? { reps: vals.reps } : {}), ...(vals.rir != null ? { rir: vals.rir } : {}) });
+      vibrate(15); return;
+    }
+    if (c == null) return;
     if (c === "weiter") go(idx + 1);
     else if (c === "zurueck") go(idx - 1);
     else if (c === "skip") { if (rest) setRest({ ...rest, until: Date.now() }); else go(idx + 1); }
@@ -340,6 +425,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
           <div className="min-w-0 flex-1 text-center">
             <p className="truncate text-xs font-medium text-foreground/70">{w.title}</p>
             <p className="text-sm font-semibold tabular-nums">{mmss(elapsed)} · {t("{a}/{b} erledigt", { a: doneCount, b: w.items.length })}</p>
+            {!online && <p className="mx-auto mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" role="status"><WifiOff className="size-3" aria-hidden="true" />{t("Offline – dein Training läuft weiter")}</p>}
           </div>
           <span className="flex items-center" data-tour="tr-voice">
             {safeUrl(studio.music) && /^https?:/i.test(studio.music ?? "") && (
@@ -527,6 +613,11 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
               <span className="mt-1 block text-xs text-foreground/70">{restLeft <= 10 ? t("gleich geht's los") : t("atmen, trinken")}</span>
             </RingTimer>
           </div>
+          {rest.coach && (
+            <p className="relative flex max-w-sm items-start gap-1.5 rounded-2xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm leading-snug" aria-live="polite">
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{rest.coach}
+            </p>
+          )}
           <div className="relative flex w-full max-w-sm gap-2">
             <Button variant="outline" className="h-12 flex-1 rounded-2xl text-base" onClick={() => setRest({ ...rest, until: Math.max(Date.now() + 3000, rest.until - 15_000) })}>−15 s</Button>
             <Button variant="outline" className="h-12 flex-1 rounded-2xl text-base" onClick={() => setRest({ ...rest, until: rest.until + 15_000, total: rest.total + 15 })}>+15 s</Button>

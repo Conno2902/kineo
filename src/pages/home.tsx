@@ -32,11 +32,22 @@ import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { BrainCircuit, Briefcase, LineChart } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
-const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
-const TrainingTab = lazy(() => import("@/components/training/training-tab").then((m) => ({ default: m.TrainingTab })));
-const StudioSettings = lazy(() => import("@/components/training/studio-settings").then((m) => ({ default: m.StudioSettings })));
-/** Nach dem ersten Bild im Leerlauf vorladen, damit der Wechsel in „Übungen“ oder „Training“ sofort klappt. */
-const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d"); void import("@/components/training/training-tab"); };
+/** Nachladen mit Wiederholung: Im Studio bricht der Empfang oft kurz weg – dann einfach erneut versuchen, sobald wieder Netz da ist. */
+function retryImport<T>(load: () => Promise<T>, tries = 4): Promise<T> {
+  return load().catch((e: unknown) => {
+    if (tries <= 1) throw e;
+    return new Promise<T>((res, rej) => {
+      const again = () => { window.removeEventListener("online", again); retryImport(load, tries - 1).then(res, rej); };
+      if (typeof navigator !== "undefined" && !navigator.onLine) window.addEventListener("online", again);
+      else window.setTimeout(again, 1200);
+    });
+  });
+}
+const Mannequin3D = lazy(() => retryImport(() => import("@/components/mannequin/mannequin-3d")).then((m) => ({ default: m.Mannequin3D })));
+const TrainingTab = lazy(() => retryImport(() => import("@/components/training/training-tab")).then((m) => ({ default: m.TrainingTab })));
+const StudioSettings = lazy(() => retryImport(() => import("@/components/training/studio-settings")).then((m) => ({ default: m.StudioSettings })));
+/** Nach dem ersten Bild im Leerlauf vorladen, damit der Wechsel in „Übungen“ oder „Training“ sofort klappt – und das Studio auch ohne Empfang startet. */
+const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d").catch(() => undefined); void import("@/components/training/training-tab").catch(() => undefined); void import("@/components/training/studio-settings").catch(() => undefined); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
 import { TrainingStatus } from "@/components/training/training-status";
 import { afterGymBreak, gymWeek } from "@/lib/gym-plan";
@@ -165,8 +176,10 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
   useEffect(() => {
     if (!on) return;
     const f = () => { void syncNow(); };
-    window.addEventListener("focus", f);
-    return () => window.removeEventListener("focus", f);
+    /* Auf dem Smartphone feuert „focus“ oft nicht – daher auch beim Sichtbarwerden und wenn das Netz zurück ist */
+    const v = () => { if (document.visibilityState === "visible") void syncNow(); };
+    window.addEventListener("focus", f); window.addEventListener("online", f); document.addEventListener("visibilitychange", v);
+    return () => { window.removeEventListener("focus", f); window.removeEventListener("online", f); document.removeEventListener("visibilitychange", v); };
   }, [on, syncNow]);
   /** Für „Alles löschen“: Sync aus und Datei in der OneDrive entfernen. */
   const wipe = async () => {
@@ -2075,6 +2088,7 @@ export function HomePage() {
           <TrainingTab calendarOn={calOn} onCalendarEnable={setCalOn} gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
             setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))}
             exclusions={store.profile.exclusions} experience={store.profile.experience} onTour={startSectionTour}
+            sync={{ on: sync.on, status: sync.state.status, at: sync.state.at, onEnable: () => { sync.setOn(true); toast.success(tr("Geräte-Sync ist an – deine Trainings landen in deiner OneDrive (Apps/Kineo).")); }, onSync: () => void sync.syncNow() }}
             sub={trainSub} onSub={(x) => go(`tr-${x}`)} onSettings={() => { go("profil"); window.setTimeout(() => document.getElementById("prof-studio")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); }} />
           </Suspense>
         </KeepAlive>

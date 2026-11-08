@@ -88,12 +88,17 @@ export function deviceLabel(): string {
   return "Computer";
 }
 
-interface Mergeable { history: { at: string }[]; favorites: string[]; customRoutines: { id: string }[]; gym?: { sessions: { at: string }[] } }
+interface GymPart {
+  sessions: { at: string }[]; tests?: { at: string }[]; body?: { d: string }[]; saved?: { id: string }[];
+  coachLog?: { week: string }[]; exNotes?: Record<string, string>; events?: Record<string, string>;
+}
+interface Mergeable { history: { at: string }[]; favorites: string[]; customRoutines: { id: string }[]; gym?: GymPart }
 
 /** Merkt sich Löschungen und Neuzugänge zwischen zwei lokalen Ständen. */
 export function trackChanges<T extends Mergeable>(prev: T, next: T, meta: SyncMeta): SyncMeta {
   const now = Date.now();
-  const keys = (x: T) => new Set([...x.favorites.map((f) => `f:${f}`), ...x.customRoutines.map((r) => `r:${r.id}`), ...x.history.map((h) => `h:${h.at}`), ...(x.gym?.sessions ?? []).map((g) => `g:${g.at}`)]);
+  const keys = (x: T) => new Set([...x.favorites.map((f) => `f:${f}`), ...x.customRoutines.map((r) => `r:${r.id}`), ...x.history.map((h) => `h:${h.at}`),
+    ...(x.gym?.sessions ?? []).map((g) => `g:${g.at}`), ...(x.gym?.tests ?? []).map((q) => `t:${q.at}`), ...(x.gym?.body ?? []).map((b) => `b:${b.d}`), ...(x.gym?.saved ?? []).map((q) => `s:${q.id}`)]);
   const a = keys(prev), b = keys(next);
   const m: SyncMeta = { tomb: { ...meta.tomb }, added: { ...meta.added } };
   let changed = false;
@@ -117,10 +122,26 @@ export function mergeStores<T extends Mergeable>(local: T, remote: T, remoteNewe
   const gyms = new Map<string, { at: string }>();
   [...(remote.gym?.sessions ?? []), ...(local.gym?.sessions ?? [])].forEach((g) => { if (alive(`g:${g.at}`)) gyms.set(g.at, g); });
   const gymBase = remoteNewer ? (remote.gym ?? local.gym) : (local.gym ?? remote.gym);
+  /* Studio-Daten verlustfrei zusammenführen: Leistungs-Checks, Körpermaße, gespeicherte Workouts, Coach-Rückblick, Notizen, Termine.
+     Bei gleichem Schlüssel gewinnt der neuere Stand. */
+  const [older, newer] = remoteNewer ? [local.gym, remote.gym] : [remote.gym, local.gym];
+  const byKey = <X,>(a: X[] | undefined, b: X[] | undefined, key: (x: X) => string, prefix?: string) => {
+    const m = new Map<string, X>();
+    [...(a ?? []), ...(b ?? [])].forEach((x) => { const k = key(x); if (!prefix || alive(`${prefix}:${k}`)) m.set(k, x); });
+    return [...m.values()];
+  };
+  const gymExtra = gymBase ? {
+    tests: byKey(older?.tests, newer?.tests, (x) => x.at, "t").sort((a, b) => a.at.localeCompare(b.at)),
+    body: byKey(older?.body, newer?.body, (x) => x.d, "b").sort((a, b) => a.d.localeCompare(b.d)),
+    saved: byKey(older?.saved, newer?.saved, (x) => x.id, "s"),
+    coachLog: byKey(older?.coachLog, newer?.coachLog, (x) => x.week).sort((a, b) => a.week.localeCompare(b.week)),
+    exNotes: { ...(older?.exNotes ?? {}), ...(newer?.exNotes ?? {}) },
+    events: { ...(older?.events ?? {}), ...(newer?.events ?? {}) },
+  } : null;
   return {
     store: {
       ...base,
-      ...(gymBase ? { gym: { ...gymBase, sessions: [...gyms.values()].sort((a, b) => a.at.localeCompare(b.at)) } } : {}),
+      ...(gymBase && gymExtra ? { gym: { ...gymBase, ...gymExtra, sessions: [...gyms.values()].sort((a, b) => a.at.localeCompare(b.at)) } } : {}),
       history: [...hist.values()].sort((a, b) => a.at.localeCompare(b.at)),
       favorites: [...new Set([...(remote.favorites ?? []), ...(local.favorites ?? [])])].filter((f) => alive(`f:${f}`)),
       customRoutines: [...routines.values()],

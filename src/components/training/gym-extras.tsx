@@ -213,8 +213,29 @@ const MAP: [RegExp, VoiceCmd][] = [
   [/\b(zurück|zurueck|vorige|back|previous)\b/i, "zurueck"], [/\b(pause|stopp|stop|halt)\b/i, "pause"], [/\b(start|los|go|begin)\b/i, "start"],
   [/\b(überspringen|ueberspringen|skip)\b/i, "skip"],
 ];
+/** Zahlwörter, falls die Spracherkennung keine Ziffern liefert. */
+const WORDS: Record<string, number> = { null: 0, zero: 0, eins: 1, ein: 1, eine: 1, one: 1, zwei: 2, two: 2, drei: 3, three: 3, vier: 4, four: 4, fünf: 5, fuenf: 5, five: 5,
+  sechs: 6, six: 6, sieben: 7, seven: 7, acht: 8, eight: 8, neun: 9, nine: 9, zehn: 10, ten: 10, elf: 11, eleven: 11, zwölf: 12, zwoelf: 12, twelve: 12,
+  dreizehn: 13, vierzehn: 14, fünfzehn: 15, sechzehn: 16, siebzehn: 17, achtzehn: 18, neunzehn: 19, zwanzig: 20, fifteen: 15, twenty: 20,
+  dreißig: 30, dreissig: 30, vierzig: 40, fünfzig: 50, fuenfzig: 50, sechzig: 60, siebzig: 70, achtzig: 80, neunzig: 90, hundert: 100, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+export type VoiceValues = { kg?: number; reps?: number; rir?: number };
+/** Liest Gewicht, Wiederholungen und Reserve aus einem Satz wie „80 Kilo, 8 Wiederholungen, 2 drin“ oder „80 mal 8“. */
+export function parseVoiceValues(raw: string): VoiceValues | null {
+  const s = ` ${raw.toLowerCase().replace(/(\d),(\d)/g, "$1.$2").replace(/\bkomma\b|\bpoint\b/g, ".").replace(/(\d)\s*\.\s*(\d)/g, "$1.$2")} `
+    .replace(/\b([a-zäöü]+)\b/g, (w) => (w in WORDS ? String(WORDS[w]) : w));
+  const num = "(\\d+(?:\\.\\d+)?)";
+  const v: VoiceValues = {};
+  const pair = new RegExp(`${num}\\s*(?:kilo|kg)?\\s*(?:mal|x|times)\\s*(\\d+)`).exec(s);
+  if (pair) { v.kg = parseFloat(pair[1]); v.reps = parseInt(pair[2], 10); }
+  const kg = new RegExp(`${num}\\s*(?:kilo|kg|kilogramm|kilos)\\b`).exec(s); if (kg) v.kg = parseFloat(kg[1]);
+  const reps = /(\d+)\s*(?:wiederholung\w*|wdh|reps?|repetitions?)\b/.exec(s); if (reps) v.reps = parseInt(reps[1], 10);
+  const rir = /(\d)\s*(?:in reserve|reserve|drin|übrig|uebrig|left|more)\b/.exec(s); if (rir) v.rir = Math.min(4, parseInt(rir[1], 10));
+  if (v.kg != null && (v.kg <= 0 || v.kg > 500)) delete v.kg;
+  if (v.reps != null && (v.reps <= 0 || v.reps > 200)) delete v.reps;
+  return v.kg != null || v.reps != null || v.rir != null ? v : null;
+}
 /** Hört auf kurze Sprachbefehle, solange aktiv. */
-export function useVoiceCommands(on: boolean, onCmd: (c: VoiceCmd, heard: string) => void, onError: (e: string) => void) {
+export function useVoiceCommands(on: boolean, onCmd: (c: VoiceCmd | null, heard: string, values?: VoiceValues | null) => void, onError: (e: string) => void) {
   const cb = useRef(onCmd); cb.current = onCmd;
   const err = useRef(onError); err.current = onError;
   const [listening, setListening] = useState(false);
@@ -229,7 +250,8 @@ export function useVoiceCommands(on: boolean, onCmd: (c: VoiceCmd, heard: string
         const r = e.results[k]; if (!r.isFinal) continue;
         const txt = r[0].transcript.trim();
         const hit = MAP.find(([re]) => re.test(txt));
-        if (hit) cb.current(hit[1], txt);
+        const vals = parseVoiceValues(txt);
+        if (hit || vals) cb.current(hit ? hit[1] : null, txt, vals);
       }
     };
     rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { alive = false; err.current(e.error); } };
@@ -243,7 +265,7 @@ export function VoiceButton({ on, setOn, listening }: { on: boolean; setOn: (v: 
   if (!voiceSupported()) return null;
   return (
     <Button variant={on ? "default" : "outline"} onClick={() => setOn(!on)} aria-pressed={on} data-tour="tr-voice"
-      title={t("Sprachbefehle: „fertig“, „weiter“, „zurück“, „Pause“, „Start“, „überspringen“")}>
+      title={t("Sprachbefehle: „fertig“, „weiter“, „zurück“, „Pause“, „Start“, „überspringen“ – oder Werte wie „80 Kilo, 8 Wiederholungen“")}>
       {on ? <Mic aria-hidden="true" className={cn(listening && "mv-mic-live")} /> : <MicOff aria-hidden="true" />}
       <span className="hidden sm:inline">{on ? t("Sprache an") : t("Sprachsteuerung")}</span>
     </Button>

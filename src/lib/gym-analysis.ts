@@ -114,3 +114,22 @@ export function toCsv(sessions: GymSession[]) {
   }));
   return "\uFEFF" + rows.join("\r\n");
 }
+
+export interface StrengthRow { id: string; n: number; now: number; ref: number | null; pct: number | null; trend: TrendKind; at: string }
+/**
+ * Kraft-Überblick über alle Gewichtsübungen: aktuelle geschätzte Maximalkraft (Epley, Sätze ≤ 10 Wdh.)
+ * gegen den Stand von vor rund 4 Wochen (sonst die erste Messung). Sortiert nach Häufigkeit.
+ */
+export function strengthOverview(sessions: GymSession[], weeksBack = 4, now = Date.now()): StrengthRow[] {
+  const cut = now - weeksBack * 7 * 864e5;
+  return trackedExercises(sessions).flatMap(({ id, n }) => {
+    const pts = exHistory(id, sessions).filter((p) => p.e1rm);
+    if (!pts.length) return [];
+    const last = pts[pts.length - 1];
+    const older = pts.filter((p) => new Date(p.at).getTime() <= cut);
+    const refP = older.length ? older[older.length - 1] : pts.length > 1 ? pts[0] : null;
+    const ref = refP?.e1rm ?? null;
+    const pct = ref ? Math.round(((last.e1rm! - ref) / ref) * 1000) / 10 : null;
+    return [{ id, n, now: last.e1rm!, ref, pct, trend: exTrend(pts, "e1rm").kind, at: last.at }];
+  });
+}
