@@ -1,24 +1,24 @@
-// Begrüßungsbildschirm: fotorealistische 3D-Szene aus Ebenen (Raum, Lichtstrahlen, Person, Partikel, Glas-Logo).
-// Die Ebenen liegen in unterschiedlicher Tiefe und bewegen sich mit Maus/Finger gegeneinander (Parallaxe),
-// dazu eine langsame Kamerafahrt. Bei jedem Start (einstellbar), jederzeit ad hoc abspielbar.
+// Begrüßungsbildschirm: Wahl zwischen „Büro“ und „Studio“ als filmische Doppel-Szene.
+// Zwei fotorealistische Bilder mit eigenen Lichteffekten (Sonnenstrahlen, Staub, Linsenreflex bzw. Dunst, Funken, LED-Puls).
+// Darüberfahren öffnet die Szene, die andere tritt zurück; Antippen wählt den Bereich. Bleibt stehen, bis du wählst.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ArrowRight, Briefcase, Dumbbell } from "lucide-react";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/lib/brand";
-import widePlate from "@/assets/splash/wide-plate.webp";
-import widePerson from "@/assets/splash/wide-person.webp";
-import tallPlate from "@/assets/splash/tall-plate.webp";
-import tallPerson from "@/assets/splash/tall-person.webp";
-import wideTiny from "@/assets/splash/wide-tiny.webp";
-import tallTiny from "@/assets/splash/tall-tiny.webp";
+import officeImg from "@/assets/splash/office.webp";
+import gymImg from "@/assets/splash/gym.webp";
+import officeTiny from "@/assets/splash/office-tiny.webp";
+import gymTiny from "@/assets/splash/gym-tiny.webp";
 import logo3d from "@/assets/splash/logo-3d.webp";
 
 const KEY = "movelet:splash";
 const SESSION = "movelet:splashShown";
 const DAY = "movelet:splashDay";
 export type SplashMode = "immer" | "sitzung" | "tag" | "aus";
+export type SplashSide = "buero" | "studio";
 /** Einstellung: wann der Begrüßungsbildschirm erscheint (Standard: bei jedem Start). Alte Werte „1“/„0“ werden übernommen. */
 export const splashMode = (): SplashMode => {
   try { const v = localStorage.getItem(KEY); return v === "sitzung" || v === "tag" || v === "aus" ? v : v === "0" ? "aus" : "immer"; } catch { return "immer"; }
@@ -35,141 +35,138 @@ export const shouldShowSplash = () => {
   } catch { return false; }
 };
 const markShown = () => { try { sessionStorage.setItem(SESSION, "1"); localStorage.setItem(DAY, today()); } catch { /* privat */ } };
-
-const DURATION = 4200;
 const reduced = () => typeof window !== "undefined" && (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("mv-reduce"));
-const TALL = "(max-aspect-ratio: 4/5)";
+const noHover = () => typeof window !== "undefined" && window.matchMedia("(hover: none)").matches;
 
-function SplashKeys({ onSkip }: { onSkip: () => void }) {
+function SplashKeys({ onPick, onMove, onLast }: { onPick: () => void; onMove: (s: SplashSide) => void; onLast: () => void }) {
   const scope = useShortcutScope("splash");
-  useAppShortcut("enter", onSkip, { scope, description: t("Begrüßung überspringen") });
-  useAppShortcut("escape", onSkip, { scope, description: t("Begrüßung überspringen") });
-  useAppShortcut("space", onSkip, { scope, description: t("Begrüßung überspringen") });
+  useAppShortcut("enter", onPick, { scope, description: t("Bereich öffnen") });
+  useAppShortcut("escape", onLast, { scope, description: t("Zuletzt genutzten Bereich öffnen") });
+  useAppShortcut("arrowleft", () => onMove("buero"), { scope, description: t("Büro wählen") });
+  useAppShortcut("arrowup", () => onMove("buero"), { scope, description: t("Büro wählen") });
+  useAppShortcut("arrowright", () => onMove("studio"), { scope, description: t("Studio wählen") });
+  useAppShortcut("arrowdown", () => onMove("studio"), { scope, description: t("Studio wählen") });
   return null;
 }
 
-/** Eine Bildebene, je nach Bildschirmform Quer- oder Hochformat. */
-function Layer({ wide, tall, className, onLoad }: { wide: string; tall: string; className?: string; onLoad?: () => void }) {
-  return (
-    <picture className={cn("absolute inset-0", className)} aria-hidden="true">
-      <source media={TALL} srcSet={tall} />
-      <img src={wide} alt="" onLoad={onLoad} decoding="async" draggable={false} className="absolute inset-0 size-full select-none object-cover object-[70%_center] max-[800px]:object-center" />
-    </picture>
-  );
-}
+interface SideInfo { id: SplashSide; img: string; tiny: string; eyebrow: string; title: string; desc: string; stat?: string; icon: typeof Briefcase }
 
-export function Splash({ name, onDone }: { name?: string; onDone: () => void }) {
-  const [leaving, setLeaving] = useState(false);
+export function Splash({ name, onDone, last = "buero", stats }: { name?: string; onDone: (side: SplashSide) => void; last?: SplashSide; stats?: Partial<Record<SplashSide, string>> }) {
+  const [hover, setHover] = useState<SplashSide | null>(null);
+  const [pick, setPick] = useState<SplashSide | null>(null);
   const [loaded, setLoaded] = useState(0);
-  const rootRef = useRef<HTMLDivElement>(null);
   const calm = useMemo(reduced, []);
-  const total = calm ? 1600 : DURATION;
+  const touch = useMemo(noHover, []);
+  const user = useRef(false);
+  const btn = useRef<Record<SplashSide, HTMLButtonElement | null>>({ buero: null, studio: null });
   const hour = new Date().getHours();
   const greet = hour < 11 ? t("Guten Morgen") : hour < 17 ? t("Hallo") : t("Guten Abend");
-  const tagline = hour < 11 ? t("Starte beweglich in den Tag.") : hour < 17 ? t("Zeit für einen kurzen Moment Bewegung.") : t("Schön, dass du da bist – auch nach Feierabend.");
-  // Lichtpartikel in drei Tiefen: fern (klein, scharf), mittel, nah (groß, unscharf – Bokeh)
-  const particles = useMemo(() => Array.from({ length: 34 }, (_, i) => {
-    const depth = i % 3;
-    return { left: (i * 37 + depth * 11) % 100, size: depth === 2 ? 10 + ((i * 7) % 12) : 2 + ((i * 5) % 4), depth,
-      delay: (i * 260) % 3600, dur: (depth === 2 ? 7000 : 5200) + ((i * 410) % 3600), drift: ((i % 5) - 2) * 16 };
-  }), []);
   const ready = loaded >= 2;
 
+  useEffect(() => { markShown(); }, []);
+  // Ohne Maus (Handy/Tablet): die Szenen wechseln sich sanft im Rampenlicht ab, bis du tippst
   useEffect(() => {
-    markShown();
-    const a = window.setTimeout(() => setLeaving(true), total);
-    return () => window.clearTimeout(a);
-  }, [total]);
-  useEffect(() => {
-    if (!leaving) return;
-    const b = window.setTimeout(onDone, calm ? 250 : 750);
-    return () => window.clearTimeout(b);
-  }, [leaving, onDone, calm]);
-  const skip = () => setLeaving(true);
-  /** Parallaxe: Neigung der Szene folgt Maus bzw. Finger (direkt als CSS-Variable, ohne Neu-Rendern). */
-  const tilt = (e: React.PointerEvent) => {
-    if (calm || !rootRef.current) return;
-    const r = rootRef.current.getBoundingClientRect();
-    rootRef.current.style.setProperty("--px", ((e.clientX - r.left) / r.width - 0.5).toFixed(3));
-    rootRef.current.style.setProperty("--py", ((e.clientY - r.top) / r.height - 0.5).toFixed(3));
+    if (!touch || calm || pick) return;
+    let k = 0;
+    const id = window.setInterval(() => { if (user.current) return; k++; setHover(k % 3 === 0 ? null : k % 3 === 1 ? "buero" : "studio"); }, 2600);
+    return () => window.clearInterval(id);
+  }, [touch, calm, pick]);
+  const choose = (s: SplashSide) => {
+    if (pick) return;
+    setPick(s); setHover(s);
+    window.setTimeout(() => onDone(s), calm ? 120 : 1250);
   };
+  const move = (s: SplashSide) => { user.current = true; setHover(s); btn.current[s]?.focus(); };
+
+  // Funken, Staub und Kreide: feste Zufallsmuster, damit nichts beim Neu-Rendern springt
+  const dust = useMemo(() => Array.from({ length: 34 }, (_, i) => ({ x: (i * 53) % 100, y: (i * 29) % 100, s: 1.5 + ((i * 7) % 4), d: 9 + ((i * 13) % 9), dl: -((i * 1.7) % 12), o: 0.35 + ((i * 11) % 6) / 10 })), []);
+  const embers = useMemo(() => Array.from({ length: 30 }, (_, i) => ({ x: 8 + ((i * 41) % 86), s: 2 + ((i * 5) % 4), d: 4 + ((i * 7) % 5), dl: -((i * 0.9) % 8), dx: ((i % 7) - 3) * 14 })), []);
+  const chalk = useMemo(() => Array.from({ length: 22 }, (_, i) => ({ a: (i / 22) * Math.PI * 2, r: 60 + ((i * 37) % 120), s: 3 + ((i * 3) % 6) })), []);
+
+  const sides: SideInfo[] = [
+    { id: "buero", img: officeImg, tiny: officeTiny, icon: Briefcase, eyebrow: t("Büro"), title: t("Bewegungspausen"), desc: t("Kurze Pausen für Nacken, Rücken und Kopf – passend zu deinem Arbeitstag."), stat: stats?.buero },
+    { id: "studio", img: gymImg, tiny: gymTiny, icon: Dumbbell, eyebrow: t("Studio"), title: t("Training"), desc: t("Workouts mit Coach, Satz-Logger und Analyse – gemacht fürs Fitnessstudio."), stat: stats?.studio },
+  ];
 
   return createPortal(
-    <div ref={rootRef} className={cn("mv-splash dark fixed inset-0 z-[90] overflow-hidden bg-[#05070c] text-white", leaving && "mv-splash-out", calm && "mv-splash-calm", ready && "mv-splash-ready")}
-      onClick={skip} onPointerMove={tilt} role="presentation" style={{ ["--mv-splash-ms" as string]: `${total}ms` }}>
-      <SplashKeys onSkip={skip} />
-      {/* Sofort sichtbar: weiche Vorschau, bis die Ebenen geladen sind */}
-      <picture className="absolute inset-0" aria-hidden="true">
-        <source media={TALL} srcSet={tallTiny} />
-        <img src={wideTiny} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-2xl" />
-      </picture>
+    <div role="dialog" aria-modal="true" aria-label={t("Willkommen bei {brand}", { brand: BRAND })}
+      className={cn("mv-sp dark fixed inset-0 z-[90] overflow-hidden bg-black text-white", calm && "mv-sp-calm", ready && "mv-sp-ready", pick && "mv-sp-picked")}
+      data-hover={hover ?? undefined} data-pick={pick ?? undefined}>
+      <SplashKeys onPick={() => choose(hover ?? last)} onMove={move} onLast={() => choose(last)} />
 
-      {/* 3D-Szene */}
-      <div className="mv-splash-stage absolute inset-0">
-        <div className="mv-splash-scene absolute inset-0">
-          <div className="mv-splash-layer mv-splash-far"><Layer wide={widePlate} tall={tallPlate} className="mv-splash-plate" onLoad={() => setLoaded((n) => n + 1)} /></div>
-          {!calm && (
-            <div className="mv-splash-layer mv-splash-mid pointer-events-none" aria-hidden="true">
-              <span className="mv-splash-rays absolute inset-0" />
-              {particles.filter((p) => p.depth < 2).map((p, i) => (
-                <span key={i} className="mv-splash-dot absolute bottom-[-12px] rounded-full"
-                  style={{ left: `${p.left}%`, width: p.size, height: p.size, animationDelay: `${p.delay}ms`, animationDuration: `${p.dur}ms`, ["--dx" as string]: `${p.drift}px`, opacity: 0 }} />
-              ))}
-            </div>
-          )}
-          <div className="mv-splash-layer mv-splash-near"><Layer wide={widePerson} tall={tallPerson} className="mv-splash-person" onLoad={() => setLoaded((n) => n + 1)} /></div>
-          {!calm && (
-            <div className="mv-splash-layer mv-splash-front pointer-events-none" aria-hidden="true">
-              {particles.filter((p) => p.depth === 2).map((p, i) => (
-                <span key={i} className="mv-splash-dot mv-splash-bokeh absolute bottom-[-30px] rounded-full"
-                  style={{ left: `${p.left}%`, width: p.size, height: p.size, animationDelay: `${p.delay}ms`, animationDuration: `${p.dur}ms`, ["--dx" as string]: `${p.drift}px`, opacity: 0 }} />
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Lesbarkeit und Lichtstimmung */}
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgb(5_7_12/0.9)_0%,rgb(5_7_12/0.55)_36%,rgb(5_7_12/0)_66%)] max-[800px]:bg-[linear-gradient(180deg,rgb(5_7_12/0.88)_0%,rgb(5_7_12/0.5)_34%,rgb(5_7_12/0)_56%)]" aria-hidden="true" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/4 bg-gradient-to-t from-[#05070c] to-transparent" aria-hidden="true" />
-      <span className="mv-splash-aura pointer-events-none absolute -left-[12%] top-[6%] size-[55vmax] rounded-full opacity-35 blur-[90px]" style={{ background: "radial-gradient(circle, var(--primary), transparent 65%)" }} aria-hidden="true" />
-      {!calm && <span className="mv-splash-sweep pointer-events-none absolute inset-y-0 -left-1/2 w-1/2" aria-hidden="true" />}
-      <div className="mv-splash-vignette pointer-events-none absolute inset-0" aria-hidden="true" />
-
-      {/* Inhalt in eigener Tiefe: Glas-Logo, Schriftzug, Begrüßung */}
-      <div className="mv-splash-ui relative flex h-full flex-col justify-center px-8 pb-[16vh] sm:px-14 max-[800px]:justify-start max-[800px]:pb-0 max-[800px]:pt-[9vh] max-[800px]:text-center lg:px-24">
-        <div className="max-w-xl max-[800px]:mx-auto">
-          <div className="mv-splash-logo relative inline-block size-28 sm:size-36">
-            <svg viewBox="0 0 100 100" className="absolute -inset-5 size-[calc(100%+2.5rem)]" aria-hidden="true">
-              <circle cx="50" cy="50" r="47" fill="none" stroke="url(#mv-splash-ring)" strokeWidth="1" className="mv-splash-ring" pathLength={100} />
-              <defs><linearGradient id="mv-splash-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffd28a" /><stop offset=".5" stopColor="#ff9a5a" /><stop offset="1" stopColor="#8b7bff" /></linearGradient></defs>
-            </svg>
-            <span className="mv-splash-logo-float absolute inset-0">
-              <img src={logo3d} alt="" className="size-full drop-shadow-[0_18px_40px_rgb(255_150_80/0.45)]" draggable={false} />
-              <span className="mv-splash-logo-shine absolute inset-[6%] overflow-hidden rounded-[28%]" aria-hidden="true" />
+      <div className="mv-sp-split absolute inset-0 flex flex-col md:flex-row">
+        {sides.map((s) => (
+          <button key={s.id} ref={(el) => { btn.current[s.id] = el; }} type="button" data-side={s.id} data-state={pick ? (pick === s.id ? "on" : "gone") : hover === s.id ? "on" : hover ? "off" : "idle"}
+            onPointerEnter={(e) => { if (e.pointerType === "mouse") { user.current = true; setHover(s.id); } }}
+            onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pick) setHover(null); }}
+            onFocus={() => setHover(s.id)} onClick={() => choose(s.id)}
+            aria-label={`${s.eyebrow}: ${s.title}. ${s.desc}`}
+            className={cn("mv-sp-half group relative min-h-0 min-w-0 overflow-hidden text-left outline-none", `mv-sp-${s.id}`)}>
+            {/* Bild mit langsamer Kamerafahrt */}
+            <span className="mv-sp-img absolute inset-0" aria-hidden="true">
+              <img src={s.tiny} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-xl" />
+              <img src={s.img} alt="" decoding="async" draggable={false} onLoad={() => setLoaded((n) => n + 1)}
+                className="mv-sp-photo absolute inset-0 size-full select-none object-cover" />
             </span>
-            <img src={logo3d} alt="" className="mv-splash-reflect pointer-events-none absolute left-0 top-full mt-1 w-full opacity-25 blur-[2px]" aria-hidden="true" draggable={false} />
-          </div>
-          <h1 className="mt-10 flex gap-[0.04em] text-5xl font-semibold uppercase tracking-[0.34em] [perspective:600px] sm:text-6xl max-[800px]:justify-center" aria-label={BRAND}>
-            {BRAND.split("").map((c, i) => <span key={i} className="mv-splash-letter inline-block" style={{ animationDelay: `${(calm ? 0 : 650) + i * 95}ms` }} aria-hidden="true">{c}</span>)}
-          </h1>
-          <p className="mv-splash-fade mt-5 text-xl font-medium text-white/95 sm:text-2xl" style={{ animationDelay: calm ? "0ms" : "1250ms" }}>
-            {name ? t("{greet}, {name}", { greet, name }) : greet}
-          </p>
-          <p className="mv-splash-fade mt-1.5 text-base text-white/75 sm:text-lg" style={{ animationDelay: calm ? "0ms" : "1450ms" }}>{tagline}</p>
-          <div className="mv-splash-fade mt-8 h-[3px] w-56 overflow-hidden rounded-full bg-white/12 max-[800px]:mx-auto" style={{ animationDelay: calm ? "0ms" : "700ms" }} aria-hidden="true">
-            <span className="mv-splash-bar block h-full rounded-full bg-gradient-to-r from-[#ffd28a] via-[#ff9a5a] to-[#8b7bff]" />
-          </div>
-        </div>
+
+            {/* Lichteffekte je Szene */}
+            {s.id === "buero" ? (
+              <span className="pointer-events-none absolute inset-0" aria-hidden="true">
+                <span className="mv-sp-rays absolute inset-0" />
+                <span className="mv-sp-sun absolute" />
+                <span className="mv-sp-flare absolute inset-0"><i /><i /><i /><i /></span>
+                {!calm && dust.map((p, i) => <span key={i} className="mv-sp-dust absolute rounded-full" style={{ left: `${p.x}%`, top: `${p.y}%`, width: p.s, height: p.s, animationDuration: `${p.d}s`, animationDelay: `${p.dl}s`, ["--o" as string]: p.o }} />)}
+                <span className="mv-sp-leak absolute inset-0" />
+              </span>
+            ) : (
+              <span className="pointer-events-none absolute inset-0" aria-hidden="true">
+                <span className="mv-sp-haze absolute inset-0" />
+                <span className="mv-sp-haze mv-sp-haze2 absolute inset-0" />
+                <span className="mv-sp-led absolute" />
+                <span className="mv-sp-chalk absolute">{chalk.map((c, i) => <i key={i} style={{ ["--tx" as string]: `${Math.cos(c.a) * c.r}px`, ["--ty" as string]: `${Math.sin(c.a) * c.r * 0.6 - 30}px`, width: c.s, height: c.s, animationDelay: `${(i % 5) * 40}ms` }} />)}</span>
+                {!calm && embers.map((p, i) => <span key={i} className="mv-sp-ember absolute bottom-[-10px] rounded-full" style={{ left: `${p.x}%`, width: p.s, height: p.s, animationDuration: `${p.d}s`, animationDelay: `${p.dl}s`, ["--dx" as string]: `${p.dx}px` }} />)}
+                <span className="mv-sp-flicker absolute inset-0" />
+              </span>
+            )}
+
+            {/* Farbe und Lesbarkeit */}
+            <span className="mv-sp-shade pointer-events-none absolute inset-0" aria-hidden="true" />
+            <span className="mv-sp-word pointer-events-none absolute select-none font-black uppercase" aria-hidden="true">{s.eyebrow}</span>
+
+            {/* Inhalt */}
+            <span className="mv-sp-copy absolute inset-x-0 bottom-0 flex flex-col gap-2 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-10 lg:p-14">
+              <span className="mv-sp-eyebrow inline-flex w-fit items-center gap-2 rounded-full border border-white/25 bg-black/30 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] backdrop-blur-md">
+                <s.icon className="size-3.5" aria-hidden="true" />{s.eyebrow}
+              </span>
+              <span className="text-3xl font-semibold tracking-tight sm:text-5xl">{s.title}</span>
+              <span className="mv-sp-desc max-w-md text-sm text-white/85 sm:text-base">{s.desc}</span>
+              {s.stat && <span className="mv-sp-desc text-xs font-medium text-white/70">{s.stat}</span>}
+              <span className="mv-sp-cta mt-2 inline-flex w-fit items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold">
+                {s.id === last ? t("Weiter im {x}", { x: s.eyebrow }) : t("{x} öffnen", { x: s.eyebrow })}<ArrowRight className="size-4" aria-hidden="true" />
+              </span>
+            </span>
+          </button>
+        ))}
       </div>
-      <p className="mv-splash-fade pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] text-center text-xs tracking-wide text-white/60" style={{ animationDelay: calm ? "0ms" : "1800ms" }}>
-        {t("Tippen, um zu starten")}
+
+      {/* Kopf: Glas-Logo, Schriftzug, Begrüßung */}
+      <div className="mv-sp-head pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center px-6 pt-[calc(1.5rem+env(safe-area-inset-top))] text-center sm:pt-10">
+        <span className="mv-sp-logo relative block size-16 sm:size-20">
+          <img src={logo3d} alt="" className="size-full drop-shadow-[0_12px_30px_rgb(255_150_80/0.5)]" draggable={false} />
+          <span className="mv-sp-logo-shine absolute inset-[6%] overflow-hidden rounded-[28%]" aria-hidden="true" />
+        </span>
+        <h1 className="mt-3 flex gap-[0.04em] text-2xl font-semibold uppercase tracking-[0.42em] sm:text-3xl" aria-label={BRAND}>
+          {BRAND.split("").map((c, i) => <span key={i} className="mv-sp-letter inline-block" style={{ animationDelay: `${300 + i * 80}ms` }} aria-hidden="true">{c}</span>)}
+        </h1>
+        <p className="mv-sp-greet mt-2 text-base font-medium text-white/90 sm:text-lg">{name ? t("{greet}, {name}.", { greet, name }) : `${greet}.`} {t("Wohin geht’s heute?")}</p>
+      </div>
+
+      <p className="mv-sp-hint pointer-events-none absolute inset-x-0 bottom-3 hidden text-center text-[11px] tracking-wide text-white/55 md:block">
+        {t("← → wählen · Enter öffnen · Esc: zuletzt genutzt ({x})", { x: last === "studio" ? t("Studio") : t("Büro") })}
       </p>
-      <button type="button" autoFocus onClick={(e) => { e.stopPropagation(); skip(); }}
-        className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] rounded-full border border-white/20 bg-black/30 px-3.5 py-1.5 text-xs font-medium text-white/85 backdrop-blur hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-white">
-        {t("Überspringen")}
-      </button>
-      <span className="sr-only" role="status">{t("{brand} wird gestartet.", { brand: BRAND })}</span>
+      <span className="mv-sp-grain pointer-events-none absolute inset-0" aria-hidden="true" />
+      <span className="mv-sp-bars pointer-events-none absolute inset-0" aria-hidden="true" />
+      <span className="mv-sp-flash pointer-events-none absolute inset-0" aria-hidden="true" />
     </div>,
     document.body,
   );

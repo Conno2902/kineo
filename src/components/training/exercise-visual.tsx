@@ -1,4 +1,5 @@
 // Visuelle Führung für jede Studio-Übung: 3D-Bewegung, Muskelkarte und Schritt-Grafik.
+import { HScroll } from "@/components/hscroll";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Wind, Gauge, Search, Pause, Play } from "lucide-react";
@@ -189,14 +190,14 @@ export function GymLibrary({ equipment }: { equipment: GEquip[] }) {
           <input value={q} onChange={(e) => { setQ(e.target.value); setLimit(12); }} placeholder={t("Übung suchen …")} className="h-10 w-full rounded-xl border border-line bg-sunken pl-9 pr-3 text-sm" />
         </label>
       </div>
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label={t("Bewegungsmuster")}>
+      <HScroll className="-mx-1 gap-1.5 px-1 pb-1" role="group" label={t("Bewegungsmuster")}>
         {(["alle", ...PATTERNS] as const).map((p) => (
           <button key={p} type="button" aria-pressed={pat === p} onClick={() => { setPat(p); setLimit(12); }}
             className={cn("shrink-0 rounded-full border px-3 py-1 text-xs font-medium", pat === p ? "border-primary bg-primary/15" : "border-line bg-sunken")}>
             {p === "alle" ? t("Alle") : PATTERN_LABEL[p][L()]}
           </button>
         ))}
-      </div>
+      </HScroll>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {list.slice(0, limit).map((g) => {
           const avail = g.equip.every((x) => x === "koerper" || equipment.includes(x));

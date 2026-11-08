@@ -19,11 +19,11 @@ interface Step { target?: string; tab?: TourTab; icon: typeof Zap; title: string
 export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   app: { title: "Willkommen", steps: [
     { icon: Sparkles, title: "Willkommen bei {brand}", text: "Bewegungspausen für den Arbeitstag und Workouts fürs Studio – in einer App. In einer Minute zeigen wir dir, wo du was findest." },
-    { target: ".mv-mainnav", icon: Navigation, title: "Deine Bereiche", text: "Hier wechselst du zwischen Heute, Übungen, Planen, Fortschritt, Training und Profil. Der aktive Bereich leuchtet." },
+    { target: ".mv-mainnav", icon: Navigation, title: "Deine Bereiche", text: "Im Büro: Heute, Übungen, Planen und Fortschritt. Im Studio dieselbe Logik fürs Training. Das Profil teilen sich beide." },
     { target: 'button[aria-describedby="quick-desc"]', tab: "heute", icon: Zap, title: "Sofort los mit „Jetzt“", text: "Ein Tipp startet eine 3-Minuten-Pause – passend zu dem, was du diese Woche noch nicht bewegt hast." },
     { target: '[data-tour="hero"]', tab: "heute", icon: Timer, title: "Deine Sitzzeit", text: "Der Ring zeigt, wie lange du schon ohne Bewegung bist. Ab 45 Minuten wird er orange, ab 60 rot." },
     { target: '[data-tour="rings"]', tab: "heute", icon: Target, title: "Tagesringe", text: "Pausen, Puls-Snacks und aktive Minuten füllen sich über den Tag. Tippe einen Ring an, um mehr zu erfahren." },
-    { target: '[data-tour="nav-training"]', icon: Dumbbell, title: "Training fürs Studio", text: "Getrennt von den Pausen: Workouts für Kraft, Muskelaufbau, HIIT, Hyrox und Core – mit Fotos, Satz-Logger und Pausentimer." },
+    { target: '[data-tour="mode"]', icon: Dumbbell, title: "Büro oder Studio", text: "Ein Tipp wechselt die Welt: Büro für Bewegungspausen am Arbeitstag, Studio für Workouts mit Coach, Satz-Logger und Analyse. Kineo merkt sich, wo du zuletzt warst." },
     { target: '[data-tour="tour-btn"]', icon: Compass, title: "Touren für jeden Bereich", text: "Über diesen Knopf startest du jederzeit eine kurze Tour für den Bereich, in dem du gerade bist." },
     { target: '[data-tour="palette"]', icon: Command, title: "Schneller mit der Tastatur", text: "Strg/⌘ + K öffnet die Befehlspalette – für jede Übung, jeden Bereich und jede Einstellung." },
     { icon: PartyPopper, title: "Bereit!", text: "Starte mit einer kurzen Pause oder schau dich in Ruhe um. Viel Spaß mit {brand}!" },
@@ -57,7 +57,8 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: '[data-tour="fs-series"]', icon: Flame, title: "Serien und Aktivität", text: "Arbeitstage in Folge und deine letzten 12 Wochen auf einen Blick." },
   ] },
   training: { title: "Training", steps: [
-    { target: '[data-tour="tr-subnav"]', icon: Compass, title: "Vier Bereiche", text: "Start zum Trainieren, Planen für Block und Termine, Übungen mit Bibliothek und Muskel-Explorer, Verlauf mit Kraftkurven." },
+    { target: ".mv-mainnav", icon: Compass, title: "Fünf Bereiche im Studio", text: "Training zum Starten, Coach mit Wochenplan, Übungen mit Bibliothek, Planen für Block und Termine, Fortschritt mit Analyse und Leistungs-Checks." },
+    { target: '[data-tour="tr-coach"]', icon: Sparkles, title: "Dein Coach", text: "Zeigt, was diese Woche noch ansteht – ein Tipp startet die nächste Einheit. Begründete Empfehlungen findest du im Bereich Coach." },
     { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Ein Tipp genügt", text: "Kineo schlägt passend zu deiner Erholung ein Workout vor. „Sofort starten“ – und los." },
     { target: '[data-tour="tr-config"]', icon: Dumbbell, title: "Selbst zusammenstellen", text: "Ziel, Zeit und Tagesform antippen – mehr braucht es nicht. Feinheiten wie Format und Geräte stecken unter „Mehr Optionen“." },
     { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Müde? Dann kürzt Kineo Sätze und lässt mehr Reserve. Richtig fit? Volles Programm." },

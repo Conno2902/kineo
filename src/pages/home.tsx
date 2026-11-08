@@ -1,4 +1,5 @@
 import { Activity as KeepAlive, lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { HScroll } from "@/components/hscroll";
 import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -21,14 +22,19 @@ import { useThemePref, type ThemePref } from "@/lib/theme";
 import { PRESETS as LOOK_PRESETS, useAppearance } from "@/lib/appearance";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { shouldShowSplash, Splash } from "@/components/splash";
+import officeBg from "@/assets/splash/office-bg.webp";
+import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
+import { BrainCircuit, Briefcase, LineChart } from "lucide-react";
+import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
 const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
 const TrainingTab = lazy(() => import("@/components/training/training-tab").then((m) => ({ default: m.TrainingTab })));
+const StudioSettings = lazy(() => import("@/components/training/studio-settings").then((m) => ({ default: m.StudioSettings })));
 /** Nach dem ersten Bild im Leerlauf vorladen, damit der Wechsel in „Übungen“ oder „Training“ sofort klappt. */
 const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d"); void import("@/components/training/training-tab"); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
@@ -963,14 +969,56 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
 
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
 type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
-const NAV: { id: Tab; label: string; icon: typeof Zap }[] = [
+/* Zwei Welten, ein Zuhause: „Büro“ (Bewegungspausen) und „Studio“ (Training) mit gleicher Navigationslogik –
+   1–2 = Einstieg, 3 = Übungen, 4 = Planen, 5 = Fortschritt, 6 = Profil (gemeinsam für beide). */
+type Mode = "buero" | "studio";
+type NavId = Tab | `tr-${TrainSub}`;
+const NAV_BUERO: { id: NavId; label: string; icon: typeof Zap }[] = [
   { id: "heute", label: "Heute", icon: Zap },
   { id: "uebungen", label: "Übungen", icon: BookOpen },
   { id: "planen", label: "Planen", icon: CalendarClock },
   { id: "fortschritt", label: "Fortschritt", icon: Activity },
-  { id: "training", label: "Training", icon: Dumbbell },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
+const NAV_STUDIO: { id: NavId; label: string; icon: typeof Zap }[] = [
+  { id: "tr-start", label: "Training", icon: Dumbbell },
+  { id: "tr-coach", label: "Coach", icon: BrainCircuit },
+  { id: "tr-uebungen", label: "Übungen", icon: BookOpen },
+  { id: "tr-planen", label: "Planen", icon: CalendarClock },
+  { id: "tr-verlauf", label: "Fortschritt", icon: LineChart },
+  { id: "profil", label: "Profil", icon: UserRound },
+];
+const NAV = [...NAV_BUERO, ...NAV_STUDIO.filter((n) => n.id !== "profil")];
+const MODE_KEY = "kineo:mode";
+const SUB_KEY = "movelet:trainSub";
+const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" || v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
+
+/** Kennzeichen, für welchen Teil ein Bereich gilt (im gemeinsamen Profil). */
+function ScopeChip({ k }: { k: "buero" | "studio" | "both" }) {
+  const Icon = k === "studio" ? Dumbbell : k === "buero" ? Briefcase : Shuffle;
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider", `mv-scope-${k}`)}>
+      <Icon className="size-3" aria-hidden="true" />{k === "both" ? tr("Büro & Studio") : k === "studio" ? tr("Studio") : tr("Büro")}
+    </span>
+  );
+}
+
+/** Umschalter Büro/Studio – oben in der Seitenleiste (Desktop) bzw. über dem Inhalt (mobil). */
+function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mode) => void; vertical?: boolean }) {
+  const opts: { id: Mode; label: string; icon: typeof Zap }[] = [{ id: "buero", label: "Büro", icon: Briefcase }, { id: "studio", label: "Studio", icon: Dumbbell }];
+  return (
+    <div role="radiogroup" aria-label={tr("Modus")} data-tour="mode" className={cn("relative grid rounded-2xl border border-line bg-sunken p-1", vertical ? "w-[76px] grid-rows-2 gap-1" : "grid-cols-2 gap-1")}>
+      {opts.map((o) => (
+        <button key={o.id} type="button" role="radio" aria-checked={mode === o.id} onClick={() => onChange(o.id)}
+          className={cn("mv-press flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+            vertical ? "flex-col py-2 text-[10px]" : "h-9 px-4 text-sm",
+            mode === o.id ? (o.id === "studio" ? "mv-mode-studio" : "mv-mode-buero") : "text-foreground/70 hover:text-foreground")}>
+          <o.icon className="size-4" aria-hidden="true" />{tr(o.label)}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function HomePage() {
   const [store, setStore] = useStore();
@@ -993,7 +1041,6 @@ export function HomePage() {
   const [tourId, setTourId] = useState<TourId | null>(null);
   const setTourOpen = (v: boolean) => setTourId(v ? "app" : null);
   const startSectionTour = () => setTourId(tourForTab(tab));
-  const showTab = useCallback((x: Tab) => setTab(x), []);
   useEffect(() => {
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
     if (w.requestIdleCallback) { const id = w.requestIdleCallback(preloadHeavy, { timeout: 4000 }); return () => w.cancelIdleCallback?.(id); }
@@ -1002,7 +1049,6 @@ export function HomePage() {
   const [keysOpen, setKeysOpen] = useState(false);
   const me = useMyProfile();
   const [splash, setSplash] = useState(shouldShowSplash);
-  const endSplash = useCallback(() => setSplash(false), []);
   const [storyOpen, setStoryOpen] = useState(false);
   const [storySending, setStorySending] = useState(false);
   const [prefs, setPrefs] = useState<Record<string, string | null>>(() => Object.fromEntries(["movelet:voice", "movelet:sound", "movelet:countdown", "movelet:haptics"].map((k) => [k, localStorage.getItem(k)])));
@@ -1037,15 +1083,62 @@ export function HomePage() {
   }, [calOn, calToday.busy, todayNoon, store.reminders.from, store.reminders.to, store.reminders.max, store.workdays, store.lunch, minuteTick, ownVersion]);
   /* Bereichswechsel: Navigation reagiert sofort (navTab), der Inhalt folgt als Übergang (tab).
      Schon besuchte Bereiche bleiben erhalten und werden nur versteckt – kein Neuaufbau beim Zurückwechseln. */
-  const [tab, setTabState] = useState<Tab>("heute");
-  const [navTab, setNavTab] = useState<Tab>("heute");
-  const [seen, setSeen] = useState<Tab[]>(["heute"]);
-  const curTab = useRef<Tab>("heute");
-  const setTab = useCallback((x: Tab) => {
-    if (curTab.current !== x) { curTab.current = x; window.scrollTo({ top: 0 }); }
-    setNavTab(x);
+  const [mode, setModeState] = useState<Mode>(() => { try { return localStorage.getItem(MODE_KEY) === "studio" ? "studio" : "buero"; } catch { return "buero"; } });
+  const [trainSub, setTrainSubState] = useState<TrainSub>(readTrainSub);
+  const startTab: Tab = mode === "studio" ? "training" : "heute";
+  const [tab, setTabState] = useState<Tab>(startTab);
+  const [navTab, setNavTab] = useState<NavId>(mode === "studio" ? `tr-${trainSub}` : "heute");
+  const [seen, setSeen] = useState<Tab[]>([startTab]);
+  const curTab = useRef<string>(String(navTab));
+  const setMode = useCallback((m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* voll */ } }, []);
+  /** Zentrale Navigation: wählt Bereich und passenden Modus. Profil ist gemeinsam und behält den Modus. */
+  const go = useCallback((id: NavId) => {
+    const isTr = id.startsWith("tr-") || id === "training";
+    const sub = id.startsWith("tr-") ? (id.slice(3) as TrainSub) : null;
+    const x: Tab = isTr ? "training" : (id as Tab);
+    const key = sub ? `tr-${sub}` : x;
+    if (curTab.current !== key) { curTab.current = key; window.scrollTo({ top: 0 }); }
+    if (isTr) setMode("studio"); else if (x !== "profil") setMode("buero");
+    if (sub) { setTrainSubState(sub); try { localStorage.setItem(SUB_KEY, sub); } catch { /* voll */ } }
+    setNavTab(isTr ? (`tr-${sub ?? readTrainSub()}` as NavId) : x);
     startTransition(() => { setTabState(x); setSeen((s) => (s.includes(x) ? s : [...s, x])); });
-  }, []);
+  }, [setMode]);
+  const setTab = go;
+  const showTab = useCallback((x: Tab) => go(x), [go]);
+  const switchMode = (m: Mode) => { if (m === mode) return; if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); };
+  const navItems = mode === "studio" ? NAV_STUDIO : NAV_BUERO;
+  const endSplash = useCallback((s?: Mode) => { setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
+  /* Sichtbare Welten: Studio hat ein eigenes dunkles Design, Büro nutzt deinen Stil, das Profil zeigt beide Farben */
+  const shared = tab === "profil";
+  const studioLook = mode === "studio" && !shared;
+  useEffect(() => {
+    const el = document.documentElement;
+    el.classList.toggle("mv-studio", studioLook);
+    el.classList.toggle("mv-buero", mode === "buero" && !shared);
+    el.classList.toggle("mv-shared", shared);
+    const dark = studioLook || theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    el.classList.toggle("dark", dark); el.classList.toggle("light", !dark);
+  }, [studioLook, shared, mode, theme]);
+  const [wipe, setWipe] = useState<{ k: number; m: Mode } | null>(null);
+  const prevMode = useRef(mode);
+  useEffect(() => {
+    if (prevMode.current === mode) return;
+    prevMode.current = mode;
+    if (prefersReduced()) return;
+    setWipe((w) => ({ k: (w?.k ?? 0) + 1, m: mode }));
+    const id = window.setTimeout(() => setWipe(null), 950);
+    return () => window.clearTimeout(id);
+  }, [mode]);
+  const splashStats = useMemo(() => {
+    const todayStr = new Date().toDateString();
+    const n = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === todayStr).length;
+    const gs = store.gym?.sessions ?? [];
+    const last = gs.length ? Math.floor((Date.now() - new Date(gs[gs.length - 1].at).getTime()) / 864e5) : null;
+    return {
+      buero: n ? tn(n, "Heute schon {n} Pause", "Heute schon {n} Pausen", { n }) : tr("Heute noch keine Pause"),
+      studio: last == null ? tr("Bereit für dein erstes Training") : last === 0 ? tr("Heute schon trainiert") : last === 1 ? tr("Letztes Training gestern") : tr("Letztes Training vor {d} Tagen", { d: last }),
+    };
+  }, [store.history, store.gym?.sessions]);
   /* Beim ersten Besuch eines Bereichs dessen Tour einmalig anbieten (nach der Einführungstour) */
   useEffect(() => {
     if (!store.onboarded || tab === "heute" || localStorage.getItem("movelet:tour") !== "1" || localStorage.getItem(`movelet:tour:${tab}`) === "1") return;
@@ -1066,7 +1159,7 @@ export function HomePage() {
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [navTab, view.kind, store.onboarded]);
+  }, [navTab, view.kind, store.onboarded, mode]);
   const [minutes, setMinutes] = useState(3);
   const [focus, setFocus] = useState<Region>("ganzkoerper");
   const [posMode, setPosMode] = useState<PosMode>(store.profile.posMode);
@@ -1175,7 +1268,7 @@ export function HomePage() {
   if (!store.onboarded) {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
-        {splash && <Splash name={firstName(me.data)} onDone={endSplash} />}
+        {splash && <Splash name={firstName(me.data)} onDone={() => setSplash(false)} last={mode} />}
         <Onboarding initial={store.profile} onDone={(p, tryNow) => {
           setStore((s) => ({ ...s, onboarded: true, profile: p })); setPosMode(p.posMode); setMinutes(3); setFocus("ganzkoerper");
           if (tryNow) setView({ kind: "player" });
@@ -1378,7 +1471,9 @@ export function HomePage() {
     { id: "go-now", group: tr("Aktionen"), label: tr("Jetzt 3 Minuten bewegen"), icon: <Zap className="size-4" />, run: quickStart },
     ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Routine starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m) })),
     ...(["nacken", "schultern", "ruecken", "handgelenke"] as Region[]).map((r) => ({ id: `focus-${r}`, group: tr("Aktionen"), label: tr("3 Minuten für {region}", { region: regionLabel(r) }), icon: <Activity className="size-4" />, run: () => startNow(3, r) })),
-    ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: tr(n.label), icon: <n.icon className="size-4" />, run: () => setTab(n.id) })),
+    ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: `${tr(n.id.startsWith("tr-") ? "Studio" : "Büro")} › ${tr(n.label)}`, icon: <n.icon className="size-4" />, run: () => go(n.id) })),
+    { id: "nav-profil", group: tr("Bereiche"), label: tr("Profil"), icon: <UserRound className="size-4" />, run: () => go("profil") },
+    { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
     { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
     { id: "set-light", group: tr("Einstellungen"), label: tr("Helles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("hell") },
     ...LOOK_PRESETS.map((p) => ({ id: `look-${p.id}`, group: tr("Einstellungen"), label: tr("Stilpaket: {name}", { name: tr(p.label) }), icon: <Sparkles className="size-4" />, run: () => setLook(p.a) })),
@@ -1393,30 +1488,38 @@ export function HomePage() {
 
   return (
     <div className="flex min-h-screen">
-      {splash && <Splash name={myName} onDone={endSplash} />}
+      {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} />}
+      {/* Hintergrund der jeweiligen Welt, Doppel-Band im gemeinsamen Bereich, Wischer beim Wechsel */}
+      <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} aria-hidden="true"><img src={studioLook ? gymBg : officeBg} alt="" /></div>
+      {shared && <div className="mv-shared-band" aria-hidden="true" />}
+      {wipe && <div key={wipe.k} className={cn("mv-wipe", wipe.m === "studio" ? "mv-wipe-studio" : "mv-wipe-buero")} aria-hidden="true"><span>{tr(wipe.m === "studio" ? "Studio" : "Büro")}</span></div>}
+      <span className="sr-only" role="status">{mode === "studio" ? tr("Studio-Modus") : tr("Büro-Modus")}</span>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
       <nav ref={navRef} aria-label={tr("Bereiche")} className="mv-mainnav fixed inset-x-0 bottom-0 z-30 flex pb-[env(safe-area-inset-bottom)] border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
-        <div className="mb-6 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
-        <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
+        <div className="mb-4 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
+        <div className="mb-4 hidden md:block"><ModeSwitch mode={mode} onChange={switchMode} vertical /></div>
+        {mode === "buero" && <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
           className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:w-[76px] md:flex-none md:rounded-xl md:py-3">
           <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
             <Zap className="size-5" aria-hidden="true" />
           </span>
           {tr("Jetzt")}
           <span id="quick-desc" className="sr-only">{quickFocus !== "ganzkoerper" ? tr("Startet sofort eine 3-Minuten-Pause mit Fokus {focus}.", { focus: regionLabel(quickFocus) }) : tr("Startet sofort eine 3-Minuten-Pause.")}</span>
-        </button>
+        </button>}
         {ind && <span aria-hidden="true" className="mv-nav-ind pointer-events-none absolute left-0 top-0 rounded-xl border border-primary/60 bg-primary/15" style={{ width: ind.w, height: ind.h, transform: `translate(${ind.x}px, ${ind.y}px)` }} />}
-        {NAV.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" data-tour={`nav-${id}`} onClick={() => setTab(id)} aria-current={navTab === id ? "page" : undefined}
-            className={cn("group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] sm:text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-ring md:w-[76px] md:flex-none md:rounded-xl md:py-3",
+        {navItems.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" data-tour={`nav-${id}`} onClick={() => go(id)} aria-current={navTab === id ? "page" : undefined}
+            title={id === "profil" ? tr("Gemeinsam für Büro & Studio") : undefined}
+            className={cn(id === "profil" && "md:mt-3 md:border-t md:border-line md:pt-4", "group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] sm:text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-ring md:w-[76px] md:flex-none md:rounded-xl md:py-3",
               navTab === id ? "text-foreground" : "text-foreground/75 hover:text-foreground")}>
             <span className={cn("mv-nav-icon relative grid size-10 place-items-center rounded-xl transition-colors", navTab === id ? "text-primary" : "group-hover:bg-glass-strong")}>
-              <Icon className="size-5" aria-hidden="true" />
+              {id === "profil" ? <span className="mv-dual-ring size-8"><span><Icon className="size-4" aria-hidden="true" /></span></span> : <Icon className="size-5" aria-hidden="true" />}
             </span>
             <span className="max-w-full truncate px-0.5">{tr(label)}</span>
+            {id === "profil" && <span className="hidden text-[9px] font-semibold uppercase tracking-wider text-foreground/55 md:block">{tr("Gemeinsam")}</span>}
           </button>
         ))}
         <button type="button" data-tour="tour-btn" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
@@ -1438,6 +1541,10 @@ export function HomePage() {
       )}
 
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:px-6 md:pb-8">
+        <div className="mb-4 flex items-center justify-between gap-3 md:hidden">
+          <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></button>
+          <ModeSwitch mode={mode} onChange={switchMode} />
+        </div>
         <div key={tab} className="mv-enter">
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
@@ -1516,7 +1623,7 @@ export function HomePage() {
               )}
             </div>
           </section>
-          <TrainingStatus sessions={store.gym?.sessions ?? []} block={store.gym?.block} events={store.gym?.events} onOpen={() => showTab("training")} />
+          <TrainingStatus sessions={store.gym?.sessions ?? []} block={store.gym?.block} events={store.gym?.events} onOpen={() => go("tr-start")} />
           {(justEnded || upcoming) && (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 px-4 py-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-warn)]/20 text-warn" aria-hidden="true"><Users className="size-5" /></span>
@@ -1535,7 +1642,7 @@ export function HomePage() {
               <h2 id="qs-h" className="mv-section-title">{tr("Schnellstart")}</h2>
               <span className="text-xs text-foreground/75">{tr("Ein Klick, sofort los")}</span>
             </div>
-            <ul className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+            <HScroll as="ul" className="-mx-1 gap-3 px-1 pb-2">
               {PRESETS.map((pr) => (
                 <li key={pr.id} className="w-[200px] shrink-0">
                   <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
@@ -1561,7 +1668,7 @@ export function HomePage() {
                   </button>
                 </li>
               ))}
-            </ul>
+            </HScroll>
           </section>
           <section aria-labelledby="pr-h">
             <div className="mb-3 flex items-end justify-between gap-3">
@@ -1595,7 +1702,7 @@ export function HomePage() {
                 </Panel>
               );
             })() : (
-              <ul className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
+              <HScroll as="ul" className="-mx-1 gap-3 px-1 pb-2">
                 {PROGRAMS.map((pg) => (
                   <li key={pg.id} className="w-[260px] shrink-0 snap-start">
                     <div className="mv-glow-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4">
@@ -1611,7 +1718,7 @@ export function HomePage() {
                     </div>
                   </li>
                 ))}
-              </ul>
+              </HScroll>
             )}
           </section>
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -1636,7 +1743,7 @@ export function HomePage() {
                   <div key={k} className={cn("mv-seg h-full", x.role === "haupt" ? "bg-primary" : "bg-fill", k === preview && "ring-2 ring-white")} style={{ flex: x.total }} />
                 ))}
               </div>
-              <ol className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+              <HScroll as="ol" className="-mx-1 gap-3 px-1 pb-2">
                 {routine.items.map((x, k) => (
                   <li key={`${x.ex.id}-${k}`} className="w-[190px] shrink-0">
                     <div onMouseMove={tilt} onMouseLeave={untilt} className={cn("mv-tilt group relative h-full rounded-2xl border p-3",
@@ -1657,7 +1764,7 @@ export function HomePage() {
                     </div>
                   </li>
                 ))}
-              </ol>
+              </HScroll>
             </section>
 
             <Panel as="section" aria-labelledby="cfg-h" className="space-y-5 self-start p-5 xl:sticky xl:top-5">
@@ -1885,7 +1992,7 @@ export function HomePage() {
               </Panel>
               <Panel className="p-5 lg:col-span-2">
                 <Eyebrow>{tr("Aktivität · letzte 12 Wochen")}</Eyebrow>
-                <div className="mt-3 overflow-x-auto">
+                <HScroll className="mt-3" snap={false}>
                   <table className="border-separate border-spacing-1 text-xs">
                     <caption className="sr-only">{tr("Abgeschlossene Pausen pro Tag der letzten 12 Wochen")}</caption>
                     <thead><tr><th scope="col"><span className="sr-only">{tr("Wochentag")}</span></th>{act.grid.map((_, w) => {
@@ -1908,7 +2015,7 @@ export function HomePage() {
                       );})}
                     </tbody>
                   </table>
-                </div>
+                </HScroll>
                 <p className="mt-2 flex items-center gap-2 text-xs text-foreground/75">{tr("Weniger")}
                   <span className="size-3 rounded-[4px] border border-line bg-glass-strong" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary/35" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary/65" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary" aria-hidden="true" />{tr("mehr (0, 1, 2, 3+ Pausen)")}</p>
               </Panel>
@@ -1967,7 +2074,8 @@ export function HomePage() {
           <Suspense fallback={<div className="grid min-h-[50vh] place-items-center" role="status" aria-label={tr("Training wird geladen …")}><span className="size-10 animate-spin rounded-full border-2 border-line border-t-primary" /></div>}>
           <TrainingTab calendarOn={calOn} onCalendarEnable={setCalOn} gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
             setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))}
-            exclusions={store.profile.exclusions} experience={store.profile.experience} onTour={startSectionTour} />
+            exclusions={store.profile.exclusions} experience={store.profile.experience} onTour={startSectionTour}
+            sub={trainSub} onSub={(x) => go(`tr-${x}`)} onSettings={() => { go("profil"); window.setTimeout(() => document.getElementById("prof-studio")?.scrollIntoView({ behavior: "smooth", block: "start" }), 250); }} />
           </Suspense>
         </KeepAlive>
         )}
@@ -1975,9 +2083,13 @@ export function HomePage() {
           <KeepAlive mode={tab === "profil" ? "visible" : "hidden"}>
           <section aria-labelledby="dt-h" className="mx-auto max-w-4xl space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <h1 id="dt-h" className="mv-page-title">{tr("Profil")}</h1>
+              <div className="min-w-0">
+                <span className="mv-scope-both inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider"><Briefcase className="size-3.5 text-[var(--mv-buero)]" aria-hidden="true" /><Dumbbell className="size-3.5 text-[var(--mv-studio)]" aria-hidden="true" />{tr("Gemeinsam für Büro & Studio")}</span>
+                <h1 id="dt-h" className="mv-page-title mt-2">{tr("Profil")}</h1>
+                <p className="mt-1 text-sm text-foreground/75">{tr("Hier pflegst du, was beide Teile nutzen – und die Einstellungen für jeden Teil.")}</p>
+              </div>
               <nav data-tour="pf-toc" aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
-                {([["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
+                {([["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-studio", tr("Mein Studio")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
                   <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                     className="flex items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
                     <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{i + 1}</span>{l}
@@ -1987,7 +2099,7 @@ export function HomePage() {
             </div>
             <header id="prof-set" className="flex scroll-mt-6 items-center gap-3 pt-4">
               <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">1</span>
-              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Einstellungen")}</h2><p className="text-sm text-foreground/75">{tr("Sprache, Darstellung, Coach und Barrierefreiheit")}</p></div>
+              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Einstellungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Sprache, Darstellung, Coach und Barrierefreiheit")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <Gauge className="size-5 text-foreground/50" aria-hidden="true" />
             </header>
@@ -2030,7 +2142,7 @@ export function HomePage() {
             </Panel>
             <header id="prof-day" className="flex scroll-mt-6 items-center gap-3 pt-4">
               <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">2</span>
-              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Mein Arbeitstag")}</h2><p className="text-sm text-foreground/75">{tr("Arbeitstage, Arbeitszeit, Mittagspause und deine Bedingungen")}</p></div>
+              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Mein Arbeitstag")}<ScopeChip k="buero" /></h2><p className="text-sm text-foreground/75">{tr("Arbeitstage, Arbeitszeit, Mittagspause und deine Bedingungen")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <CalendarClock className="size-5 text-foreground/50" aria-hidden="true" />
             </header>
@@ -2098,9 +2210,19 @@ export function HomePage() {
                 </dl>
                 <Button variant="outline" onClick={() => setStore((s) => ({ ...s, onboarded: false }))}>{tr("Bedingungen ändern")}</Button>
               </Panel>
-              <header id="prof-data" className="flex scroll-mt-6 items-center gap-3 pt-4">
+              <header id="prof-studio" className="flex scroll-mt-6 items-center gap-3 pt-4">
               <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">3</span>
-              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Daten & Datenschutz")}</h2><p className="text-sm text-foreground/75">{tr("Was gespeichert wird, Export, Sicherung und Löschen")}</p></div>
+              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Mein Studio")}<ScopeChip k="studio" /></h2><p className="text-sm text-foreground/75">{tr("Vorhandene Gewichte, Ergometer-Werte und Gesundheits-Check fürs Training")}</p></div>
+              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
+              <Dumbbell className="size-5 text-foreground/50" aria-hidden="true" />
+            </header>
+              <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl border border-line bg-sunken" aria-hidden="true" />}>
+                <StudioSettings gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
+                  setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))} />
+              </Suspense>
+              <header id="prof-data" className="flex scroll-mt-6 items-center gap-3 pt-4">
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
+              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Daten & Datenschutz")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Was gespeichert wird, Export, Sicherung und Löschen")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <ShieldCheck className="size-5 text-foreground/50" aria-hidden="true" />
             </header>
@@ -2149,8 +2271,8 @@ export function HomePage() {
               </Panel>
             )}
             <header id="prof-mobile" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
-              <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{tr("Smartphone & Verbindungen")}</h2><p className="text-sm text-foreground/75">{tr("Geräte abgleichen, aufs Handy holen, Microsoft 365")}</p></div>
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">5</span>
+              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Smartphone & Verbindungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Geräte abgleichen, aufs Handy holen, Microsoft 365")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <Smartphone className="size-5 text-foreground/50" aria-hidden="true" />
             </header>

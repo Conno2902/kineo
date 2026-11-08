@@ -3,10 +3,15 @@ import { getLang } from "@/i18n";
 // Sprachansagen (Web Speech API) und Signaltöne (Web Audio) für den Player. Alles lokal im Browser.
 
 let ctx: AudioContext | null = null;
+/** Signaltöne mischen sich mit laufender Musik (z. B. Spotify), statt sie anzuhalten – wo der Browser das unterstützt (Safari ab iOS 17). */
+function mixWithMusic() {
+  try { const n = navigator as unknown as { audioSession?: { type: string } }; if (n.audioSession && n.audioSession.type !== "ambient") n.audioSession.type = "ambient"; } catch { /* nicht unterstützt */ }
+}
 export function beep(freq = 880, ms = 140, vol = 0.08) {
   try {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
+    if (!ctx) mixWithMusic();
     ctx ??= new AC();
     if (ctx.state === "suspended") void ctx.resume();
     const o = ctx.createOscillator(), g = ctx.createGain();

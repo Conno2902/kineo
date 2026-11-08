@@ -141,18 +141,28 @@ const fmt = (n?: number) => (n ? `${Math.floor(n / 60)}:${String(n % 60).padStar
 
 /** Ergometer-Bestzeiten für Zielsplits. */
 export function ErgBenchFields({ value, onChange }: { value?: ErgBench; onChange: (b: ErgBench) => void }) {
-  const [row, setRow] = useState(fmt(value?.row2k));
-  const [ski, setSki] = useState(fmt(value?.ski1k));
-  const commit = () => onChange({ row2k: toSec(row), ski1k: toSec(ski) });
+  const [v, setV] = useState<Record<Key, string>>({ row2k: fmt(value?.row2k), ski1k: fmt(value?.ski1k), bike2k: fmt(value?.bike2k), run5k: fmt(value?.run5k) });
+  const commit = (next = v) => onChange({ row2k: toSec(next.row2k), ski1k: toSec(next.ski1k), bike2k: toSec(next.bike2k), run5k: toSec(next.run5k) });
+  const bad = (Object.keys(v) as Key[]).some((k) => v[k] && !toSec(v[k]));
   return (
     <div className="space-y-2">
-      <p className="flex items-center gap-1.5 text-sm font-semibold"><Gauge className="size-4 text-primary" aria-hidden="true" />{t("Ergometer-Bestzeiten")}</p>
-      <p className="text-xs text-foreground/70">{t("Daraus berechnet Kineo Zielwerte pro 500 m für Aufwärmen, Schwelle, Intervalle und Renntempo. Format mm:ss.")}</p>
-      <div className="flex flex-wrap gap-3">
-        <div className="space-y-1"><Label htmlFor="b-row">{t("Rudern 2000 m")}</Label><Input id="b-row" inputMode="numeric" placeholder="7:30" value={row} onChange={(e) => setRow(e.target.value)} onBlur={commit} className="w-28" /></div>
-        <div className="space-y-1"><Label htmlFor="b-ski">{t("SkiErg 1000 m")}</Label><Input id="b-ski" inputMode="numeric" placeholder="3:50" value={ski} onChange={(e) => setSki(e.target.value)} onBlur={commit} className="w-28" /></div>
+      <p className="flex items-center gap-1.5 text-sm font-semibold"><Gauge className="size-4 text-primary" aria-hidden="true" />{t("Bestzeiten für Cardio-Geräte")}</p>
+      <p className="text-xs text-foreground/70">{t("Daraus berechnet Kineo Zielwerte für locker, Schwelle, Intervalle und Renntempo – auch das Lauftempo für Hyrox. Format mm:ss, leere Felder werden ignoriert.")}</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {ERG_FIELDS.map((f) => (
+          <div key={f.k} className="space-y-1">
+            <Label htmlFor={`b-${f.k}`}>{t(f.label)}</Label>
+            <Input id={`b-${f.k}`} inputMode="numeric" placeholder={f.ph} value={v[f.k]} onChange={(e) => setV((o) => ({ ...o, [f.k]: e.target.value }))} onBlur={() => commit()} className="h-11" />
+          </div>
+        ))}
       </div>
-      {((row && !toSec(row)) || (ski && !toSec(ski))) && <p className="text-xs text-warn">{t("Bitte als mm:ss eingeben, z. B. 7:30.")}</p>}
+      {bad && <p className="text-xs text-warn">{t("Bitte als mm:ss eingeben, z. B. 7:30.")}</p>}
+      <p className="text-xs text-foreground/65">{t("Air Bike, Crosstrainer und Treppensteiger steuert Kineo über Gefühl (1–10) – deren Anzeigen sind zwischen Geräten nicht vergleichbar.")}</p>
     </div>
   );
 }
+type Key = "row2k" | "ski1k" | "bike2k" | "run5k";
+const ERG_FIELDS: { k: Key; label: string; ph: string }[] = [
+  { k: "row2k", label: "Rudern 2000 m", ph: "7:30" }, { k: "ski1k", label: "SkiErg 1000 m", ph: "3:50" },
+  { k: "bike2k", label: "BikeErg 2000 m", ph: "3:40" }, { k: "run5k", label: "Laufen 5 km", ph: "24:00" },
+];

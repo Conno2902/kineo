@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
+  Music, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { ExercisePhoto, MuscleMap, StepGraphic } from "@/components/training/exe
 import { PlateCalc, useVoiceCommands, type VoiceCmd } from "@/components/training/gym-extras";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { stopSpeaking } from "@/lib/coach";
+import { safeUrl } from "@/lib/safe-url";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
@@ -341,6 +342,9 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <p className="text-sm font-semibold tabular-nums">{mmss(elapsed)} · {t("{a}/{b} erledigt", { a: doneCount, b: w.items.length })}</p>
           </div>
           <span className="flex items-center" data-tour="tr-voice">
+            {safeUrl(studio.music) && /^https?:/i.test(studio.music ?? "") && (
+              <Button asChild variant="ghost" size="icon" className="size-10"><a href={safeUrl(studio.music)} target="_blank" rel="noopener noreferrer" aria-label={t("Musik öffnen (neues Fenster)")}><Music aria-hidden="true" /></a></Button>
+            )}
             <Button variant="ghost" size="icon" className="size-10" aria-pressed={snd} aria-label={snd ? t("Töne aus") : t("Töne an")} onClick={() => { setSnd(!snd); setPref("movelet:sound", !snd); }}>{snd ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}</Button>
             <Button variant="ghost" size="icon" className={cn("size-10", coach && "text-primary")} aria-pressed={coach} aria-label={coach ? t("Coach-Stimme aus") : t("Coach-Stimme an")} onClick={() => { setCoach(!coach); setPref("movelet:gymCoach", !coach); if (coach) stopSpeaking(); else say(t("Coach-Stimme an.")); }}>
               <span className="text-[11px] font-bold">{t("Coach")}</span>

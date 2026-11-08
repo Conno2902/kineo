@@ -4,7 +4,7 @@
 import { GYM, gById, type GymEx } from "@/data/gym";
 import { available, lastPerf, type GymInput, type GymSession, type Workout } from "@/lib/gym-gen";
 
-export interface Studio { db: number[]; kb: number[]; bar: number; plate: number; machine: number; cable: number }
+export interface Studio { db: number[]; kb: number[]; bar: number; plate: number; machine: number; cable: number; ez?: number; music?: string }
 export type DbPreset = "fein" | "standard" | "zweieinhalb";
 
 const seq = (from: number, to: number, step: number) => { const out: number[] = []; for (let v = from; v <= to + 1e-9; v += step) out.push(Math.round(v * 100) / 100); return out; };
@@ -12,7 +12,7 @@ export function dbList(p: DbPreset, max: number): number[] {
   const l = p === "fein" ? [...seq(1, 10, 1), ...seq(12, 60, 2)] : p === "standard" ? [...seq(2, 20, 2), ...seq(22.5, 60, 2.5)] : seq(2.5, 60, 2.5);
   return l.filter((v) => v <= max);
 }
-export const STUDIO_DEFAULT: Studio = { db: dbList("standard", 50), kb: [4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32], bar: 20, plate: 1.25, machine: 5, cable: 2.5 };
+export const STUDIO_DEFAULT: Studio = { db: dbList("standard", 50), kb: [4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32], bar: 20, plate: 1.25, machine: 5, cable: 2.5, ez: 10 };
 export const studioOf = (s?: Partial<Studio>): Studio => ({ ...STUDIO_DEFAULT, ...(s ?? {}) });
 /** Welches Kurzhantel-Raster passt zur Liste? (für die Einstellungen) */
 export function dbPresetOf(l: number[]): DbPreset | "eigen" {
@@ -32,6 +32,9 @@ export function loadKind(ex?: GymEx): LoadKind | null {
   if (ex.equip.includes("maschine")) return "machine";
   return null;
 }
+/** SZ-Stange statt Langhantel (leichtere Stange als Startgewicht). */
+const EZ = new Set(["G-38", "G-88"]);
+const barMin = (ex: GymEx, s: Studio) => (EZ.has(ex.id) ? s.ez ?? 10 : s.bar);
 /** Kurzhanteln werden je Hand angegeben. */
 export const perHand = (ex?: GymEx) => loadKind(ex) === "db";
 
@@ -54,7 +57,7 @@ export function roundLoad(kg: number | null | undefined, ex: GymEx | undefined, 
   const l = ladder(ex, s);
   if (l) return l.reduce((best, v) => (Math.abs(v - kg) < Math.abs(best - kg) - 1e-9 ? v : best), l[0]);
   const st = unitStep(ex, s);
-  if (loadKind(ex) === "bar") return Math.max(s.bar, r2(s.bar + Math.round((kg - s.bar) / st) * st));
+  if (loadKind(ex) === "bar") { const b = barMin(ex, s); return Math.max(b, r2(b + Math.round((kg - b) / st) * st)); }
   return Math.max(st, r2(Math.round(kg / st) * st));
 }
 /** Eine Stufe rauf oder runter – so wie es im Studio wirklich geht. */
@@ -67,8 +70,8 @@ export function stepLoad(kg: number | null, dir: 1 | -1, ex: GymEx | undefined, 
     return nx ?? kg;
   }
   const st = unitStep(ex, s);
-  const base = kg ?? (loadKind(ex) === "bar" ? s.bar : 0);
-  const min = loadKind(ex) === "bar" ? s.bar : 0;
+  const base = kg ?? (loadKind(ex) === "bar" ? barMin(ex, s) : 0);
+  const min = loadKind(ex) === "bar" ? barMin(ex, s) : 0;
   return Math.max(min, r2(base + dir * st));
 }
 /** Kleinster möglicher Sprung von dieser Last aus (für Hinweise). */

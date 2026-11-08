@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, HeartPulse, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -17,9 +17,9 @@ import { FocusPlayer } from "@/components/training/focus-player";
 import { ACTIVE_KEY, gName, itemDetail, itemEx, itemLabel, mmss, readActive, say, vibrate, type Active } from "@/components/training/training-shared";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, type Level3 } from "@/lib/gym-plan";
-import { BlockPanel, ErgBenchFields, ReadinessStrip, SavedWorkouts } from "@/components/training/plan-panels";
+import { BlockPanel, ReadinessStrip, SavedWorkouts } from "@/components/training/plan-panels";
 import { GymScheduler } from "@/components/training/gym-scheduler";
-import { StudioProfile } from "@/components/training/studio-profile";
+import { HealthCheck } from "@/components/training/studio-settings";
 import { SixpackPanel } from "@/components/training/sixpack-panel";
 import { AnalysisPanel } from "@/components/training/analysis-panel";
 import { AssessmentPanel } from "@/components/training/assessment";
@@ -32,10 +32,11 @@ import type { Tag } from "@/data/movelet";
 import { ALL_GEQUIP, GEQUIP_LABEL, MUSCLE_LABEL, gById, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
   alternatives, muscleWorkout, CORE_FORMATS, MOB_FORMATS, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, HIIT_FORMATS, HYROX_MODES, sixpackStatus, STRENGTH_FORMATS, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
-  type GFocus, type GGoal, type GymSession, type SetsItem, type Workout,
+  type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout,
 } from "@/lib/gym-gen";
 
-import { GYM_DEFAULT, type GymPrefs, type GymStore } from "@/lib/gym-store";
+import { EQUIP_V2, GYM_DEFAULT, type AbsHard, type AbsPrefs, type GymPrefs, type GymStore } from "@/lib/gym-store";
+import { AbsOptions } from "@/components/training/abs-options";
 export { GYM_DEFAULT, type GymPrefs, type GymStore };
 
 const eqLabel = (q: GEquip) => GEQUIP_LABEL[q][getLang() === "en" ? 1 : 0];
@@ -50,25 +51,19 @@ const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string }[] = [
   { id: "core", icon: Shield, desc: "Sixpack-Programm & Stabilität", glow: "linear-gradient(135deg,#34d399,#0ea5e9)" },
   { id: "mobil", icon: PersonStanding, desc: "Beweglichkeit & Dehnen", glow: "linear-gradient(135deg,#a3e635,#14b8a6)" },
 ];
-const HEALTH_Q = [
-  "Hat dir eine Ärztin oder ein Arzt gesagt, dass du eine Herzerkrankung oder Bluthochdruck hast?",
-  "Hast du in Ruhe, im Alltag oder beim Sport Schmerzen in der Brust?",
-  "Hast du in den letzten 12 Monaten wegen Schwindel das Gleichgewicht oder das Bewusstsein verloren?",
-  "Wurde bei dir eine andere chronische Erkrankung festgestellt?",
-  "Nimmst du verschreibungspflichtige Medikamente wegen einer chronischen Erkrankung?",
-  "Hast du ein Knochen-, Gelenk- oder Weichteilproblem, das durch mehr Training schlimmer werden könnte?",
-  "Hat man dir geraten, nur unter ärztlicher Aufsicht zu trainieren?",
-];
 
-type Sub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
+export type TrainSub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
+type Sub = TrainSub;
 const SUBS: { id: Sub; label: string; icon: typeof Zap }[] = [
   { id: "start", label: "Start", icon: Zap },
   { id: "coach", label: "Coach", icon: BrainCircuit },
   { id: "planen", label: "Planen", icon: CalendarRange },
   { id: "uebungen", label: "Übungen", icon: Dumbbell },
-  { id: "verlauf", label: "Verlauf", icon: LineChart },
+  { id: "verlauf", label: "Fortschritt", icon: LineChart },
 ];
 const SUB_KEY = "movelet:trainSub";
+const ABS_HARD_LABEL: Record<AbsHard, string> = { sanft: "Sanft", fordernd: "Fordernd", hart: "Hart", extrem: "Extrem" };
+const SUB_TITLE: Record<Sub, string> = { start: "Training", coach: "Coach", planen: "Planen", uebungen: "Übungen", verlauf: "Fortschritt" };
 const readSub = (): Sub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" || v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
 const FEEL: { lv: Level3; label: string; desc: string; icon: typeof Zap }[] = [
   { lv: 1, label: "Eher müde", desc: "weniger Sätze, mehr Reserve", icon: BatteryLow },
@@ -76,7 +71,9 @@ const FEEL: { lv: Level3; label: string; desc: string; icon: typeof Zap }[] = [
   { lv: 5, label: "Richtig fit", desc: "volles Programm", icon: BatteryFull },
 ];
 
-export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable }: {
+export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, onSettings }: {
+  /** Gesteuert von der Hauptnavigation (Modus „Studio“); ohne Angabe eigene Unterleiste */
+  sub?: TrainSub; onSub?: (s: TrainSub) => void; onSettings?: () => void;
   calendarOn?: boolean; onCalendarEnable?: (v: boolean) => void;
   gym: GymStore; setGym: (fn: (g: GymStore) => GymStore) => void; exclusions: Tag[]; experience: 1 | 2 | 3; onTour?: () => void;
 }) {
@@ -90,13 +87,19 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const [more, setMore] = useState(false);
   const [readyDetail, setReadyDetail] = useState(false);
   const [summary, setSummary] = useState<{ w: Workout; startedAt: number } | null>(null);
-  const [sub, setSubState] = useState<Sub>(readSub);
-  const setSub = (s: Sub) => { setSubState(s); try { localStorage.setItem(SUB_KEY, s); } catch { /* voll */ } };
+  const [subLocal, setSubState] = useState<Sub>(readSub);
+  const sub = subProp ?? subLocal;
+  const setSub = (s: Sub) => { if (onSub) { onSub(s); return; } setSubState(s); try { localStorage.setItem(SUB_KEY, s); } catch { /* voll */ } };
   // Einmalige Übernahme früher nur lokal gemerkter Studio-Termine in den synchronisierten Speicher
   useEffect(() => {
     const local = readGymEvents();
     if (Object.keys(local).length) { setGym((g) => ({ ...g, events: { ...local, ...g.events } })); writeGymEvents({}); }
   }, [setGym]);
+  // Einmalig: neue Cardio-Geräte (Air Bike, Crosstrainer, Treppensteiger) bestehenden Profilen ergänzen
+  useEffect(() => {
+    if ((gym.prefs.eqV ?? 1) >= 2) return;
+    setGym((g) => ({ ...g, prefs: { ...g.prefs, eqV: 2, equipment: g.prefs.equipment.includes("bike") ? [...new Set([...g.prefs.equipment, ...EQUIP_V2])] : g.prefs.equipment } }));
+  }, [gym.prefs.eqV, setGym]);
   useEffect(() => { if (active) localStorage.setItem(ACTIVE_KEY, JSON.stringify(active)); else localStorage.removeItem(ACTIVE_KEY); }, [active]);
 
   const goal: GGoal = restricted && (prefs.goal === "hiit" || prefs.goal === "hyrox") ? "fitness" : prefs.goal;
@@ -106,8 +109,24 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const feel = readyEff ? (readyEff.level === "niedrig" ? 1 : readyEff.level === "mittel" ? 3 : 5) : null;
   const effIntensity = restricted ? "locker" : intensityFor(prefs.intensity, phase, readyEff);
   const adjust = (w: Workout) => adjustWorkout(w, { phase, readiness: readyEff, erg: prefs.erg, sessions: gym.sessions });
+  const abs: AbsPrefs = prefs.abs ?? {};
+  const setAbs = (p: Partial<AbsPrefs>) => setPrefs({ abs: { ...abs, ...p } });
+  const absHard: AbsHard = abs.hard ?? "fordernd";
+  const absMinutes = abs.minutes ?? 20;
   const build = (over?: { goal?: GGoal; variant?: string; focus?: GFocus; minutes?: number }) => {
     const focus: GFocus = over?.focus ?? (prefs.focus === "auto" ? sugg.focus : prefs.focus);
+    const g0 = over?.goal ?? goal;
+    const pref0 = over?.variant ?? prefs.variants?.[g0] ?? "auto";
+    // Sixpack: eigene Einstellungen (Matte/Studio, Härte, Stufe, Dauer)
+    if (g0 === "core" && (pref0 === "auto" || pref0 === "sixpack")) {
+      const want: GIntensity = absHard === "sanft" ? "locker" : absHard === "fordernd" ? "normal" : "hart";
+      const inten = restricted ? "locker" : intensityFor(want, phase, readyEff);
+      const mat = abs.mat !== false;
+      const lvl = abs.level ? abs.level : undefined;
+      return adjust(generateWorkout({ goal: "core", focus, variant: "sixpack", minutes: over?.minutes ?? absMinutes, intensity: inten, extreme: absHard === "extrem" && inten === "hart",
+        level: lvl ?? experience, absLevel: lvl, mat, equipment: mat ? (abs.tools ?? ["kurzhantel"]) : prefs.equipment, exclusions, sessions: gym.sessions,
+        seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv }));
+    }
     const pref = over?.variant ?? prefs.variants?.[over?.goal ?? goal] ?? "auto";
     // Im Hyrox-Block bestimmt die Phase die Trainingsart, solange „Abwechselnd“ gewählt ist
     const variant = goal === "hyrox" && pref === "auto" && phase?.hyroxVariant && !(restricted && phase.hyroxVariant === "simulation") ? phase.hyroxVariant : pref;
@@ -141,7 +160,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     toast.success(t("Als Favorit gespeichert"));
   };
   const setFeel = (lv: Level3) => setGym((g) => ({ ...g, readiness: { day: todayKey(), sleep: lv, muscles: lv, mind: lv, energy: lv } }));
-  const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""} · ${prefs.minutes} ${t("Min")}`;
+  const isAbs = goal === "core" && (prefs.variants?.core ?? "auto") !== "zirkel" && (prefs.variants?.core ?? "auto") !== "saetze";
+  const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`;
 
   if (active) return <FocusPlayer onTour={onTour} active={active} setActive={setActive} sessions={gym.sessions} exclusions={exclusions} experience={experience} equipment={prefs.equipment}
     studio={studioOf(gym.studio)} notes={gym.exNotes ?? {}} onNote={(id, txt) => setGym((g) => ({ ...g, exNotes: { ...(g.exNotes ?? {}), [id]: txt } }))}
@@ -151,14 +171,14 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     <section aria-labelledby="tr-h" className="mv-train mx-auto max-w-5xl space-y-4">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <Eyebrow>{t("Trainingsmodus · Fitnessstudio")}</Eyebrow>
-          <h1 id="tr-h" className="mv-page-title">{t("Training")}</h1>
+          <Eyebrow>{t("Studio")}</Eyebrow>
+          <h1 id="tr-h" className="mv-page-title">{t(SUB_TITLE[sub])}</h1>
         </div>
         {onTour && <Button variant="ghost" size="sm" onClick={onTour}><Compass aria-hidden="true" />{t("Tour")}</Button>}
       </div>
 
-      {/* Unterbereiche */}
-      <nav aria-label={t("Bereiche im Training")} data-tour="tr-subnav"
+      {/* Unterbereiche (nur ohne Steuerung durch die Hauptnavigation) */}
+      {!onSub && <nav aria-label={t("Bereiche im Training")} data-tour="tr-subnav"
         className="sticky top-0 z-20 -mx-4 bg-background/85 px-4 py-2 backdrop-blur-xl md:mx-0 md:rounded-2xl md:px-1">
         <div className="grid grid-cols-5 gap-1 rounded-2xl border border-line bg-sunken p-1">
           {SUBS.map((s) => (
@@ -169,7 +189,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             </button>
           ))}
         </div>
-      </nav>
+      </nav>}
 
       {sub === "start" && (
         <div className="mv-sub-in space-y-4">
@@ -222,17 +242,21 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                   {" · "}<button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setSub("verlauf")}>{t("Taille messen")}</button>
                 </p>
               )}
+              {isAbs && <AbsOptions value={abs} onChange={setAbs} restricted={restricted} />}
             </div>
             <div>
               <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">2</span>{t("Wie viel Zeit hast du?")}</p>
               <div className="grid grid-cols-6 gap-1.5">
-                {[20, 30, 45, 60, 75, 90].map((m) => (
-                  <button key={m} type="button" aria-pressed={prefs.minutes === m} onClick={() => setPrefs({ minutes: m })}
-                    className={cn("mv-press flex h-12 flex-col items-center justify-center rounded-xl border text-base font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-ring",
-                      prefs.minutes === m ? "border-primary bg-primary text-primary-foreground" : "border-line bg-sunken")}>
-                    {m}<span className={cn("text-[10px] font-normal", prefs.minutes === m ? "text-primary-foreground/80" : "text-foreground/60")}>{t("Min")}</span>
-                  </button>
-                ))}
+                {(isAbs ? [10, 15, 20, 30, 45] : [20, 30, 45, 60, 75, 90]).map((m) => {
+                  const on = (isAbs ? absMinutes : prefs.minutes) === m;
+                  return (
+                    <button key={m} type="button" aria-pressed={on} onClick={() => (isAbs ? setAbs({ minutes: m }) : setPrefs({ minutes: m }))}
+                      className={cn("mv-press flex h-12 flex-col items-center justify-center rounded-xl border text-base font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-ring",
+                        isAbs && m === 10 && "col-span-2", on ? "border-primary bg-primary text-primary-foreground" : "border-line bg-sunken")}>
+                      {m}<span className={cn("text-[10px] font-normal", on ? "text-primary-foreground/80" : "text-foreground/60")}>{t("Min")}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div data-tour="tr-ready">
@@ -263,8 +287,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               </button>
               {more && (
                 <div className="space-y-4 border-t border-line p-3">
-                  <Segmented label={t("Intensität")} value={restricted ? "locker" : prefs.intensity} onChange={(v) => { if (!restricted) setPrefs({ intensity: v }); }}
-                    options={[{ value: "locker", label: t("Locker") }, { value: "normal", label: t("Normal") }, { value: "hart", label: t("Hart") }]} />
+                  {!isAbs && <Segmented label={t("Intensität")} value={restricted ? "locker" : prefs.intensity} onChange={(v) => { if (!restricted) setPrefs({ intensity: v }); }}
+                    options={[{ value: "locker", label: t("Locker") }, { value: "normal", label: t("Normal") }, { value: "hart", label: t("Hart") }]} />}
                   {(goal === "kraft" || goal === "aufbau" || goal === "fitness") && (
                     <Segmented label={t("Schwerpunkt")} value={prefs.focus} onChange={(f) => setPrefs({ focus: f })}
                       options={[{ value: "auto", label: t("Automatisch") }, ...(["ganz", "ober", "unter", "push", "pull"] as GFocus[]).map((f) => ({ value: f, label: t(FOCUS_LABEL[f]) }))]} />
@@ -287,7 +311,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                     <Segmented label={t("Hyrox-Division (Gewichte)")} value={prefs.hyroxDiv} onChange={(d) => setPrefs({ hyroxDiv: d })}
                       options={[{ value: "open_w", label: t("Open Frauen") }, { value: "open_m", label: t("Open Männer") }, { value: "pro_w", label: t("Pro Frauen") }, { value: "pro_m", label: t("Pro Männer") }]} />
                   )}
-                  <Segmented label={t("Dauer (Minuten)")} value={prefs.minutes} onChange={(m) => setPrefs({ minutes: m })} options={[20, 30, 45, 60, 75, 90, 120].map((m) => ({ value: m, label: String(m) }))} />
+                  {!isAbs && <Segmented label={t("Dauer (Minuten)")} value={prefs.minutes} onChange={(m) => setPrefs({ minutes: m })} options={[20, 30, 45, 60, 75, 90, 120].map((m) => ({ value: m, label: String(m) }))} />}
                   <ToggleGroupField label={t("Was ist heute frei bzw. vorhanden?")}>
                     {ALL_GEQUIP.filter((q) => q !== "koerper").map((q) => (
                       <Toggle key={q} pressed={prefs.equipment.includes(q)} onClick={() => setPrefs({ equipment: prefs.equipment.includes(q) ? prefs.equipment.filter((x) => x !== q) : [...prefs.equipment, q] })}>{eqLabel(q)}</Toggle>
@@ -313,15 +337,12 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <BlockPanel block={gym.block} goal={goal} onChange={(b) => setGym((g) => ({ ...g, block: b }))} />
           {onCalendarEnable && <GymScheduler enabled={calendarOn} onEnable={onCalendarEnable} minutes={prefs.minutes} title={t(GOAL_LABEL[goal])}
             events={gym.events ?? {}} onEvents={(fn) => setGym((g) => ({ ...g, events: fn(g.events ?? {}) }))} />}
-          <StudioProfile value={gym.studio} onChange={(st) => setGym((g) => ({ ...g, studio: st }))} />
-          <Panel className="space-y-4 p-5">
-            <ErgBenchFields value={prefs.erg} onChange={(erg) => setPrefs({ erg })} />
-            <div className="border-t border-line pt-4">
-              <p className="text-sm font-semibold">{t("Gesundheits-Check")}</p>
-              <p className="mb-2 text-xs text-foreground/70">{gym.health ? t("Zuletzt am {d}.", { d: new Date(gym.health.at).toLocaleDateString(locale()) }) : t("Noch nicht ausgefüllt – dauert etwa eine Minute.")}</p>
-              <Button variant="outline" onClick={() => setHealthOpen(true)}><HeartPulse aria-hidden="true" />{gym.health ? t("Gesundheits-Check wiederholen") : t("Gesundheits-Check (1 Min)")}</Button>
-            </div>
-          </Panel>
+          {onSettings && (
+            <button type="button" onClick={onSettings} className="mv-press flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-sunken px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="min-w-0"><span className="block text-sm font-semibold">{t("Mein Studio")}</span><span className="block text-xs text-foreground/70">{t("Vorhandene Gewichte, Ergometer-Werte und Gesundheits-Check findest du unter Profil.")}</span></span>
+              <ChevronDown className="size-4 shrink-0 -rotate-90" aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
 
@@ -584,40 +605,3 @@ function HistoryPanel({ sessions, onDelete }: { sessions: GymSession[]; onDelete
   );
 }
 
-function HealthCheck({ open, onOpenChange, health, onSave }: { open: boolean; onOpenChange: (v: boolean) => void; health?: GymStore["health"]; onSave: (flags: boolean, cleared: boolean) => void }) {
-  const [ans, setAns] = useState<(boolean | null)[]>(() => HEALTH_Q.map(() => null));
-  const [cleared, setCleared] = useState(!!health?.cleared);
-  useEffect(() => { if (open) { setAns(HEALTH_Q.map(() => null)); setCleared(!!health?.cleared); } }, [open, health?.cleared]);
-  const flags = ans.some((a) => a === true);
-  const complete = ans.every((a) => a !== null);
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="mv-train max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t("Gesundheits-Check vor dem Training")}</DialogTitle>
-          <DialogDescription>{t("Angelehnt an den PAR-Q+ Fragebogen. Deine Antworten bleiben auf deinem Gerät.")}</DialogDescription>
-        </DialogHeader>
-        <ol className="space-y-3">
-          {HEALTH_Q.map((q, k) => (
-            <li key={q} className="space-y-1.5">
-              <p className="text-sm">{k + 1}. {t(q)}</p>
-              <div className="flex gap-2">
-                {[false, true].map((v) => (
-                  <button key={String(v)} type="button" aria-pressed={ans[k] === v} onClick={() => setAns((a) => a.map((x, j) => (j === k ? v : x)))}
-                    className={cn("h-9 rounded-lg border px-4 text-sm font-medium", ans[k] === v ? (v ? "border-[var(--mv-warn)] bg-[var(--mv-warn)]/20" : "border-primary bg-primary/15") : "border-line bg-sunken")}>{v ? t("Ja") : t("Nein")}</button>
-                ))}
-              </div>
-            </li>
-          ))}
-        </ol>
-        {flags && (
-          <div className="space-y-2 rounded-xl border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 p-3 text-sm">
-            <p>{t("Mindestens eine Antwort ist „Ja“. Bitte kläre vor intensivem Training ärztlich ab, was für dich passt. Bis dahin schlägt Kineo nur lockere Einheiten vor.")}</p>
-            <div className="flex items-start gap-2"><Switch id="hc-ok" checked={cleared} onCheckedChange={setCleared} /><Label htmlFor="hc-ok">{t("Ich habe eine ärztliche Freigabe für intensives Training.")}</Label></div>
-          </div>
-        )}
-        <DialogFooter><Button disabled={!complete} onClick={() => onSave(flags, flags && cleared)}><Check aria-hidden="true" />{t("Speichern")}</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}

@@ -37,10 +37,11 @@ export function StudioProfile({ value, onChange }: { value?: Studio; onChange: (
         </div>
         <div className="space-y-2">
           <Segmented label={t("Langhantelstange")} value={s.bar} options={[10, 15, 20].map((v) => ({ value: v, label: `${v} kg` }))} onChange={(v: number) => set({ bar: v })} />
-          <Segmented label={t("Kleinste Scheibe")} value={s.plate} options={[0.5, 1.25, 2.5].map((v) => ({ value: v, label: `${String(v).replace(".", ",")} kg` }))} onChange={(v: number) => set({ plate: v })} />
+          <Segmented label={t("Kleinste Scheibe (je Seite)")} value={s.plate} options={[0.5, 1.25, 2.5].map((v) => ({ value: v, label: `${String(v).replace(".", ",")} kg` }))} onChange={(v: number) => set({ plate: v })} />
+          <Segmented label={t("SZ-Stange")} value={s.ez ?? 10} options={[7, 8, 10, 12].map((v) => ({ value: v, label: `${v} kg` }))} onChange={(v: number) => set({ ez: v })} />
         </div>
-        <Segmented label={t("Maschinen: Stufe")} value={s.machine} options={[2.5, 5, 7, 10].map((v) => ({ value: v, label: `${String(v).replace(".", ",")} kg` }))} onChange={(v: number) => set({ machine: v })} />
-        <Segmented label={t("Kabelzug: Stufe")} value={s.cable} options={[1.25, 2.5, 5].map((v) => ({ value: v, label: `${String(v).replace(".", ",")} kg` }))} onChange={(v: number) => set({ cable: v })} />
+        <Segmented label={t("Maschinen: Abstand der Gewichtsstufen")} value={s.machine} options={[1, 2.5, 5, 6.8, 10].map((v) => ({ value: v, label: v === 6.8 ? t("6,8 kg (15 lb)") : v === 1 ? t("1 kg (digital)") : `${String(v).replace(".", ",")} kg` }))} onChange={(v: number) => set({ machine: v })} />
+        <Segmented label={t("Kabelzug: Abstand der Stufen")} value={s.cable} options={[1.25, 2.5, 5].map((v) => ({ value: v, label: `${String(v).replace(".", ",")} kg` }))} onChange={(v: number) => set({ cable: v })} />
         <div className="sm:col-span-2">
           <Label htmlFor="kb-list" className="text-sm">{t("Kettlebells (kg, mit Leerzeichen getrennt)")}</Label>
           <Input id="kb-list" className="mt-1.5" value={kbTxt} onChange={(e) => setKbTxt(e.target.value)}
@@ -48,6 +49,7 @@ export function StudioProfile({ value, onChange }: { value?: Studio; onChange: (
         </div>
       </div>
       <p className="mt-3 text-xs text-foreground/65">{t("Kurzhanteln")}: {fmt(s.db)}</p>
+      <p className="mt-1 text-xs text-foreground/65">{t("Wozu: Vorschläge landen immer auf einem Gewicht, das es bei dir wirklich gibt. Ist der nächste Sprung zu groß (z. B. 10 → 12,5 kg beim Seitheben), passt Kineo stattdessen das Wiederholungsziel an – schwerer heißt weniger, leichter mehr Wiederholungen.")}</p>
     </Panel>
   );
 }

@@ -4,7 +4,7 @@ import type { Tag } from "@/data/movelet";
 
 export type GEquip =
   | "langhantel" | "kurzhantel" | "kettlebell" | "kabel" | "maschine" | "bank" | "klimmzug" | "dip" | "box"
-  | "medizinball" | "rudergeraet" | "skierg" | "bike" | "laufband" | "schlitten" | "sandsack" | "springseil" | "battlerope" | "schlinge" | "koerper";
+  | "medizinball" | "rudergeraet" | "skierg" | "bike" | "airbike" | "crosstrainer" | "stepper" | "laufband" | "schlitten" | "sandsack" | "springseil" | "battlerope" | "schlinge" | "koerper";
 export type Pattern =
   | "knie" | "huefte" | "ausfall" | "druck_h" | "druck_v" | "zug_v" | "zug_h"
   | "arm_bi" | "arm_tri" | "schulter" | "wade" | "core" | "tragen" | "kondition" | "mobil";
@@ -86,7 +86,7 @@ export const GYM: GymEx[] = [
   // Kondition & Hyrox-Stationen
   G("G-53", "Rudergerät", "Rowing machine", "kondition", ["ausdauer", "ruecken"], ["rudergeraet"], 1, true, [], 0, "m", "Beine – Rumpf – Arme, zurück in umgekehrter Folge.", "Legs – body – arms, reverse on the way back.", { hyrox: 5 }),
   G("G-54", "SkiErg", "SkiErg", "kondition", ["ausdauer", "ruecken"], ["skierg"], 1, true, ["kein_ueberkopf"], 0, "m", "Aus der Hüfte einknicken, Arme lang ziehen.", "Hinge from the hips, long arm pull.", { hyrox: 1 }),
-  G("G-55", "Ergometer-Bike", "Air bike", "kondition", ["ausdauer"], ["bike"], 1, true, [], 0, "m", "Gleichmäßig treten, Arme mitarbeiten lassen.", "Pedal evenly, use the arms too."),
+  G("G-55", "Air Bike", "Air bike", "kondition", ["ausdauer"], ["airbike"], 1, true, [], 0, "m", "Gleichmäßig treten, Arme mitarbeiten lassen.", "Pedal evenly, use the arms too."),
   G("G-56", "Laufen auf dem Laufband", "Treadmill run", "kondition", ["ausdauer", "quadrizeps"], ["laufband"], 1, true, ["knie_schonen"], 0, "m", "Lockerer Oberkörper, kurze Schritte.", "Relaxed upper body, short strides.", { clip: "EX-002" }),
   G("G-57", "Schlitten schieben", "Sled push", "kondition", ["quadrizeps", "gesaess", "ausdauer"], ["schlitten"], 2, true, ["knie_schonen"], 0, "m", "Tief, Arme gestreckt, kurze kräftige Schritte.", "Low, arms long, short powerful steps.", { hyrox: 2 }),
   G("G-58", "Schlitten ziehen", "Sled pull", "kondition", ["ruecken", "beinbeuger", "ausdauer"], ["schlitten"], 2, true, ["keine_rumpfbeuge"], 0, "m", "Breiter Stand, Hand über Hand mit Hüfteinsatz.", "Wide stance, hand over hand with hip drive.", { hyrox: 3 }),
@@ -176,6 +176,46 @@ export const GYM: GymEx[] = [
   G("G-113", "Burpees zur Weite", "Burpee to broad jump (stationary)", "kondition", ["ausdauer", "quadrizeps"], ["koerper"], 2, true, ["kein_boden", "knie_schonen", "keine_schnellen"], 0, "bw", "Brust zum Boden, dann kurzer Sprung nach vorn.", "Chest to floor, then a short jump forward.", { clip: "EX-090" }),
   G("G-114", "Ausfallschritte mit Sandsack am Platz", "Stationary sandbag lunges", "ausfall", ["quadrizeps", "gesaess"], ["sandsack"], 1, true, ["knie_schonen", "kein_einbeinstand"], 0, "bw", "Sandsack auf den Schultern, Knie tippt fast den Boden.", "Bag on shoulders, knee nearly taps the floor.", { clip: "EX-052" }),
   G("G-115", "SkiErg-Intervalle", "SkiErg intervals", "kondition", ["ausdauer", "ruecken", "rumpf"], ["skierg"], 1, true, ["kein_ueberkopf"], 0, "m", "Kraftvoll durchziehen, Rhythmus halten.", "Pull powerfully, keep the rhythm.", { clip: "GX-05", hyrox: 1 }),
+  // ── Erweiterung 2: Matte & Sixpack, Progressionsstufen, Ersatz bei belegten Geräten, Cardio-Alternativen ──
+  // Jede Übung schließt eine Lücke (anderes Gerät, andere Stufe oder andere Funktion) – keine Doppelungen.
+  G("G-141", "Fahrrad-Crunch", "Bicycle crunch", "core", ["rumpf"], ["koerper"], 1, false, ["kein_boden", "keine_rumpfbeuge"], 0, "bw", "Ellbogen zum Gegenknie, anderes Bein lang – langsam statt schnell.", "Elbow to opposite knee, other leg long – slow, not fast."),
+  G("G-142", "Beinsenken", "Leg lowers", "core", ["rumpf"], ["koerper"], 2, false, ["kein_boden"], 0, "bw", "Lendenwirbelsäule bleibt am Boden – nur so tief, wie das klappt.", "Lower back stays down – only as low as you can keep it there."),
+  G("G-143", "V-Ups", "V-ups", "core", ["rumpf"], ["koerper"], 3, false, ["kein_boden", "keine_rumpfbeuge"], 0, "bw", "Arme und Beine gleichzeitig hoch, oben ein V, kontrolliert ab.", "Arms and legs up together, a V at the top, lower under control."),
+  G("G-144", "Crunch mit Gewicht", "Weighted crunch", "core", ["rumpf"], ["kurzhantel"], 2, false, ["kein_boden", "keine_rumpfbeuge"], 1, "kg", "Hantel oder Scheibe an der Brust, Rippen zum Becken, oben kurz halten.", "Dumbbell or plate on the chest, ribs to pelvis, pause at the top."),
+  G("G-145", "Sit-up mit Wall Ball", "Wall ball sit-up", "core", ["rumpf"], ["medizinball"], 2, false, ["kein_boden", "keine_rumpfbeuge"], 0, "bw", "Ball über Kopf, Wirbel für Wirbel hoch und langsam zurück – auch mit Core-Bag.", "Ball overhead, roll up vertebra by vertebra, lower slowly – works with a core bag too."),
+  G("G-146", "Seitbeuge mit Kurzhantel", "Dumbbell side bend", "core", ["rumpf"], ["kurzhantel"], 1, false, ["keine_rumpfbeuge"], 2, "kg", "Nur zur Seite neigen, nicht nach vorn – Seiten wechseln.", "Bend only sideways, not forward – switch sides."),
+  G("G-147", "Fersen-Tippen", "Heel taps", "core", ["rumpf"], ["koerper"], 1, false, ["kein_boden"], 0, "bw", "Schultern leicht abheben, abwechselnd seitlich zur Ferse tippen.", "Shoulders slightly lifted, tap each heel alternately."),
+  G("G-148", "Stütz mit Hantel-Durchziehen", "Plank pull-through", "core", ["rumpf", "schultern"], ["kurzhantel"], 2, false, ["kein_boden", "handgelenke_schonen"], 0, "bw", "Füße breit, Hüfte bleibt ruhig, Hantel unter dem Körper durchziehen.", "Wide feet, hips stay still, drag the dumbbell under your body."),
+  G("G-149", "Hollow Rocks", "Hollow rocks", "core", ["rumpf"], ["koerper"], 3, false, ["kein_boden"], 0, "bw", "Hollow-Position halten und als Ganzes vor und zurück schaukeln.", "Hold the hollow shape and rock as one piece."),
+  G("G-150", "Mountain Climbers", "Mountain climbers", "kondition", ["ausdauer", "rumpf"], ["koerper"], 1, true, ["kein_boden", "handgelenke_schonen", "keine_schnellen"], 0, "sek", "Schultern über den Händen, Knie zügig im Wechsel zur Brust.", "Shoulders over hands, drive the knees to the chest in turn."),
+  G("G-151", "Seitstütz mit Rotation", "Side plank with rotation", "core", ["rumpf", "schultern"], ["koerper"], 2, false, ["kein_boden", "schulter_schonen"], 0, "bw", "Hüfte hoch, oberen Arm unter dem Körper durchfädeln und wieder öffnen.", "Hips high, thread the top arm under your body and open up again."),
+  G("G-152", "Turkish Get-up", "Turkish get-up", "core", ["rumpf", "schultern", "gesaess"], ["kettlebell"], 3, true, ["kein_ueberkopf", "schulter_schonen", "kein_boden"], 4, "kg", "Blick zur Kettlebell, Arm bleibt senkrecht – langsam Schritt für Schritt.", "Eyes on the bell, arm stays vertical – slow, step by step."),
+  G("G-153", "Kniebeuge an der Multipresse", "Smith machine squat", "knie", ["quadrizeps", "gesaess"], ["maschine"], 1, true, ["knie_schonen"], 5, "kg", "Füße leicht vor der Stange, kontrolliert tief.", "Feet slightly in front of the bar, controlled depth."),
+  G("G-154", "Nordic Hamstring Curl", "Nordic hamstring curl", "huefte", ["beinbeuger"], ["koerper"], 3, false, ["nicht_knien", "knie_schonen"], 0, "bw", "Fersen fixiert, Körper gerade, so langsam wie möglich nach vorn sinken.", "Heels anchored, body straight, lower as slowly as you can."),
+  G("G-155", "Kreuzheben mit Kettlebell", "Kettlebell deadlift", "huefte", ["gesaess", "beinbeuger"], ["kettlebell"], 1, true, ["keine_rumpfbeuge"], 4, "kg", "Kettlebell zwischen den Füßen, Hüfte nach hinten, Rücken lang.", "Bell between the feet, hips back, long spine."),
+  G("G-156", "Hip Thrust an der Maschine", "Machine hip thrust", "huefte", ["gesaess", "beinbeuger"], ["maschine"], 1, true, [], 5, "kg", "Kinn zur Brust, oben Gesäß fest – schnell eingestellt, ideal wenn die Bank belegt ist.", "Chin tucked, squeeze at the top – quick to set up when benches are busy."),
+  G("G-157", "Abduktoren-Maschine", "Hip abduction machine", "huefte", ["gesaess"], ["maschine"], 1, false, [], 2.5, "kg", "Oberkörper leicht nach vorn, Knie kontrolliert nach außen.", "Lean slightly forward, push the knees out under control."),
+  G("G-158", "Split Squat mit Kurzhanteln", "Dumbbell split squat", "ausfall", ["quadrizeps", "gesaess"], ["kurzhantel"], 1, true, ["knie_schonen", "kein_einbeinstand"], 2, "kg", "Fester Ausfallschritt-Stand, hinteres Knie Richtung Boden – Vorstufe zur Bulgarischen.", "Fixed split stance, rear knee toward the floor – the step before Bulgarians."),
+  G("G-159", "Liegestütze an der Bank", "Incline push-ups", "druck_h", ["brust", "trizeps"], ["bank"], 1, true, ["handgelenke_schonen"], 0, "bw", "Hände auf der Bank, Körper als Brett – Vorstufe zum Liegestütz.", "Hands on the bench, plank body – the step before floor push-ups."),
+  G("G-160", "Fliegende mit Kurzhanteln", "Dumbbell fly", "druck_h", ["brust"], ["kurzhantel", "bank"], 1, false, ["schulter_schonen"], 1, "kg", "Arme leicht gebeugt, weit öffnen bis zur Dehnung, vorne zusammenführen.", "Soft elbows, open wide to a stretch, bring together over the chest."),
+  G("G-161", "Pike-Liegestütze", "Pike push-ups", "druck_v", ["schultern", "trizeps"], ["koerper"], 2, true, ["kein_boden", "handgelenke_schonen", "kein_ueberkopf"], 0, "bw", "Hüfte hoch, Kopf zwischen die Hände senken – Überkopfdrücken ohne Gerät.", "Hips high, lower the head between the hands – overhead pressing without kit."),
+  G("G-162", "Kettlebell-Drücken einarmig", "Single-arm kettlebell press", "druck_v", ["schultern", "trizeps", "rumpf"], ["kettlebell"], 2, true, ["kein_ueberkopf", "schulter_schonen"], 4, "kg", "Gesäß und Bauch fest, Kettlebell senkrecht über die Schulter drücken.", "Brace glutes and abs, press the bell straight over the shoulder."),
+  G("G-163", "Negativ-Klimmzüge", "Negative pull-ups", "zug_v", ["ruecken", "bizeps"], ["klimmzug"], 2, true, ["kein_ueberkopf", "schulter_schonen"], 0, "bw", "Von der Box oben einsteigen, 3–5 s langsam ablassen – Weg zum ersten Klimmzug.", "Start at the top from a box, lower over 3–5 s – the path to your first pull-up."),
+  G("G-164", "Rudern im Rack (Inverted Row)", "Inverted row", "zug_h", ["ruecken", "bizeps"], ["langhantel"], 1, true, [], 0, "bw", "Körper gerade, Brust zur Stange – je flacher, desto schwerer.", "Body straight, chest to the bar – the flatter, the harder."),
+  G("G-165", "Renegade Row", "Renegade row", "zug_h", ["ruecken", "rumpf"], ["kurzhantel"], 2, true, ["kein_boden", "handgelenke_schonen"], 2, "kg", "Stütz auf zwei Hanteln, Füße breit, Hüfte bleibt waagerecht beim Rudern.", "Plank on two dumbbells, wide feet, hips stay level as you row."),
+  G("G-166", "Schrägbank-Curls", "Incline dumbbell curls", "arm_bi", ["bizeps"], ["kurzhantel", "bank"], 1, false, [], 1, "kg", "Arme hängen hinter dem Körper – trainiert den Bizeps in der Dehnung.", "Arms hang behind you – trains the biceps in the stretch."),
+  G("G-167", "Scott-Curls an der Maschine", "Machine preacher curls", "arm_bi", ["bizeps"], ["maschine"], 1, false, [], 2.5, "kg", "Oberarme am Polster, unten fast strecken, oben kurz halten.", "Upper arms on the pad, almost straight at the bottom, pause at the top."),
+  G("G-168", "Trizepsstrecken über Kopf mit Kurzhantel", "Overhead dumbbell triceps extension", "arm_tri", ["trizeps"], ["kurzhantel", "bank"], 1, false, ["kein_ueberkopf"], 1, "kg", "Ellbogen zeigen nach oben, Hantel tief hinter den Kopf.", "Elbows point up, lower the dumbbell deep behind the head."),
+  G("G-169", "Dips an der Bank", "Bench dips", "arm_tri", ["trizeps", "brust"], ["bank"], 1, false, ["schulter_schonen", "handgelenke_schonen"], 0, "bw", "Schultern tief, nur bis etwa 90° im Ellbogen.", "Shoulders down, only to about 90° at the elbow."),
+  G("G-170", "Außenrotation am Kabel", "Cable external rotation", "schulter", ["schultern"], ["kabel"], 1, false, [], 1.25, "kg", "Ellbogen bleibt am Körper, Unterarm nach außen drehen – Schulterschutz.", "Elbow stays at your side, rotate the forearm out – shoulder health."),
+  G("G-171", "Vorgebeugtes Seitheben", "Bent-over reverse fly", "schulter", ["schultern", "ruecken"], ["kurzhantel"], 1, false, ["keine_rumpfbeuge"], 1, "kg", "Oberkörper vorgeneigt, Arme weit zur Seite, Schulterblätter zusammen.", "Hinged torso, arms out wide, squeeze the shoulder blades."),
+  G("G-172", "Wadenheben einbeinig", "Single-leg calf raise", "wade", ["waden"], ["koerper"], 1, false, ["kein_einbeinstand"], 0, "bw", "Auf einer Scheibe oder Stufe, ganz hoch und unten dehnen.", "On a plate or step, all the way up, stretch at the bottom."),
+  G("G-173", "BikeErg", "BikeErg", "kondition", ["ausdauer", "quadrizeps"], ["bike"], 1, true, [], 0, "m", "Gleichmäßig treten, Oberkörper ruhig – Zielwerte pro 1000 m.", "Pedal evenly, quiet upper body – targets per 1000 m."),
+  G("G-174", "Crosstrainer", "Elliptical", "kondition", ["ausdauer"], ["crosstrainer"], 1, true, [], 0, "sek", "Aufrecht, Arme schieben und ziehen mit – gelenkschonend.", "Tall posture, push and pull with the arms – easy on the joints."),
+  G("G-175", "Treppensteiger", "Stair climber", "kondition", ["ausdauer", "gesaess"], ["stepper"], 1, true, [], 0, "sek", "Ganzer Fuß auf die Stufe, nur leicht festhalten.", "Whole foot on the step, hold on only lightly."),
+  G("G-176", "Kobra", "Cobra stretch", "mobil", ["rumpf", "ruecken"], ["koerper"], 1, false, ["kein_boden"], 0, "sek", "Becken bleibt am Boden, Brust sanft heben – dehnt den Bauch nach dem Training.", "Hips stay down, lift the chest gently – stretches the abs after training."),
+  G("G-177", "Froschhaltung", "Frog stretch", "mobil", ["gesaess", "beinbeuger"], ["koerper"], 1, false, ["kein_boden", "nicht_knien", "knie_schonen"], 0, "sek", "Knie weit auseinander, Hüfte langsam nach hinten – innere Oberschenkel.", "Knees wide, sink the hips back slowly – inner thighs."),
+  G("G-178", "Schulter-Durchschwünge mit Stab", "Shoulder pass-throughs", "mobil", ["schultern", "brust"], ["koerper"], 1, false, ["kein_ueberkopf", "schulter_schonen"], 0, "sek", "Stab oder Handtuch weit greifen, gestreckt über den Kopf nach hinten.", "Wide grip on a stick or towel, straight arms over the head and back."),
 ];
 
 export const gById = (id: string) => GYM.find((g) => g.id === id);
@@ -186,7 +226,12 @@ export const CORE_FN: Record<string, CoreFn> = {
   "G-44": "ext", "G-45": "lat", "G-46": "rot", "G-47": "hip", "G-48": "ext", "G-49": "ext", "G-50": "flex", "G-52": "lat", "G-94": "rot", "G-95": "ext",
   "G-96": "ext", "G-97": "rot", "G-98": "ext", "G-99": "hip", "G-116": "hip", "G-117": "flex", "G-118": "rot", "G-119": "flex", "G-120": "hip",
   "G-121": "lat", "G-122": "hip", "G-123": "rot",
+  "G-141": "rot", "G-142": "ext", "G-143": "flex", "G-144": "flex", "G-145": "flex", "G-146": "lat", "G-147": "lat", "G-148": "rot", "G-149": "ext", "G-151": "rot",
 };
+/** Auf einer Matte am Platz machbar (nur Körpergewicht oder kleine Hilfsmittel, keine Wand, kein Rack, kein Laufweg). */
+export const MAT_TOOLS: GEquip[] = ["kurzhantel", "kettlebell", "medizinball", "sandsack"];
+const NOT_MAT = new Set(["G-125", "G-128", "G-131", "G-135", "G-139", "G-154", "G-172"]);
+export const matOk = (ex: GymEx) => ex.unit !== "m" && !NOT_MAT.has(ex.id) && ex.equip.every((q) => q === "koerper" || MAT_TOOLS.includes(q));
 /** Mobility: dynamisch (vor dem Training) oder statisch (danach / eigene Tage), Körperregion, einseitig? */
 export type MobRegion = "huefte" | "wirbelsaeule" | "schulter" | "beine";
 export const MOB: Record<string, { type: "dyn" | "stat"; region: MobRegion[]; side: boolean }> = {
@@ -199,6 +244,8 @@ export const MOB: Record<string, { type: "dyn" | "stat"; region: MobRegion[]; si
   "G-134": { type: "stat", region: ["beine"], side: true }, "G-135": { type: "stat", region: ["schulter"], side: true },
   "G-136": { type: "stat", region: ["schulter", "wirbelsaeule"], side: false }, "G-137": { type: "stat", region: ["wirbelsaeule"], side: false },
   "G-138": { type: "stat", region: ["beine"], side: true }, "G-139": { type: "stat", region: ["beine"], side: true },
+  "G-176": { type: "stat", region: ["wirbelsaeule"], side: false }, "G-177": { type: "stat", region: ["huefte"], side: false },
+  "G-178": { type: "dyn", region: ["schulter"], side: false },
 };
 export const CORE_FN_LABEL: Record<CoreFn, [string, string]> = {
   flex: ["Gerader Bauch – Beugen", "Rectus – flexion"], hip: ["Unterer Bauch – Becken einrollen", "Lower abs – pelvic curl"],
@@ -208,9 +255,10 @@ export const CORE_FN_LABEL: Record<CoreFn, [string, string]> = {
 export const GEQUIP_LABEL: Record<GEquip, [string, string]> = {
   langhantel: ["Langhantel & Rack", "Barbell & rack"], kurzhantel: ["Kurzhanteln", "Dumbbells"], kettlebell: ["Kettlebells", "Kettlebells"],
   kabel: ["Kabelzug", "Cable station"], maschine: ["Maschinen", "Machines"], bank: ["Hantelbank", "Bench"], klimmzug: ["Klimmzugstange", "Pull-up bar"],
-  dip: ["Dip-Barren", "Dip bars"], box: ["Plyo-Box", "Plyo box"], medizinball: ["Wall Ball", "Wall ball"], rudergeraet: ["Rudergerät", "Rower"],
-  skierg: ["SkiErg", "SkiErg"], bike: ["Ergometer-Bike", "Air bike"], laufband: ["Laufband", "Treadmill"], schlitten: ["Schlitten", "Sled"],
-  sandsack: ["Sandsack", "Sandbag"], springseil: ["Springseil", "Jump rope"], battlerope: ["Battle Ropes", "Battle ropes"], schlinge: ["Schlingentrainer", "Suspension trainer"],
+  dip: ["Dip-Barren", "Dip bars"], box: ["Plyo-Box", "Plyo box"], medizinball: ["Wall Ball / Medizinball", "Wall ball / med ball"], rudergeraet: ["Rudergerät", "Rower"],
+  skierg: ["SkiErg", "SkiErg"], bike: ["BikeErg / Rad-Ergometer", "BikeErg / exercise bike"], airbike: ["Air Bike", "Air bike"],
+  crosstrainer: ["Crosstrainer", "Elliptical"], stepper: ["Treppensteiger", "Stair climber"], laufband: ["Laufband", "Treadmill"], schlitten: ["Schlitten", "Sled"],
+  sandsack: ["Sandsack / Core-Bag", "Sandbag / core bag"], springseil: ["Springseil", "Jump rope"], battlerope: ["Battle Ropes", "Battle ropes"], schlinge: ["Schlingentrainer", "Suspension trainer"],
   koerper: ["Körpergewicht", "Bodyweight"],
 };
 export const MUSCLE_LABEL: Record<Muscle, [string, string]> = {

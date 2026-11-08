@@ -69,20 +69,38 @@ export function blockPhase(b: Block | undefined, now = new Date()): Phase | null
 }
 
 /* ───────── Ergometer-Zielwerte ───────── */
-export interface ErgBench { row2k?: number; ski1k?: number }
+export interface ErgBench { row2k?: number; ski1k?: number; bike2k?: number; run5k?: number }
 type Zone = "locker" | "schwelle" | "vo2" | "sprint" | "rennen";
-const ZONE: Record<Zone, [number, number]> = { locker: [18, 26], schwelle: [5, 9], rennen: [2, 6], vo2: [-2, 3], sprint: [-7, -2] };
+/** Abstand zum Bestzeit-Tempo in Sekunden je Bezugsstrecke (positiv = langsamer). */
+const ZONE: Record<"row" | "bike" | "run", Record<Zone, [number, number]>> = {
+  // Rudern/SkiErg je 500 m (2000 m bzw. 1000 m Bestzeit)
+  row: { locker: [18, 26], schwelle: [5, 9], rennen: [2, 6], vo2: [-2, 3], sprint: [-7, -2] },
+  // BikeErg je 1000 m (2000 m Bestzeit)
+  bike: { locker: [30, 45], schwelle: [8, 15], rennen: [4, 10], vo2: [-3, 4], sprint: [-12, -4] },
+  // Laufen je km (5-km-Bestzeit); Hyrox-Renntempo liegt etwas langsamer als das 5-km-Tempo
+  run: { locker: [50, 80], schwelle: [10, 20], rennen: [15, 35], vo2: [-5, 5], sprint: [-25, -10] },
+};
 const ZONE_LABEL: Record<Zone, string> = { locker: "locker", schwelle: "Schwelle", rennen: "Renntempo", vo2: "hart", sprint: "Sprint" };
 const split = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-/** Zielsplit /500 m je Ergometer und Zone aus der Bestzeit (2000 m Rudern, 1000 m SkiErg). */
+/** Zielwerte je Gerät und Zone aus der Bestzeit (Rudern 2000 m, SkiErg 1000 m, BikeErg 2000 m, Laufen 5 km). */
 export function ergTarget(exId: string, zone: Zone, b?: ErgBench): string | null {
   const ex = gById(exId);
   if (!ex || !b) return null;
-  const kind = ex.equip.includes("rudergeraet") ? "row" : ex.equip.includes("skierg") ? "ski" : null;
-  const base = kind === "row" && b.row2k ? b.row2k / 4 : kind === "ski" && b.ski1k ? b.ski1k / 2 : null;
-  if (!kind || !base) return null;
-  const [a, c] = ZONE[zone];
-  return t("{geraet} {zone}: {a}–{b} /500 m", { geraet: kind === "row" ? t("Rudern") : t("SkiErg"), zone: t(ZONE_LABEL[zone]), a: split(base + a), b: split(base + c) });
+  const q = ex.equip[0];
+  const spec = q === "rudergeraet" && b.row2k ? { base: b.row2k / 4, z: ZONE.row, name: t("Rudern"), per: "/500 m" }
+    : q === "skierg" && b.ski1k ? { base: b.ski1k / 2, z: ZONE.row, name: t("SkiErg"), per: "/500 m" }
+      : q === "bike" && b.bike2k ? { base: b.bike2k / 2, z: ZONE.bike, name: t("BikeErg"), per: "/1000 m" }
+        : q === "laufband" && b.run5k ? { base: b.run5k / 5, z: ZONE.run, name: t("Laufen"), per: "/km" } : null;
+  if (!spec) return null;
+  const [a, c] = spec.z[zone];
+  return t("{geraet} {zone}: {a}–{b} {per}", { geraet: spec.name, zone: t(ZONE_LABEL[zone]), a: split(spec.base + a), b: split(spec.base + c), per: spec.per });
+}
+/** Lauftempo für Hyrox-Läufe zwischen den Stationen. */
+export function runTarget(zone: Zone, b?: ErgBench): string | null {
+  if (!b?.run5k) return null;
+  const [a, c] = ZONE.run[zone];
+  const base = b.run5k / 5;
+  return t("Laufen {a}–{b} /km", { a: split(base + a), b: split(base + c) });
 }
 
 /* ───────── Anpassen ───────── */
@@ -113,7 +131,7 @@ export function adjustWorkout(w: Workout, opts: { phase: Phase | null; readiness
       const targets = [...new Set(it.exIds.map((e) => ergTarget(e, zone, opts.erg)).filter((x): x is string => !!x))];
       return { ...it, rounds, note: targets.length ? `${it.note} ${targets.join(" · ")}` : it.note };
     }
-    if (it.kind === "station") { const erg = ergTarget(it.exId, "rennen", opts.erg); return erg ? { ...it, load: it.load ? `${it.load} · ${erg}` : erg } : it; }
+    if (it.kind === "station") { const erg = [ergTarget(it.exId, "rennen", opts.erg), it.runM ? runTarget("rennen", opts.erg) : null].filter(Boolean).join(" · "); return erg ? { ...it, load: it.load ? `${it.load} · ${erg}` : erg } : it; }
     return it;
   });
   const why = [...w.why];
