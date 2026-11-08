@@ -18,7 +18,7 @@ const PRIO = ["", "Wichtig", "Empfohlen", "Tipp"];
 const delta = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : null);
 const kw = (key: string) => { const d = new Date(`${key}T12:00:00`); const j = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d.getTime() - j.getTime()) / 864e5 - 3 + ((j.getDay() + 6) % 7)) / 7); };
 
-function Ring({ done, total }: { done: number; total: number }) {
+export function Ring({ done, total }: { done: number; total: number }) {
   const r = 30, c = 2 * Math.PI * r, p = total ? Math.min(1, done / total) : 0;
   return (
     <div className="relative grid size-20 shrink-0 place-items-center" role="img" aria-label={t("{a} von {b} Einheiten", { a: done, b: total })}>

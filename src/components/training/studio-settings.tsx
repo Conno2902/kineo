@@ -1,5 +1,8 @@
 // „Mein Studio“: gemeinsame Einstellungen fürs Training (vorhandene Gewichte, Ergometer-Werte, Gesundheits-Check).
 // Liegt im Profil, damit Planen und Start im Studio schlank bleiben; der Gesundheits-Check wird auch vor dem ersten Training abgefragt.
+import { VoiceSettings } from "@/components/training/voice-settings";
+import { StudioLookSettings } from "@/components/studio-look-settings";
+import { useAppearance } from "@/lib/appearance";
 import { useEffect, useState } from "react";
 import { Check, EyeOff, HeartPulse, Music, Undo2 } from "lucide-react";
 import { gById } from "@/data/gym";
@@ -24,6 +27,11 @@ export function StudioSettings({ gym, setGym }: { gym: GymStore; setGym: (fn: (g
     <div className="space-y-4">
       <StudioProfile value={gym.studio} onChange={(st) => setGym((g) => ({ ...g, studio: st }))} />
       <MusicField value={gym.studio?.music} onChange={(music) => setGym((g) => ({ ...g, studio: { ...studioOf(g.studio), music } }))} />
+      <Panel className="space-y-3 p-5">
+        <p className="text-sm font-semibold">{t("Coach-Stimme im Training")}</p>
+        <VoiceSettings />
+      </Panel>
+      <StudioLookPanel />
       <Panel className="space-y-4 p-5">
         <ErgBenchFields value={gym.prefs.erg} onChange={(erg) => setGym((g) => ({ ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs, erg } }))} />
         <div className="border-t border-line pt-4">
@@ -122,5 +130,16 @@ export function HealthCheck({ open, onOpenChange, health, onSave }: { open: bool
         <DialogFooter><Button disabled={!complete} onClick={() => onSave(flags, flags && cleared)}><Check aria-hidden="true" />{t("Speichern")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Aussehen des Studios direkt hier änderbar (dieselbe Einstellung wie im Profil › Aussehen › Studio). */
+function StudioLookPanel() {
+  const [look, setLook] = useAppearance();
+  return (
+    <Panel className="space-y-3 p-5">
+      <p className="text-sm font-semibold">{t("Studio-Aussehen")}</p>
+      <StudioLookSettings value={look} onChange={setLook} />
+    </Panel>
   );
 }

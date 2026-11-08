@@ -1,5 +1,5 @@
 // Gemeinsame Helfer für Trainingsbereich und Fokus-Player.
-import { beep, speak } from "@/lib/coach";
+import { beep, speak, type SpeakMode } from "@/lib/coach";
 import { t, getLang } from "@/i18n";
 import { gById, type GymEx } from "@/data/gym";
 import type { WItem, Workout } from "@/lib/gym-gen";
@@ -19,7 +19,12 @@ export const coachOn = () => pref("movelet:gymCoach", "1");
 export const setPref = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* voll */ } };
 export const vibrate = (p: number | number[]) => { if (!pref("movelet:haptics", "1")) return; try { navigator.vibrate?.(p); } catch { /* nicht unterstützt */ } };
 export const sound = (f: number, ms: number) => { if (soundOn()) beep(f, ms); };
-export const say = (text: string) => { if (coachOn()) speak(text); };
+export const say = (text: string, mode: SpeakMode = "interrupt") => { if (coachOn()) speak(text, mode); };
+/** Wie viel der Coach spricht: knapp = nur Ansagen, normal = plus Technik und Ausblick, viel = plus Motivation und Wissen. */
+export type Talk = "knapp" | "normal" | "viel";
+export const TALK_KEY = "kineo:coachTalk";
+export const talkLevel = (): Talk => { try { const v = localStorage.getItem(TALK_KEY); return v === "knapp" || v === "viel" ? v : "normal"; } catch { return "normal"; } };
+export const setTalkLevel = (v: Talk) => { try { localStorage.setItem(TALK_KEY, v); } catch { /* voll */ } };
 
 export const itemEx = (it: WItem) => (it.kind === "timed" ? (it.exIds[0] ? gById(it.exIds[0]) : undefined) : gById(it.exId));
 export function itemLabel(it: WItem) {

@@ -18,6 +18,8 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import type { View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
+import { talkLevel, setTalkLevel, type Talk } from "@/components/training/training-shared";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { PRESETS as LOOK_PRESETS, useAppearance } from "@/lib/appearance";
 import { AppearanceSettings } from "@/components/appearance-settings";
@@ -30,7 +32,7 @@ import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
-import { BrainCircuit, Briefcase, CalendarDays, LineChart } from "lucide-react";
+import { Briefcase, CalendarDays, LineChart } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
 /** Nachladen mit Wiederholung: Im Studio bricht der Empfang oft kurz weg – dann einfach erneut versuchen, sobald wieder Netz da ist. */
@@ -87,7 +89,6 @@ const ANCHORS: { id: Anchor; when: string; then: string }[] = [
   { id: "lunch", when: "Wenn meine Mittagspause endet", then: "mache ich eine kurze Aktivierung" },
   { id: "end", when: "Wenn noch 30 Minuten bis Feierabend sind", then: "löse ich Nacken und Rücken" },
 ];
-const ANCHOR_SHORT: Record<Anchor, string> = { start: "Arbeitsbeginn → 2 Min", meeting: "Termin ≥ 45 Min vorbei → 3 Min", lunch: "Nach dem Mittag → Aktivierung", end: "30 Min vor Feierabend → Lösen" };
 
 interface Entry { at: string; minutes: number; ids: string[]; completed: boolean; fit?: "nein" | "teils" | "ja"; intensity?: "zu leicht" | "passend" | "zu viel"; complaint?: boolean; effect?: "frischer" | "gleich" | "mueder" }
 interface Reminders { on: boolean; calendar?: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
@@ -411,6 +412,9 @@ function haptic(p: number | number[]) {
   if (typeof navigator !== "undefined" && "vibrate" in navigator) { try { navigator.vibrate(p); } catch { /* nicht unterstützt */ } }
 }
 
+/** Kurze Motivation für die letzten Sekunden längerer Übungen (nur bei „Viel“). */
+const BUERO_PUSH = ["Noch zehn Sekunden – schön dranbleiben.", "Zehn Sekunden noch, ruhig weiteratmen.", "Fast geschafft – noch zehn Sekunden.", "Gleich vorbei. Spür, wie es locker wird."];
+
 function Player({
   routine, input, posMode, onFinish, onBlock,
 }: {
@@ -431,6 +435,7 @@ function Player({
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem("movelet:voice") !== "0" && speechSupported());
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem("movelet:sound") !== "0");
   const [reps, setReps] = useState(0);
+  const mobile = useIsMobile();
   const stageRef = useRef<HTMLDivElement>(null);
   /* Bildschirm bleibt während der Routine an (v. a. auf dem Smartphone) */
   useEffect(() => {
@@ -509,14 +514,19 @@ function Player({
   /* Coach: Ansagen beim Start jeder Phase, Signaltöne im Countdown, Seitenwechsel zur Halbzeit */
   const info = clipInfo(item.ex.id);
   useEffect(() => { setReps(0); }, [idx, item.ex.id]);
+  const lastItem = idx === r.items.length - 1 && r.items.length > 1;
+  const posText = seatedFor(item.ex, posMode, item.pos) ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen");
+  const equipText = item.ex.req.length ? item.ex.req.map((q) => equipLabel(q)).join(", ") : "";
+  /* Ansagen: im Übergang, was kommt und wie (Position, Hilfsmittel) – ohne aufs Handy schauen zu müssen; beim Start Name und Anleitung */
   useEffect(() => {
     if (!voiceOn || intro) return;
-    if (phase === "transition") speak(tr("Als Nächstes: {name}.", { name: exName(item.ex) }));
-    else speak(`${exName(item.ex)}. ${exCue(item.ex)}`);
-  }, [phase, idx, item.ex, voiceOn, intro]);
+    if (phase === "transition") speak(`${lastItem ? tr("Letzte Übung.") + " " : ""}${tr("Als Nächstes: {name}.", { name: exName(item.ex) })} ${posText}${equipText ? `, ${equipText}` : ""}.`);
+    else speak(`${idx === 0 ? "" : lastItem && item.transition === 0 ? tr("Letzte Übung.") + " " : ""}${exName(item.ex)}. ${exCue(item.ex)}`);
+  }, [phase, idx, item.ex, item.transition, voiceOn, intro, lastItem, posText, equipText]);
   useEffect(() => { if (!running) stopSpeaking(); }, [running]);
-  const coach = useRef({ running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs });
-  coach.current = { running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs };
+  const fixText = detailFor(item.ex.id)?.fix ?? "";
+  const coach = useRef({ running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs, fix: fixText, last: lastItem });
+  coach.current = { running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs, fix: fixText, last: lastItem };
   useEffect(() => {
     const c = coach.current;
     if (!c.running || c.complaintOpen) return;
@@ -526,6 +536,15 @@ function Player({
       if (c.soundOn) beep(620, 220);
       if (c.voiceOn) speak(tr("Seite wechseln."));
       haptic([80, 60, 80]);
+    }
+    /* Zusätzliche Begleitung je nach Gesprächigkeit (Profil › Ton bzw. Mein Studio › Coach-Stimme) */
+    const talk = talkLevel();
+    if (c.voiceOn && c.phase === "work" && talk !== "knapp") {
+      const half = Math.floor(c.secs / 2);
+      const sideSwitch = c.bilateral && !c.mirror;
+      const tipAt = sideSwitch ? Math.floor(c.secs * 0.75) : half;
+      if (c.secs >= 25 && left === tipAt && c.fix) speak(tr("Achte auf: {fix}", { fix: c.fix }), "ifIdle");
+      if (talk === "viel" && c.secs >= 30 && left === 10) speak(c.last ? tr("Noch zehn Sekunden – die letzte Übung, gleich geschafft.") : tr(BUERO_PUSH[Math.floor(Math.random() * BUERO_PUSH.length)]), "ifIdle");
     }
   }, [left]);
 
@@ -581,10 +600,10 @@ function Player({
   const seated = seatedFor(item.ex, posMode, item.pos);
   const phaseTotal = phase === "work" ? item.secs : item.transition;
   return (
-    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex min-h-screen flex-col outline-none" aria-label={tr("Routine-Player")}>
+    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex h-[100dvh] flex-col outline-none md:h-auto md:min-h-screen" aria-label={tr("Routine-Player")}>
       {/* Kopfleiste */}
-      <header className="flex flex-wrap items-center gap-4 px-4 pt-4 md:px-6">
-        <Button variant="ghost" className="h-11" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape"><X aria-hidden="true" />{tr("Beenden")}</Button>
+      <header className="flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:gap-4 md:px-6 md:pt-4">
+        <Button variant="ghost" className="h-11 px-2.5 md:px-4" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape" aria-label={tr("Beenden")}><X aria-hidden="true" /><span className="hidden md:inline">{tr("Beenden")}</span></Button>
         <div className="min-w-0 flex-1">
           <div className="flex gap-1" role="progressbar" aria-label={tr("Fortschritt der Routine")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.max(0, elapsed) / total) * 100)}>
             {r.items.map((x, k) => {
@@ -598,10 +617,10 @@ function Player({
           </div>
         </div>
         <span className="text-sm tabular-nums text-foreground/85">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
-        <Button variant="outline" size="icon-lg" className="size-11" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
+        <Button variant="outline" size="icon-lg" className="hidden size-11 md:inline-flex" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
           {fs ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
         </Button>
-        <Button variant="outline" className="h-11" onClick={() => (pipWin ? pipWin.close() : void openPip())} aria-pressed={!!pipWin} aria-keyshortcuts="P">
+        <Button variant="outline" className="hidden h-11 md:inline-flex" onClick={() => (pipWin ? pipWin.close() : void openPip())} aria-pressed={!!pipWin} aria-keyshortcuts="P">
           <PictureInPicture2 aria-hidden="true" /><span className="hidden sm:inline">{pipWin ? tr("Fenster schließen") : tr("Schwebendes Fenster")}</span><span className="sm:hidden">{tr("PiP")}</span>
         </Button>
       </header>
@@ -627,8 +646,8 @@ function Player({
         pipWin.document.body,
       )}
 
-      <div className="grid flex-1 gap-4 p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div ref={stageRef} className="mv-fs dark relative min-h-[48vh] text-foreground lg:min-h-0">
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-3 md:overflow-visible md:p-6 lg:content-stretch lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div ref={stageRef} className="mv-fs dark relative min-h-[36dvh] text-foreground md:min-h-[48vh] lg:min-h-0">
           {fs && (
             <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line-strong bg-black/50 px-3 py-2 backdrop-blur">
               <span className="px-2 text-2xl font-semibold tabular-nums">{fmt(Math.max(0, left))}</span>
@@ -674,7 +693,7 @@ function Player({
             if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) goto(dx < 0 ? idx + 1 : idx - 1);
           }}>
           <div className="flex justify-center">
-            <RingTimer left={Math.max(0, left)} total={phaseTotal} size={210}>
+            <RingTimer left={Math.max(0, left)} total={phaseTotal} size={mobile ? 150 : 210}>
               <span aria-hidden="true" className="block text-5xl font-semibold tabular-nums tracking-tight">{fmt(Math.max(0, left))}</span>
               <span className="sr-only">{tr("Noch {n} Sekunden", { n: Math.max(0, left) })}</span>
               <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? tr("Übergang") : item.ex.bilateral ? tr("beide Seiten") : running ? tr("läuft") : tr("pausiert")}</span>
@@ -696,7 +715,7 @@ function Player({
           )}
 
           <div className="mt-auto space-y-3 pt-6">
-            <div className="flex items-center justify-center gap-3">
+            <div className="hidden items-center justify-center gap-3 md:flex">
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")} aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" /></Button>
               <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")} aria-keyshortcuts="Space">
                 {running ? <Pause className="size-6" aria-hidden="true" /> : <Play className="size-6" aria-hidden="true" />}
@@ -724,6 +743,21 @@ function Player({
             <p className="text-center text-xs text-foreground/70 md:hidden">{tr("Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.")}</p>
           </div>
         </Panel>
+      </div>
+
+      {/* Mobil: Steuerung immer am unteren Rand – mit dem Daumen erreichbar, ohne zu scrollen */}
+      <div className="flex items-center gap-2 border-t border-line bg-background/95 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+        <span className="w-14 text-center text-lg font-semibold tabular-nums" aria-hidden="true">{fmt(Math.max(0, left))}</span>
+        <div className="flex flex-1 items-center justify-center gap-3">
+          <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
+          <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")}>
+            {running ? <Pause className="size-6" aria-hidden="true" /> : <Play className="size-6" aria-hidden="true" />}
+          </Button>
+          <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
+        </div>
+        <Button variant="outline" size="icon-lg" className={cn("size-12 rounded-full", voiceOn && "border-primary/70 bg-primary/10")} aria-pressed={voiceOn} disabled={!speechSupported()} onClick={() => setVoiceOn((v) => !v)} aria-label={tr("Sprachansage")}>
+          {voiceOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+        </Button>
       </div>
 
       <Dialog open={complaintOpen} onOpenChange={(o) => { if (!o) { setComplaintOpen(false); setAfterComplaint(null); } }}>
@@ -998,16 +1032,15 @@ const NAV_BUERO: { id: NavId; label: string; icon: typeof Zap }[] = [
 ];
 const NAV_STUDIO: { id: NavId; label: string; icon: typeof Zap }[] = [
   { id: "tr-start", label: "Training", icon: Dumbbell },
-  { id: "tr-coach", label: "Coach", icon: BrainCircuit },
+  { id: "tr-coach", label: "Plan", icon: CalendarClock },
   { id: "tr-uebungen", label: "Übungen", icon: BookOpen },
-  { id: "tr-planen", label: "Planen", icon: CalendarClock },
   { id: "tr-verlauf", label: "Fortschritt", icon: LineChart },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 const NAV = [...NAV_BUERO, ...NAV_STUDIO.filter((n) => n.id !== "profil")];
 const MODE_KEY = "kineo:mode";
 const SUB_KEY = "movelet:trainSub";
-const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" || v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
+const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" ? "coach" : v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
 
 /** Kennzeichen, für welchen Teil ein Bereich gilt (im gemeinsamen Profil). */
 function ScopeChip({ k }: { k: "buero" | "studio" | "both" }) {
@@ -1047,6 +1080,10 @@ export function HomePage() {
   const [libRegion, setLibRegion] = useState<Region | "alle">("alle");
   const [libSel, setLibSel] = useState("EX-017");
   const [tuneOpen, setTuneOpen] = useState(false);
+  const [buildOpen, setBuildOpenState] = useState(() => { try { return localStorage.getItem("kineo:bueroBuild") === "1"; } catch { return false; } });
+  const setBuildOpen = (f: (v: boolean) => boolean) => setBuildOpenState((v) => { const n = f(v); try { localStorage.setItem("kineo:bueroBuild", n ? "1" : "0"); } catch { /* voll */ } return n; });
+  const [progOpen, setProgOpen] = useState(false);
+  const [talk, setTalk] = useState<Talk>(talkLevel);
   const importRef = useRef<HTMLInputElement>(null);
   const [envPref, setEnvPref] = useState<"studio" | "buero" | "futur">(() => { const v = localStorage.getItem("movelet:env"); return v === "buero" || v === "futur" ? v : "studio"; });
   const changeEnv = (v: "studio" | "buero" | "futur") => { localStorage.setItem("movelet:env", v); setEnvPref(v); window.dispatchEvent(new Event("kineo-env")); };
@@ -1110,7 +1147,8 @@ export function HomePage() {
   /** Zentrale Navigation: wählt Bereich und passenden Modus. Profil ist gemeinsam und behält den Modus. */
   const go = useCallback((id: NavId) => {
     const isTr = id.startsWith("tr-") || id === "training";
-    const sub = id.startsWith("tr-") ? (id.slice(3) as TrainSub) : null;
+    const sub0 = id.startsWith("tr-") ? (id.slice(3) as TrainSub) : null;
+    const sub: TrainSub | null = sub0 === "planen" ? "coach" : sub0; // „Planen“ ist jetzt Teil von „Plan“
     const x: Tab = isTr ? "training" : (id as Tab);
     const key = sub ? `tr-${sub}` : x;
     if (curTab.current !== key) { curTab.current = key; window.scrollTo({ top: 0 }); }
@@ -1525,7 +1563,7 @@ export function HomePage() {
         <div className="mb-4 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
         <div className="mb-4 hidden md:block"><ModeSwitch mode={mode} onChange={switchMode} vertical /></div>
         {mode === "buero" && <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
-          className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:w-[76px] md:flex-none md:rounded-xl md:py-3">
+          className="group relative hidden min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:flex md:w-[76px] md:flex-none md:rounded-xl md:py-3">
           <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
             <Zap className="size-5" aria-hidden="true" />
           </span>
@@ -1556,29 +1594,27 @@ export function HomePage() {
           <kbd className="font-sans">Ctrl K</kbd>
         </button>
       </nav>
-      {tab !== "training" && (
-        <button type="button" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
-          className="fixed bottom-[84px] right-3 z-30 grid size-11 place-items-center rounded-full border border-line bg-background/90 text-foreground shadow-lg backdrop-blur md:hidden">
-          <Compass className="size-5" aria-hidden="true" />
-        </button>
-      )}
 
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:px-6 md:pb-8">
         <div className="mb-4 flex items-center justify-between gap-3 md:hidden">
           <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></button>
-          <ModeSwitch mode={mode} onChange={switchMode} />
+          <div className="flex items-center gap-2">
+            <ModeSwitch mode={mode} onChange={switchMode} />
+            <button type="button" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
+              className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
+          </div>
         </div>
         <div key={tab} className="mv-enter">
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
           <div className="space-y-5">
-          <section aria-label={tr("Tagesstatus")} className="mv-bento grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
-            <div data-tour="hero" className="mv-glow-card relative flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 sm:col-span-2 lg:row-span-2 md:p-6">
+            <div data-tour="hero" className="mv-glow-card relative col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
               <span className={cn("pointer-events-none absolute -right-16 -top-20 size-64 rounded-full opacity-25 blur-3xl transition-colors duration-700", sitMin >= 60 && inWork ? "bg-danger-fg" : sitMin >= 45 && inWork ? "bg-[var(--mv-warn)]" : "bg-primary")} aria-hidden="true" />
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-foreground/70">{new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</p>
-                <p className="mt-0.5 text-2xl font-semibold tracking-tight md:text-3xl">{myName ? tr(`${greet}, {name}`, { name: myName }) : tr(greet)}</p>
+                <h1 className="mt-0.5 text-2xl font-semibold tracking-tight md:text-3xl">{myName ? tr(`${greet}, {name}`, { name: myName }) : tr(greet)}</h1>
               </div>
               <div className="flex flex-1 flex-wrap items-center gap-5">
                 <div className={cn("shrink-0", sitMin >= 60 && inWork && "mv-sit-alert rounded-full")}>
@@ -1605,7 +1641,7 @@ export function HomePage() {
               </div>
             </div>
             {/* Tagesringe */}
-            <div data-tour="rings" className="mv-glow-card flex flex-col gap-2 rounded-3xl border border-line bg-glass p-4 sm:col-span-2 lg:col-span-1">
+            <div data-tour="rings" className="mv-glow-card col-span-2 flex flex-col gap-2 rounded-3xl border border-line bg-glass p-4 sm:col-span-1">
               <Eyebrow>{tr("Tagesringe")}</Eyebrow>
               <DayRings size={108} rings={[
                 { key: "pausen", label: tr("Bewegungspausen"), value: todayDone.length, goal: Math.max(2, Math.ceil(store.weeklyGoal / Math.max(1, store.workdays.length))), unit: "", color: "var(--primary)",
@@ -1615,38 +1651,50 @@ export function HomePage() {
                 { key: "min", label: tr("Aktive Minuten"), value: activeMin, goal: 30, unit: tr("Min"), color: "var(--mv-accent2)",
                   hint: tr("Minuten aus Pausen und Training zusammen – 30 am Tag entsprechen rund 150 pro Woche.") },
               ]} />
-            </div>
-            {/* Woche & Serie */}
-            <div data-tour="week-cell" className="mv-glow-card flex flex-col gap-2 rounded-3xl border border-line bg-glass p-4">
-              <Eyebrow>{tr("Woche")}</Eyebrow>
-              <p><span className="text-3xl font-semibold tabular-nums">{week.length}</span><span className="text-sm text-foreground/80"> / {store.weeklyGoal}</span></p>
-              <div className="h-2 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuemin={0} aria-valuemax={store.weeklyGoal} aria-valuenow={Math.min(week.length, store.weeklyGoal)} aria-label={tr("Wochenziel")}>
-                <div className="h-full rounded-full bg-primary shadow-[0_0_10px_var(--primary)] transition-[width] duration-700" style={{ width: `${Math.min(100, (week.length / Math.max(1, store.weeklyGoal)) * 100)}%` }} />
+              <div data-tour="week-cell" className="mt-auto space-y-1.5 border-t border-line pt-2.5">
+                <p className="flex items-baseline justify-between gap-2 text-xs text-foreground/80">
+                  <span>{tr("Woche")} <span className="text-base font-semibold tabular-nums text-foreground">{week.length}</span> / {store.weeklyGoal}</span>
+                  <span className="flex items-center gap-1"><Flame className="size-3.5 text-primary" aria-hidden="true" />{tn(streak, "{n} Tag Serie", "{n} Tage Serie")}</span>
+                </p>
+                <div className="h-1.5 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuemin={0} aria-valuemax={store.weeklyGoal} aria-valuenow={Math.min(week.length, store.weeklyGoal)} aria-label={tr("Wochenziel")}>
+                  <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${Math.min(100, (week.length / Math.max(1, store.weeklyGoal)) * 100)}%` }} />
+                </div>
               </div>
-              <p className="mt-auto flex items-center gap-1 text-xs text-foreground/80"><Flame className="size-3.5 text-primary" aria-hidden="true" />{tn(streak, "{n} Tag Serie", "{n} Tage Serie")}</p>
             </div>
             {/* Nächste Lücke */}
-            <button data-tour="gap-cell" type="button" onClick={() => setTab("planen")} className="mv-glow-card flex flex-col gap-2 rounded-3xl border border-primary/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring">
+            <button data-tour="gap-cell" type="button" onClick={() => setTab("planen")} className="mv-glow-card col-span-2 flex flex-col gap-2 rounded-3xl border border-primary/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring sm:col-span-1">
               <Eyebrow>{tr("Nächste Lücke")}</Eyebrow>
               <p className="text-2xl font-semibold tabular-nums">{nextSlot ? new Date(nextSlot.start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : calOn ? tr("keine mehr") : tr("Kalender aus")}</p>
               <p className="mt-auto flex items-center gap-1 text-xs text-primary"><CalendarClock className="size-3.5" aria-hidden="true" />{tr("Zum Planer")}</p>
             </button>
-            {/* Wenn-Dann-Pläne oder Wirkung */}
-            <div className="mv-glow-card flex flex-col gap-2 rounded-3xl border border-line bg-glass p-4">
-              <Eyebrow>{(store.anchors ?? []).length ? tr("Deine Wenn-Dann-Pläne") : tr("Gewohnheit")}</Eyebrow>
-              {(store.anchors ?? []).length ? (
-                <ul className="flex flex-wrap gap-1.5 text-xs">
-                  {ANCHORS.filter((a) => (store.anchors ?? []).includes(a.id)).map((a) => <li key={a.id} className="rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5">{tr(ANCHOR_SHORT[a.id])}</li>)}
-                </ul>
-              ) : (
-                <>
-                  <p className="text-sm text-foreground/85">{tr("Verknüpfe Pausen mit festen Momenten im Tag.")}</p>
-                  <Button variant="link" className="mt-auto h-auto self-start p-0 text-xs" onClick={() => { setTab("profil"); window.setTimeout(() => document.getElementById("prof-day")?.scrollIntoView({ behavior: "smooth" }), 150); }}>{tr("Wenn-Dann-Plan einrichten")}</Button>
-                </>
-              )}
-            </div>
           </section>
-          <TrainingStatus sessions={store.gym?.sessions ?? []} block={store.gym?.block} events={store.gym?.events} onOpen={() => go("tr-start")} />
+          {activeProg && (() => {
+              const ap = store.activeProgram!, wk = Math.min(programWeek(ap), activeProg.weeks), done = sessionsThisWeek(ap), ph = phaseFor(activeProg, wk);
+              const sess = sessionRoutine(activeProg, wk, input, posMode);
+              return (
+                <Panel className="relative overflow-hidden p-5">
+                  <span className="pointer-events-none absolute -right-10 -top-12 size-44 rounded-full opacity-30 blur-3xl" style={{ background: activeProg.glow }} aria-hidden="true" />
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1.5">
+                      <Eyebrow>{tr("Dein Programm")} · {tr("Woche {a} von {b}", { a: wk, b: activeProg.weeks })}</Eyebrow>
+                      <p className="text-xl font-semibold tracking-tight">{tr(activeProg.title)}</p>
+                      <p className="text-sm text-foreground/80">{tr(ph.note)}</p>
+                      <div className="flex items-center gap-1.5 pt-1" role="img" aria-label={tr("{a} von {b} Einheiten diese Woche", { a: done, b: activeProg.perWeek })}>
+                        {Array.from({ length: activeProg.perWeek }, (_, k) => <span key={k} className={cn("h-2 w-6 rounded-full", k < done ? "bg-primary shadow-[0_0_10px_var(--primary)]" : "bg-track")} />)}
+                        <span className="ml-2 text-xs tabular-nums text-foreground/75">{done}/{activeProg.perWeek}</span>
+                      </div>
+                      {sess.skipped.length > 0 && <p className="text-xs text-foreground/75">{tr("Passend zu deinen Bedingungen ausgelassen: {list}", { list: sess.skipped.map((e) => exName(e)).join(", ") })}</p>}
+                    </div>
+                    <div className="flex flex-col items-end gap-2">
+                      <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
+                        <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Einheit starten")} · {fmt(sess.routine.totalSecs)}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
+                    </div>
+                  </div>
+                </Panel>
+              );
+            })()}
           {(justEnded || upcoming) && (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 px-4 py-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-warn)]/20 text-warn" aria-hidden="true"><Users className="size-5" /></span>
@@ -1693,57 +1741,21 @@ export function HomePage() {
               ))}
             </HScroll>
           </section>
-          <section aria-labelledby="pr-h">
-            <div className="mb-3 flex items-end justify-between gap-3">
-              <h2 id="pr-h" className="mv-section-title">{tr("Programme")}</h2>
-              <span className="text-xs text-foreground/75">{tr("Mehrere Wochen, steigert sich automatisch")}</span>
-            </div>
-            {activeProg ? (() => {
-              const ap = store.activeProgram!, wk = Math.min(programWeek(ap), activeProg.weeks), done = sessionsThisWeek(ap), ph = phaseFor(activeProg, wk);
-              const sess = sessionRoutine(activeProg, wk, input, posMode);
-              return (
-                <Panel className="relative overflow-hidden p-5">
-                  <span className="pointer-events-none absolute -right-10 -top-12 size-44 rounded-full opacity-30 blur-3xl" style={{ background: activeProg.glow }} aria-hidden="true" />
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-1.5">
-                      <Eyebrow>{tr("Dein Programm")} · {tr("Woche {a} von {b}", { a: wk, b: activeProg.weeks })}</Eyebrow>
-                      <p className="text-xl font-semibold tracking-tight">{tr(activeProg.title)}</p>
-                      <p className="text-sm text-foreground/80">{tr(ph.note)}</p>
-                      <div className="flex items-center gap-1.5 pt-1" role="img" aria-label={tr("{a} von {b} Einheiten diese Woche", { a: done, b: activeProg.perWeek })}>
-                        {Array.from({ length: activeProg.perWeek }, (_, k) => <span key={k} className={cn("h-2 w-6 rounded-full", k < done ? "bg-primary shadow-[0_0_10px_var(--primary)]" : "bg-track")} />)}
-                        <span className="ml-2 text-xs tabular-nums text-foreground/75">{done}/{activeProg.perWeek}</span>
-                      </div>
-                      {sess.skipped.length > 0 && <p className="text-xs text-foreground/75">{tr("Passend zu deinen Bedingungen ausgelassen: {list}", { list: sess.skipped.map((e) => exName(e)).join(", ") })}</p>}
-                    </div>
-                    <div className="flex flex-col items-end gap-2">
-                      <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
-                        <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Einheit starten")} · {fmt(sess.routine.totalSecs)}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
-                    </div>
-                  </div>
-                </Panel>
-              );
-            })() : (
-              <HScroll as="ul" className="-mx-1 gap-3 px-1 pb-2">
-                {PROGRAMS.map((pg) => (
-                  <li key={pg.id} className="w-[260px] shrink-0 snap-start">
-                    <div className="mv-glow-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4">
-                      <span className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full opacity-40 blur-2xl" style={{ background: pg.glow }} aria-hidden="true" />
-                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("{w} Wochen · {n}× pro Woche", { w: pg.weeks, n: pg.perWeek })}</span>
-                      <span className="font-semibold leading-tight">{tr(pg.title)}</span>
-                      <span className="text-sm text-foreground/80">{tr(pg.desc)}</span>
-                      <span className="text-xs text-foreground/65">{tr(pg.basis)}</span>
-                      {(store.programsDone ?? []).includes(pg.id) && <span className="text-xs font-medium text-primary">{tr("Bereits abgeschlossen")}</span>}
-                      <Button variant="outline" size="sm" className="mt-auto self-start" onClick={() => { setStore((s) => ({ ...s, activeProgram: { id: pg.id, start: new Date().toISOString(), sessions: [] } })); toast.success(tr("Programm „{name}“ gestartet", { name: tr(pg.title) })); }}>
-                        <Play aria-hidden="true" />{tr("Programm starten")}
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </HScroll>
-            )}
-          </section>
+          <section aria-labelledby="own-h" className="rounded-3xl border border-line bg-glass">
+            <h2 id="own-h" className="m-0">
+              <button type="button" aria-expanded={buildOpen} aria-controls="own-body" onClick={() => setBuildOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><SlidersHorizontal className="size-4" /></span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{tr("Eigene Pause zusammenstellen")}</span>
+                    <span className="block truncate text-xs font-normal text-foreground/75">{`${minutes} ${tr("Min")} · ${regionLabel(focus)} · ${tr(POS_LABEL[posMode])} · ${tn(routine.items.length, "{n} Übung", "{n} Übungen")}`}</span>
+                  </span>
+                </span>
+                <ChevronDown className={cn("size-5 shrink-0 transition-transform", buildOpen && "rotate-180")} aria-hidden="true" />
+              </button>
+            </h2>
+            {buildOpen && <div id="own-body" className="border-t border-line p-3 md:p-4">
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
             <section aria-labelledby="seq-h" className="min-w-0 space-y-4">
               <div className="dark relative text-foreground">
@@ -1802,7 +1814,7 @@ export function HomePage() {
                     {tr("Nächste freie Lücke {time}", { time: new Date(todaySlots[0].start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) })}
                   </button>
                 )}
-                <h1 id="cfg-h" className="mv-gradient-text mt-1 text-2xl font-semibold tracking-tight">{returning ? tr("Schön, dass du da bist. Starten wir leicht.") : tr("Bereit für Bewegung?")}</h1>
+                <h2 id="cfg-h" className="mv-gradient-text mt-1 text-2xl font-semibold tracking-tight">{returning ? tr("Schön, dass du da bist. Starten wir leicht.") : tr("Bereit für Bewegung?")}</h2>
               </div>
               <div className="flex flex-wrap gap-1.5" aria-label={tr("Aktuelle Einstellungen")}>
                 {[`${minutes} ${tr("Min")}`, regionLabel(focus), tr(POS_LABEL[posMode]), tr(INT_LABEL[intensity]), tr({ erschoepft: "Erschöpft", normal: "Normal", munter: "Munter" }[energy])].map((c) => (
@@ -1859,6 +1871,45 @@ export function HomePage() {
               </div>
             </Panel>
           </div>
+            </div>}
+          </section>
+          <TrainingStatus sessions={store.gym?.sessions ?? []} block={store.gym?.block} events={store.gym?.events} onOpen={() => go("tr-start")} />
+          {!activeProg && (
+            <section aria-labelledby="pr-h" className="rounded-3xl border border-line bg-glass">
+              <h2 id="pr-h" className="m-0">
+                <button type="button" aria-expanded={progOpen} aria-controls="pr-body" onClick={() => setProgOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-accent2)]/15 text-[var(--mv-accent2)]" aria-hidden="true"><CalendarClock className="size-4" /></span>
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{tr("Programme")}</span>
+                      <span className="block truncate text-xs font-normal text-foreground/75">{tr("Mehrere Wochen, steigert sich automatisch")}</span>
+                    </span>
+                  </span>
+                  <ChevronDown className={cn("size-5 shrink-0 transition-transform", progOpen && "rotate-180")} aria-hidden="true" />
+                </button>
+              </h2>
+              {progOpen && <div id="pr-body" className="border-t border-line p-3 md:p-4">
+              <HScroll as="ul" className="-mx-1 gap-3 px-1 pb-2">
+                {PROGRAMS.map((pg) => (
+                  <li key={pg.id} className="w-[260px] shrink-0 snap-start">
+                    <div className="mv-glow-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4">
+                      <span className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full opacity-40 blur-2xl" style={{ background: pg.glow }} aria-hidden="true" />
+                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("{w} Wochen · {n}× pro Woche", { w: pg.weeks, n: pg.perWeek })}</span>
+                      <span className="font-semibold leading-tight">{tr(pg.title)}</span>
+                      <span className="text-sm text-foreground/80">{tr(pg.desc)}</span>
+                      <span className="text-xs text-foreground/65">{tr(pg.basis)}</span>
+                      {(store.programsDone ?? []).includes(pg.id) && <span className="text-xs font-medium text-primary">{tr("Bereits abgeschlossen")}</span>}
+                      <Button variant="outline" size="sm" className="mt-auto self-start" onClick={() => { setStore((s) => ({ ...s, activeProgram: { id: pg.id, start: new Date().toISOString(), sessions: [] } })); toast.success(tr("Programm „{name}“ gestartet", { name: tr(pg.title) })); }}>
+                        <Play aria-hidden="true" />{tr("Programm starten")}
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </HScroll>
+              </div>}
+            </section>
+          )}
           </div>
         </KeepAlive>
         )}
@@ -2144,7 +2195,7 @@ export function HomePage() {
               <Segmented label={tr("Design")} value={theme} onChange={(v: ThemePref) => setTheme(v)} options={[{ value: "dunkel", label: tr("Dunkel") }, { value: "hell", label: tr("Hell") }, { value: "system", label: tr("Wie System") }]} />
               <Segmented label={tr("3D-Umgebung")} value={envPref} onChange={changeEnv} options={[{ value: "studio", label: tr("Studio") }, { value: "buero", label: tr("Homeoffice") }, { value: "futur", label: tr("Futuristisch") }]} />
               </div>
-              <AppearanceSettings onPreviewSplash={() => setSplash(true)} value={look} onChange={setLook} dark={theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)} />
+              <AppearanceSettings world={mode} onPreviewSplash={() => setSplash(true)} value={look} onChange={setLook} dark={theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)} />
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
                 {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
@@ -2153,6 +2204,11 @@ export function HomePage() {
                     <div><Label htmlFor={k}>{label}</Label><p className="text-xs text-foreground/75">{desc}</p></div>
                   </div>
                 ))}
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Segmented label={tr("Wie viel spricht die Stimme?")} value={talk} onChange={(v: Talk) => { setTalk(v); setTalkLevel(v); }}
+                    options={[{ value: "knapp", label: tr("Knapp") }, { value: "normal", label: tr("Normal") }, { value: "viel", label: tr("Viel") }]} />
+                  <p className="text-xs text-foreground/70">{talk === "knapp" ? tr("Nur Übung, Anleitung und Seitenwechsel.") : talk === "normal" ? tr("Dazu ein Technik-Hinweis in der Mitte längerer Übungen.") : tr("Dazu kurze Motivation in den letzten Sekunden.")} {tr("Gilt für Büro und Studio; Stimme und Tempo wählst du unter Mein Studio › Coach-Stimme.")}</p>
+                </div>
               </div>
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Barrierefreiheit")}</h3>

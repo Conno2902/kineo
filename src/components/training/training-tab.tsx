@@ -1,10 +1,11 @@
 // Trainingsmodus: Ad-hoc-Workouts fürs Fitnessstudio – getrennt von den Bewegungspausen.
 // Gegliedert in Start (Empfehlung + Drei-Tipp-Konfigurator), Planen, Übungen und Verlauf; Durchführung im Fokus-Player.
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, Cloud, CloudOff, BatteryFull, BrainCircuit, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -17,15 +18,15 @@ import { FocusPlayer } from "@/components/training/focus-player";
 import { ACTIVE_KEY, gName, itemDetail, itemEx, itemLabel, mmss, readActive, say, vibrate, type Active } from "@/components/training/training-shared";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, type Level3 } from "@/lib/gym-plan";
-import { BlockPanel, ReadinessStrip, SavedWorkouts } from "@/components/training/plan-panels";
+import { BlockPanel, SavedWorkouts } from "@/components/training/plan-panels";
 import { GymScheduler } from "@/components/training/gym-scheduler";
 import { HealthCheck, StudioSettings } from "@/components/training/studio-settings";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SixpackPanel } from "@/components/training/sixpack-panel";
 import { AnalysisPanel } from "@/components/training/analysis-panel";
 import { AssessmentPanel } from "@/components/training/assessment";
-import { CoachCard, CoachView } from "@/components/training/coach-panel";
-import { coach, logWeek, type CoachAction, type PlanSlot } from "@/lib/gym-coach";
+import { CoachView, Ring } from "@/components/training/coach-panel";
+import { coach, logWeek, type CoachAction } from "@/lib/gym-coach";
 import { fitWorkout, studioOf } from "@/lib/gym-studio";
 import { t, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -57,14 +58,13 @@ export type TrainSub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
 type Sub = TrainSub;
 const SUBS: { id: Sub; label: string; icon: typeof Zap }[] = [
   { id: "start", label: "Start", icon: Zap },
-  { id: "coach", label: "Coach", icon: BrainCircuit },
-  { id: "planen", label: "Planen", icon: CalendarRange },
+  { id: "coach", label: "Plan", icon: CalendarRange },
   { id: "uebungen", label: "Übungen", icon: Dumbbell },
   { id: "verlauf", label: "Fortschritt", icon: LineChart },
 ];
 const SUB_KEY = "movelet:trainSub";
 const ABS_HARD_LABEL: Record<AbsHard, string> = { sanft: "Sanft", fordernd: "Fordernd", hart: "Hart", extrem: "Extrem" };
-const SUB_TITLE: Record<Sub, string> = { start: "Training", coach: "Coach", planen: "Planen", uebungen: "Übungen", verlauf: "Fortschritt" };
+const SUB_TITLE: Record<Sub, string> = { start: "Training", coach: "Plan", planen: "Plan", uebungen: "Übungen", verlauf: "Fortschritt" };
 const readSub = (): Sub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" || v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
 const FEEL: { lv: Level3; label: string; desc: string; icon: typeof Zap }[] = [
   { lv: 1, label: "Eher müde", desc: "weniger Sätze, mehr Reserve", icon: BatteryLow },
@@ -107,7 +107,6 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const [preview, setPreview] = useState<Workout | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
   const [more, setMore] = useState(false);
-  const [readyDetail, setReadyDetail] = useState(false);
   /** „Mein Studio“ – alle Studio-Einstellungen an einem Ort, direkt im Studio (auch aus dem Profil erreichbar). */
   const [mine, setMine] = useState(false);
   useEffect(() => {
@@ -189,9 +188,16 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     toast.success(t("Als Favorit gespeichert"));
   };
   const setFeel = (lv: Level3) => setGym((g) => ({ ...g, readiness: { day: todayKey(), sleep: lv, muscles: lv, mind: lv, energy: lv } }));
+  const [custom, setCustom] = useState(false);
+  /** Heute dran: nächste Einheit aus dem Wochenplan des Coaches, sonst die Empfehlung aus deinen Einstellungen. */
+  const nextSlot = coachRes.next;
+  const buildToday = () => (nextSlot ? (() => { const g = safeGoal(nextSlot.goal); return build({ goal: g, focus: nextSlot.focus, variant: g === nextSlot.goal ? nextSlot.variant : undefined, minutes: nextSlot.minutes }); })() : build());
   const isAbs = goal === "core" && (prefs.variants?.core ?? "auto") !== "zirkel" && (prefs.variants?.core ?? "auto") !== "saetze";
   const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`;
 
+  const todayPlan = nextSlot
+    ? { title: `${nextSlot.label} · ${nextSlot.minutes ?? prefs.minutes} ${t("Min")}`, detail: [phase ? `${t("Block")}: ${phase.label}` : "", coachRes.headline !== t("Als Nächstes: {l}", { l: nextSlot.label }) ? coachRes.headline : "", readyEff?.level === "niedrig" ? t("Heute etwas leichter – passend zu deiner Tagesform.") : ""].filter(Boolean).join(" · ") || sugg.reason }
+    : { title: recoText, detail: `${phase ? `${t("Block")}: ${phase.label} · ` : ""}${sugg.reason}` };
   if (active) return <FocusPlayer onTour={onTour} active={active} setActive={setActive} sessions={gym.sessions} exclusions={exclusions} experience={experience} equipment={prefs.equipment}
     skip={prefs.skip} onSkip={(id) => setGym((g) => ({ ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs, skip: [...new Set([...(g.prefs.skip ?? []), id])] } }))}
     studio={studioOf(gym.studio)} notes={gym.exNotes ?? {}} onNote={(id, txt) => setGym((g) => ({ ...g, exNotes: { ...(g.exNotes ?? {}), [id]: txt } }))}
@@ -214,11 +220,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       {/* Unterbereiche (nur ohne Steuerung durch die Hauptnavigation) */}
       {!onSub && <nav aria-label={t("Bereiche im Training")} data-tour="tr-subnav"
         className="sticky top-0 z-20 -mx-4 bg-background/85 px-4 py-2 backdrop-blur-xl md:mx-0 md:rounded-2xl md:px-1">
-        <div className="grid grid-cols-5 gap-1 rounded-2xl border border-line bg-sunken p-1">
+        <div className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-sunken p-1">
           {SUBS.map((s) => (
-            <button key={s.id} type="button" onClick={() => { setSub(s.id); window.scrollTo({ top: 0 }); }} aria-current={sub === s.id ? "page" : undefined}
+            <button key={s.id} type="button" onClick={() => { setSub(s.id); window.scrollTo({ top: 0 }); }} aria-current={sub === s.id || (s.id === "coach" && sub === "planen") ? "page" : undefined}
               className={cn("mv-press flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold sm:flex-row sm:gap-1.5 sm:text-sm focus-visible:outline-2 focus-visible:outline-ring",
-                sub === s.id ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]" : "text-foreground/75 hover:text-foreground")}>
+                (sub === s.id || (s.id === "coach" && sub === "planen")) ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]" : "text-foreground/75 hover:text-foreground")}>
               <s.icon className="size-4" aria-hidden="true" />{t(s.label)}
             </button>
           ))}
@@ -227,25 +233,55 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
 
       {sub === "start" && (
         <div className="mv-sub-in space-y-4">
-          {/* Empfehlung: ein Tipp genügt */}
+          {/* Heute: EIN Vorschlag (Coach-Plan + Tagesform), EIN Startknopf. Alles andere ist optional. */}
           <div data-tour="tr-reco" className="mv-glow-card relative overflow-hidden rounded-3xl border border-line bg-glass p-5 md:p-6">
             <span className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-primary opacity-25 blur-3xl" aria-hidden="true" />
-            <Eyebrow>{t("Empfohlen für heute")}</Eyebrow>
-            <p className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">{recoText}</p>
-            <p className="mt-1 text-sm text-foreground/80">{phase ? `${t("Block")}: ${phase.label} · ` : ""}{sugg.reason}</p>
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <Eyebrow>{t("Heute dran")}</Eyebrow>
+                <p className="mt-1 text-2xl font-semibold leading-tight tracking-tight md:text-3xl">{todayPlan.title}</p>
+                <p className="mt-1 text-sm text-foreground/80">{todayPlan.detail}</p>
+              </div>
+              <button type="button" onClick={() => setSub("coach")} className="mv-press shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring" aria-label={t("Wochenplan öffnen – {a} von {b} Einheiten", { a: coachRes.done, b: coachRes.target })}>
+                <Ring done={coachRes.done} total={coachRes.target} />
+              </button>
+            </div>
             {restricted && <p className="mt-2 rounded-lg border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 px-3 py-2 text-xs">{t("Laut Gesundheits-Check: nur lockere Einheiten, kein HIIT und keine Hyrox-Simulation – bitte vorher ärztlich abklären.")}</p>}
+            <div className="mt-4" data-tour="tr-ready" role="group" aria-label={t("Wie fühlst du dich heute?")}>
+              <p className="mb-1.5 text-xs font-medium text-foreground/75">{t("Wie fühlst du dich heute?")}</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {FEEL.map((f) => (
+                  <button key={f.lv} type="button" aria-pressed={feel === f.lv} onClick={() => setFeel(f.lv)}
+                    className={cn("mv-press flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
+                      feel === f.lv ? (f.lv === 1 ? "border-[var(--mv-warn)] bg-[var(--mv-warn)]/12" : "border-primary bg-primary/10") : "border-line bg-sunken")}>
+                    <f.icon className={cn("size-4 shrink-0", feel === f.lv ? (f.lv === 1 ? "text-warn" : "text-primary") : "text-foreground/60")} aria-hidden="true" />{t(f.label)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <Button className="mv-cta h-14 flex-1 rounded-2xl text-lg" onClick={() => { if (!needHealth()) start(buildToday()); }}>
+                <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{t("Training starten")}
+              </Button>
+              <Button variant="outline" className="h-14 shrink-0 rounded-2xl px-4" onClick={() => { if (!needHealth()) setPreview(buildToday()); }}>{t("Ansehen")}</Button>
+            </div>
             {!gym.health && <p className="mt-2 text-xs text-foreground/75">{t("Vor dem ersten Training fragt Kineo einmalig 7 kurze Gesundheitsfragen.")}</p>}
-            <Button className="mv-cta mt-4 h-14 w-full rounded-2xl text-lg sm:w-auto sm:px-8" onClick={() => { if (!needHealth()) start(build()); }}>
-              <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{t("Sofort starten")}
-            </Button>
-            <div className="mt-3"><SavedWorkouts saved={gym.saved ?? []} last={gym.last} onStart={startSaved} onDelete={(id) => setGym((g) => ({ ...g, saved: (g.saved ?? []).filter((x) => x.id !== id) }))} /></div>
           </div>
 
-          {/* Coach: nächste Plan-Einheit mit einem Tipp */}
-          <CoachCard res={coachRes} onSlot={(p: PlanSlot) => startSlot(p)} onOpen={() => { setSub("coach"); window.scrollTo({ top: 0 }); }} />
+          {/* Schneller Zugriff: letztes Workout und Favoriten */}
+          <SavedWorkouts saved={gym.saved ?? []} last={gym.last} onStart={startSaved} onDelete={(id) => setGym((g) => ({ ...g, saved: (g.saved ?? []).filter((x) => x.id !== id) }))} />
 
+          {/* Etwas anderes trainieren – eingeklappt */}
+          <div className="rounded-3xl border border-line">
+            <button type="button" onClick={() => setCustom((v) => !v)} aria-expanded={custom} aria-controls="tr-config"
+              className="flex min-h-14 w-full items-center justify-between gap-2 px-4 text-left font-semibold focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />{t("Etwas anderes trainieren")}</span>
+              <ChevronDown className={cn("size-4 shrink-0 transition-transform", custom && "rotate-180")} aria-hidden="true" />
+            </button>
+            {custom && (
+              <div className="border-t border-line p-1 md:p-2">
           {/* Schnell-Konfigurator: drei Tipps */}
-          <Panel className="space-y-5 p-4 md:p-5" data-tour="tr-config">
+          <Panel className="space-y-5 p-4 md:p-5" data-tour="tr-config" id="tr-config">
             <div>
               <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">1</span>{t("Was trainierst du?")}</p>
               <div className="grid grid-cols-3 gap-2 lg:grid-cols-7">
@@ -293,23 +329,6 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                 })}
               </div>
             </div>
-            <div data-tour="tr-ready">
-              <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">3</span>{t("Wie fühlst du dich heute?")}</p>
-              <div className="grid grid-cols-3 gap-2">
-                {FEEL.map((f) => (
-                  <button key={f.lv} type="button" aria-pressed={feel === f.lv} onClick={() => setFeel(f.lv)}
-                    className={cn("mv-press flex flex-col items-center gap-1 rounded-2xl border px-1 py-2.5 text-center focus-visible:outline-2 focus-visible:outline-ring",
-                      feel === f.lv ? (f.lv === 1 ? "border-[var(--mv-warn)] bg-[var(--mv-warn)]/12" : "border-primary bg-primary/10") : "border-line bg-sunken")}>
-                    <f.icon className={cn("size-6", feel === f.lv ? (f.lv === 1 ? "text-warn" : "text-primary") : "text-foreground/60")} aria-hidden="true" />
-                    <span className="text-sm font-semibold leading-tight">{t(f.label)}</span>
-                    <span className="text-[10px] leading-tight text-foreground/65">{t(f.desc)}</span>
-                  </button>
-                ))}
-              </div>
-              <Button variant="link" size="sm" className="mt-1 h-auto p-0 text-xs" onClick={() => setReadyDetail((v) => !v)} aria-expanded={readyDetail}>{readyDetail ? t("Weniger") : t("Genauer einschätzen")}</Button>
-              {readyDetail && <div className="mt-2"><ReadinessStrip value={ready} onChange={(r) => setGym((g) => ({ ...g, readiness: r }))} /></div>}
-            </div>
-
             <div className="rounded-2xl border border-line">
               <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more}
                 className="flex w-full items-center justify-between gap-2 px-3 py-3 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring">
@@ -359,24 +378,18 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               <span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" />{t("Workout erstellen")}
             </Button>
           </Panel>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {sub === "coach" && (
-        <div className="mv-sub-in"><CoachView res={coachRes} gym={gym} onAction={onCoachAction} onSlot={(p) => startSlot(p)} /></div>
-      )}
-
-      {sub === "planen" && (
+      {(sub === "coach" || sub === "planen") && (
         <div className="mv-sub-in space-y-4">
+          <CoachView res={coachRes} gym={gym} onAction={onCoachAction} onSlot={(p) => startSlot(p)} />
           <BlockPanel block={gym.block} goal={goal} onChange={(b) => setGym((g) => ({ ...g, block: b }))} />
           {onCalendarEnable && <GymScheduler enabled={calendarOn} onEnable={onCalendarEnable} minutes={prefs.minutes} title={t(GOAL_LABEL[goal])}
             events={gym.events ?? {}} onEvents={(fn) => setGym((g) => ({ ...g, events: fn(g.events ?? {}) }))} />}
-          {(
-            <button type="button" onClick={() => setMine(true)} className="mv-press flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-sunken px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
-              <span className="min-w-0"><span className="block text-sm font-semibold">{t("Mein Studio")}</span><span className="block text-xs text-foreground/70">{t("Gewichte, fehlende Geräte, Musik, Ergometer-Werte und Gesundheits-Check")}</span></span>
-              <ChevronDown className="size-4 shrink-0 -rotate-90" aria-hidden="true" />
-            </button>
-          )}
         </div>
       )}
 
@@ -472,8 +485,8 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
     const items = w.items.map((x, j) => (j === k ? { ...it, exId, note: sug.note, suggestKg: sug.kg, sets: it.sets.filter((s) => !s.warm).map(() => ({ kg: sug.kg, reps: null, rir: null })) } : x));
     setW({ ...w, items });
   };
-  return (
-    <div className="mv-train mv-sheet-in fixed inset-0 z-[55] flex flex-col bg-background" role="dialog" aria-modal="true" aria-labelledby="pv-title" data-tour="tr-preview">
+  return createPortal(
+    <div className="mv-train mv-sheet-in fixed inset-0 z-[55] flex h-[100dvh] flex-col bg-background" role="dialog" aria-modal="true" aria-labelledby="pv-title" data-tour="tr-preview">
       <PreviewKeys onClose={onClose} />
       <header className="shrink-0 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="mx-auto flex max-w-3xl items-start gap-2">
@@ -549,7 +562,8 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
         </div>
       </footer>
       <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} />
-    </div>
+    </div>,
+    document.body,
   );
 }
 
