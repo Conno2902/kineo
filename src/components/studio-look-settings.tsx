@@ -1,58 +1,66 @@
-// Aussehen › Studio: eigene Farbwelt, Kulisse, Schriftstil und Leuchteffekte – getrennt vom Büro.
+// Aussehen eines Bereichs – überall gleich aufgebaut: 1. Motto, 2. Farbe (Büro zusätzlich Hell/Dunkel).
+// Wird im Profil (Tabs Büro | Studio) und in „Mein Studio“ genutzt, damit es nur eine Art gibt, Farben zu pflegen.
 import { Check, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { Eyebrow, Segmented } from "@/components/movelet-ui";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { S_MOTTOS, ST_ACCENTS, STUDIO_DEFAULT, sameStudio, studioSwatch, type Appearance, type SMotto, type StScene, type StType, type StudioLook } from "@/lib/appearance";
+import { ACCENTS, APPEARANCE_DEFAULT, B_MOTTOS, S_MOTTOS, ST_ACCENTS, bueroForcesDark, studioSwatch, type Appearance, type BMotto, type SMotto } from "@/lib/appearance";
 import { MottoPicker } from "@/components/motto-picker";
+import type { ThemePref } from "@/lib/theme";
 
-const pick = (a: Appearance): StudioLook => ({ stAccent: a.stAccent, stScene: a.stScene, stType: a.stType, stGlow: a.stGlow, sMotto: a.sMotto });
+function Swatches<T extends string>({ label, items, value, onPick }: { label: string; items: { id: T; label: string; swatch: string }[]; value: T; onPick: (id: T) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-2"><Eyebrow>{label}</Eyebrow></legend>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
+        {items.map((a) => {
+          const on = value === a.id;
+          return (
+            <button key={a.id} type="button" role="radio" aria-checked={on} onClick={() => onPick(a.id)}
+              className="group flex w-14 flex-col items-center gap-1 rounded-xl p-1 focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="mv-swatch grid size-9 place-items-center rounded-full" data-on={on} style={{ background: a.swatch, color: a.swatch }}>
+                {on && <Check className="size-4 text-white drop-shadow" aria-hidden="true" />}
+              </span>
+              <span className={cn("text-center text-[11px] leading-tight", on ? "font-semibold" : "text-foreground/75")}>{t(a.label)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 
-export function StudioLookSettings({ value, onChange }: { value: Appearance; onChange: (p: Partial<Appearance>) => void }) {
-  const cur = pick(value);
+export function AreaLook({ world, value, onChange, theme, onTheme }: { world: "buero" | "studio"; value: Appearance; onChange: (p: Partial<Appearance>) => void; theme?: ThemePref; onTheme?: (v: ThemePref) => void }) {
+  if (world === "studio") {
+    const sw = studioSwatch(value.stAccent);
+    const isDef = value.sMotto === APPEARANCE_DEFAULT.sMotto && value.stAccent === APPEARANCE_DEFAULT.stAccent;
+    return (
+      <div className="space-y-5">
+        <MottoPicker label={t("1 · Motto")} hint={t("Kulisse, Flächen und Überschriften im Studio. Das Studio ist immer dunkel.")} world="studio" accent={sw}
+          items={S_MOTTOS} value={value.sMotto} onPick={(id: SMotto) => onChange({ sMotto: id })} />
+        <Swatches label={t("2 · Farbe")} value={value.stAccent} onPick={(id) => onChange({ stAccent: id })}
+          items={ST_ACCENTS.map((a) => ({ id: a.id, label: a.label, swatch: studioSwatch(a.id) }))} />
+        {!isDef && <Button variant="ghost" size="sm" onClick={() => onChange({ sMotto: APPEARANCE_DEFAULT.sMotto, stAccent: APPEARANCE_DEFAULT.stAccent })}><RotateCcw aria-hidden="true" />{t("Studio zurücksetzen")}</Button>}
+      </div>
+    );
+  }
+  const acc = ACCENTS.find((a) => a.id === value.accent)?.swatch ?? ACCENTS[0].swatch;
+  const forced = bueroForcesDark(value.bMotto);
+  const isDef = value.bMotto === APPEARANCE_DEFAULT.bMotto && value.accent === APPEARANCE_DEFAULT.accent;
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <p className="max-w-prose text-sm text-foreground/80">{t("Das Studio bleibt bewusst dunkel und sportlich, damit du immer siehst, wo du bist. Farbe, Kulisse und Effekte wählst du hier selbst.")}</p>
-        {!sameStudio(cur, STUDIO_DEFAULT) && <Button variant="ghost" size="sm" onClick={() => onChange(STUDIO_DEFAULT)}><RotateCcw aria-hidden="true" />{t("Standard")}</Button>}
-      </div>
-
-      <MottoPicker label={t("Motto")} hint={t("Ein Motto setzt Hintergrund, Karten, Überschriften und eine passende Farbe. Danach kannst du alles einzeln anpassen.")}
-        items={S_MOTTOS} value={value.sMotto} onPick={(id: SMotto) => onChange({ sMotto: id, ...S_MOTTOS.find((m) => m.id === id)?.set })} />
-
-      <fieldset>
-        <legend className="mb-2"><Eyebrow>{t("Studio-Farbe")}</Eyebrow></legend>
-        <div role="radiogroup" aria-label={t("Studio-Farbe")} className="flex flex-wrap gap-3">
-          {ST_ACCENTS.map((a) => {
-            const on = value.stAccent === a.id;
-            const sw = studioSwatch({ stAccent: a.id, accent: value.accent });
-            return (
-              <button key={a.id} type="button" role="radio" aria-checked={on} onClick={() => onChange({ stAccent: a.id })} title={t(a.desc)}
-                className="group flex w-16 flex-col items-center gap-1 rounded-xl p-1 focus-visible:outline-2 focus-visible:outline-ring">
-                <span className="mv-swatch grid size-9 place-items-center rounded-full" data-on={on}
-                  style={{ background: a.id === "buero" ? `conic-gradient(var(--mv-buero) 0 50%, ${sw} 50% 100%)` : sw, color: sw }}>
-                  {on && <Check className="size-4 text-white drop-shadow" aria-hidden="true" />}
-                </span>
-                <span className={cn("text-center text-[11px] leading-tight", on ? "font-semibold" : "text-foreground/75")}>{t(a.label)}</span>
-              </button>
-            );
-          })}
+      <MottoPicker label={t("1 · Motto")} hint={t("Kulisse, Flächen und Überschriften im Büro.")} world="buero" accent={acc}
+        items={B_MOTTOS} value={value.bMotto} onPick={(id: BMotto) => onChange({ bMotto: id })} />
+      <Swatches label={t("2 · Farbe")} value={value.accent} onPick={(id) => onChange({ accent: id })} items={ACCENTS} />
+      {theme && onTheme && (
+        <div className="space-y-1">
+          <Segmented label={t("3 · Hell oder dunkel")} value={theme} onChange={onTheme}
+            options={[{ value: "hell", label: t("Hell") }, { value: "dunkel", label: t("Dunkel") }, { value: "system", label: t("Wie System") }]} />
+          {forced && <p className="text-xs text-foreground/70">{t("Dieses Motto ist immer dunkel.")}</p>}
         </div>
-      </fieldset>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        {value.sMotto === "nachtgym" && <Segmented label={t("Kulisse")} value={value.stScene} onChange={(v: StScene) => onChange({ stScene: v })}
-          options={[{ value: "foto", label: t("Studio-Foto") }, { value: "dunkel", label: t("Dunkel") }, { value: "schwarz", label: t("Schwarz") }]} />}
-        <Segmented label={t("Überschriften")} value={value.stType} onChange={(v: StType) => onChange({ stType: v })}
-          options={[{ value: "sport", label: t("Sportlich") }, { value: "schlicht", label: t("Schlicht") }]} />
-      </div>
-      <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
-        <Switch id="look-st-glow" checked={value.stGlow} onCheckedChange={(v) => onChange({ stGlow: v })} />
-        <div><Label htmlFor="look-st-glow">{t("Leuchteffekte")}</Label><p className="text-xs text-foreground/75">{t("LED-Kante, leuchtende Navigation und Glanz auf Karten. Aus wirkt ruhiger und spart Akku.")}</p></div>
-      </div>
+      )}
+      {!isDef && <Button variant="ghost" size="sm" onClick={() => onChange({ bMotto: APPEARANCE_DEFAULT.bMotto, accent: APPEARANCE_DEFAULT.accent })}><RotateCcw aria-hidden="true" />{t("Büro zurücksetzen")}</Button>}
     </div>
   );
 }

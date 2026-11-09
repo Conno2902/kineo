@@ -492,7 +492,7 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
         <div className="mx-auto flex max-w-3xl items-start gap-2">
           <Button variant="ghost" size="icon" className="size-10 shrink-0" onClick={onClose} aria-label={t("Schließen")}><X aria-hidden="true" /></Button>
           <div className="min-w-0 flex-1">
-            <Eyebrow>{t("Dein Workout")} · {t("ca. {n} Min", { n: total })} · {t("{n} Abschnitte", { n: w.items.length })}</Eyebrow>
+            <Eyebrow>{t("Dein Workout")} · {t("ca. {n} Min", { n: total })} · {(() => { const exN = new Set(w.items.flatMap((x) => (x.kind === "timed" ? x.exIds : [x.exId]))).size; return w.items.some((x) => x.kind === "timed" && x.exIds.length > 1) ? t("{b} Blöcke · {e} Übungen", { b: w.items.length, e: exN }) : t("{n} Übungen", { n: exN }); })()}</Eyebrow>
             <h2 id="pv-title" className="text-xl font-semibold leading-tight tracking-tight">{w.title}</h2>
           </div>
           <Button variant="ghost" size="icon" className="size-10 shrink-0" onClick={onSave} aria-label={t("Als Favorit speichern")} title={t("Als Favorit speichern")}><Star aria-hidden="true" /></Button>
@@ -531,8 +531,11 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
                   <button type="button" className="text-left font-medium leading-tight underline-offset-4 hover:underline" onClick={() => setDetail(itemEx(it)!)}>{itemLabel(it)}</button>
                 ) : <p className="font-medium leading-tight">{itemLabel(it)}</p>}
                 <p className="text-xs text-foreground/75">{itemDetail(it)}{it.kind === "sets" && it.group ? ` · ${t("Supersatz")}` : ""}</p>
-                {it.kind === "timed" && it.list && <p className="mt-0.5 text-xs text-foreground/70">{it.list.join(" · ")}</p>}
-                {it.kind === "timed" && !it.list && it.exIds.length > 0 && it.phase === "main" && <p className="mt-0.5 text-xs text-foreground/70">{it.exIds.map((x) => gName(gById(x))).join(" · ")}</p>}
+                {it.kind === "timed" && (it.list ?? (it.exIds.length > 1 ? [...new Set(it.exIds)].map((x) => gName(gById(x))) : [])).length > 0 && (
+                  <ol className="mt-1 space-y-0.5 text-xs text-foreground/80">
+                    {(it.list ?? [...new Set(it.exIds)].map((x) => gName(gById(x)))).map((x, j) => <li key={j} className="flex gap-1.5"><span className="w-4 shrink-0 text-right font-semibold tabular-nums text-primary">{j + 1}</span><span className="min-w-0">{x}</span></li>)}
+                  </ol>
+                )}
               </div>
               {alts.length > 0 && it.kind === "sets" && (
                 <select className="h-9 max-w-[180px] rounded-lg border border-line bg-sunken px-2 text-xs" value="" onChange={(e) => { if (e.target.value) swap(k, e.target.value); }} aria-label={t("Übung tauschen")}>

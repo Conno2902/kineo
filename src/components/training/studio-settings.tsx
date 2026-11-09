@@ -1,7 +1,7 @@
 // „Mein Studio“: gemeinsame Einstellungen fürs Training (vorhandene Gewichte, Ergometer-Werte, Gesundheits-Check).
 // Liegt im Profil, damit Planen und Start im Studio schlank bleiben; der Gesundheits-Check wird auch vor dem ersten Training abgefragt.
 import { VoiceSettings } from "@/components/training/voice-settings";
-import { StudioLookSettings } from "@/components/studio-look-settings";
+import { AreaLook } from "@/components/studio-look-settings";
 import { useAppearance } from "@/lib/appearance";
 import { useEffect, useState } from "react";
 import { Check, EyeOff, HeartPulse, Music, Undo2 } from "lucide-react";
@@ -139,7 +139,8 @@ function StudioLookPanel() {
   return (
     <Panel className="space-y-3 p-5">
       <p className="text-sm font-semibold">{t("Studio-Aussehen")}</p>
-      <StudioLookSettings value={look} onChange={setLook} />
+      <p className="text-xs text-foreground/70">{t("Motto und Farbe fürs Studio – dieselbe Einstellung wie unter Profil › Aussehen › Studio.")}</p>
+      <AreaLook world="studio" value={look} onChange={setLook} />
     </Panel>
   );
 }

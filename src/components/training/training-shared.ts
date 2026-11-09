@@ -37,7 +37,12 @@ export function itemDetail(it: WItem) {
     const w = it.sets.filter((s) => !s.warm).length; const ex = gById(it.exId);
     return ex?.unit === "sek" ? t("{s} × {lo}–{hi} s", { s: w, lo: it.lo, hi: it.hi }) : t("{s} × {lo}–{hi} Wdh. · Pause {p}", { s: w, lo: it.lo, hi: it.hi, p: mmss(it.rest) }) + (it.suggestKg ? ` · ${it.suggestKg} kg` : "");
   }
-  if (it.kind === "timed") return it.rounds > 1 ? t("{r} × {w} s / {p} s", { r: it.rounds, w: it.workSec, p: it.restSec }) : mmss(it.workSec);
+  if (it.kind === "timed") {
+    const n = new Set(it.exIds).size;
+    if (n > 1 && it.rounds > 1) { const laps = Math.ceil(it.rounds / Math.max(1, it.exIds.length)); return t("{n} Übungen · {l}× · {w} s / {p} s", { n, l: laps, w: it.workSec, p: it.restSec }); }
+    if (n > 1) return t("{n} Übungen · {m}", { n, m: mmss(it.workSec) });
+    return it.rounds > 1 ? t("{r} × {w} s / {p} s", { r: it.rounds, w: it.workSec, p: it.restSec }) : mmss(it.workSec);
+  }
   return `${it.amount} ${it.unit}${it.load ? ` · ${it.load}` : ""}`;
 }
 /** Ist ein Abschnitt erledigt? */

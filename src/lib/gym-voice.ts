@@ -55,16 +55,27 @@ export function describeItem(it: WItem, opts: { note?: string; withCue?: boolean
     return s;
   }
   if (it.kind === "timed") {
-    const names = it.exIds.slice(0, 3).map((x) => nm(gById(x))).filter(Boolean);
+    const uniq = [...new Set(it.exIds)];
+    const n = Math.max(1, it.exIds.length);
+    const first = nm(gById(it.exIds[0]));
+    if (uniq.length > 1 && it.rounds > 1) {
+      const laps = Math.ceil(it.rounds / n);
+      let s = `${it.title}: ` + t("{n} Übungen, je {w} Sekunden, {p} Sekunden Wechsel.", { n: uniq.length, w: it.workSec, p: it.restSec });
+      if (laps > 1) s += " " + t("{l} Runden.", { l: laps });
+      if (opts.withCue) s += " " + t("Der Reihe nach: {n}.", { n: uniq.slice(0, 6).map((x) => nm(gById(x))).join(", ") });
+      else if (first) s += " " + t("Zuerst: {n}.", { n: first });
+      return s;
+    }
+    if (uniq.length > 1) return `${it.title}. ` + t("{m} Minuten am Stück.", { m: Math.round(it.workSec / 60) }) + " " + t("Der Reihe nach: {n}.", { n: uniq.slice(0, 6).map((x) => nm(gById(x))).join(", ") });
     let s = `${it.title}. ` + (it.rounds > 1 ? t("{r} Runden, {w} Sekunden Belastung, {p} Sekunden Pause.", { r: it.rounds, w: it.workSec, p: it.restSec }) : t("{m} Minuten am Stück.", { m: Math.round(it.workSec / 60) }));
-    if (names.length > 1 && opts.withCue) s += " " + t("Mit dabei: {n}.", { n: names.join(", ") });
+    if (first && opts.withCue) s += " " + first + ".";
     return s;
   }
   const ex = gById(it.exId);
   return t("{m} Meter laufen, dann {a} {u} {e}.", { m: it.runM, a: it.amount, u: it.unit, e: nm(ex) });
 }
 
-export function introText(it: WItem, idx: number, total: number, o: { first: boolean; title: string; minutes: number; note?: string; known: boolean; talk: "knapp" | "normal" | "viel"; pre: boolean }) {
+export function introText(it: WItem, idx: number, total: number, o: { first: boolean; title: string; minutes: number; note?: string; known: boolean; talk: "knapp" | "normal" | "viel"; pre: boolean; blocks?: boolean }) {
   const parts: string[] = [];
   if (o.first) parts.push(t("Los geht's. Heute: {w}, etwa {m} Minuten.", { w: o.title, m: o.minutes }));
   if (o.pre) {
@@ -74,7 +85,7 @@ export function introText(it: WItem, idx: number, total: number, o: { first: boo
   }
   if (!o.first && idx === total - 1 && total >= 3) parts.push(pick("lastEx", [t("Letzte Übung. Nochmal alles geben."), t("Endspurt – die letzte Übung.")]));
   else if (!o.first && total >= 5 && idx === Math.floor(total / 2)) parts.push(pick("half", [t("Halbzeit im Training – läuft richtig gut."), t("Die Hälfte ist geschafft.")]));
-  parts.push(t("Übung {a} von {b}:", { a: idx + 1, b: total }) + " " + describeItem(it, { note: o.note, withCue: o.talk !== "knapp" && !o.known }));
+  parts.push((o.blocks ? t("Block {a} von {b}:", { a: idx + 1, b: total }) : t("Übung {a} von {b}:", { a: idx + 1, b: total })) + " " + describeItem(it, { note: o.note, withCue: o.talk !== "knapp" && !o.known }));
   if (it.kind === "timed") parts.push(t("Tippe auf Start, wenn du bereit bist."));
   return parts.join(" ");
 }

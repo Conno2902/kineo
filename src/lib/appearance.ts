@@ -1,112 +1,121 @@
-// Darstellungsoptionen über das helle/dunkle Design hinaus: Akzentfarbe, Stil, Ecken, Hintergrund, Tiefschwarz, Schrift.
-// Gespeichert lokal im Browser (je Gerät, wie das Design) und als data-Attribute auf <html> angewendet – reine CSS-Variablen.
+// Aussehen: je Bereich genau zwei Entscheidungen – Motto (Hintergrund, Flächen, Typografie) und Farbe.
+// Dazu drei gemeinsame Optionen für beide Bereiche: Ecken, Schrift, hoher Kontrast.
+// Gespeichert lokal im Browser (je Gerät) und als data-Attribute/CSS-Variablen auf <html> angewendet.
 import { useCallback, useEffect, useState } from "react";
 
 export type Accent = "amber" | "koralle" | "rose" | "violett" | "indigo" | "ozean" | "tuerkis" | "mint" | "limette";
-export type UiStyle = "futur" | "klar" | "glas" | "kontrast";
 export type Radius = "rund" | "standard" | "kantig";
-export type Bg = "aurora" | "ruhig" | "schlicht";
 export type Font = "geist" | "system" | "rund";
-/** Mottos verändern Hintergrund, Karten, Überschriften und Navigation eines Bereichs grundlegend. */
-export type BMotto = "tageslicht" | "aurora" | "zen" | "blaupause" | "pop";
-export type SMotto = "nachtgym" | "synthwave" | "beton" | "puls" | "carbon";
-export interface BueroLook { accent: Accent; style: UiStyle; radius: Radius; bg: Bg; oled: boolean; font: Font; bMotto: BMotto }
-/** Studio: eigene Farbwelt, Kulisse, Schriftstil und Leuchteffekte – bewusst getrennt vom Büro, damit man immer sieht, wo man ist. */
-export type StAccent = "glut" | "rot" | "gold" | "volt" | "eis" | "neon" | "violett" | "buero";
-export type StScene = "foto" | "dunkel" | "schwarz";
-export type StType = "sport" | "schlicht";
-export interface StudioLook { stAccent: StAccent; stScene: StScene; stType: StType; stGlow: boolean; sMotto: SMotto }
-export type Appearance = BueroLook & StudioLook;
+/** Mottos verändern Hintergrund, Karten, Überschriften und Navigation eines Bereichs – die Farbe bleibt deine Wahl. */
+export type BMotto = "tageslicht" | "atrium" | "skyline" | "klar" | "aurora" | "graphit";
+export type SMotto = "nachtgym" | "arena" | "loft" | "outdoor" | "lab" | "mono";
+export type StAccent = "glut" | "rot" | "gold" | "volt" | "jade" | "eis" | "violett" | "magenta" | "silber";
+export interface Appearance { accent: Accent; bMotto: BMotto; stAccent: StAccent; sMotto: SMotto; radius: Radius; font: Font; contrast: boolean }
 
-export const STUDIO_DEFAULT: StudioLook = { stAccent: "glut", stScene: "foto", stType: "sport", stGlow: true, sMotto: "nachtgym" };
-export const APPEARANCE_DEFAULT: Appearance = { accent: "amber", style: "futur", radius: "standard", bg: "aurora", oled: false, font: "geist", bMotto: "tageslicht", ...STUDIO_DEFAULT };
+export const APPEARANCE_DEFAULT: Appearance = { accent: "amber", bMotto: "tageslicht", stAccent: "glut", sMotto: "nachtgym", radius: "standard", font: "geist", contrast: false };
 
-export const B_MOTTOS: { id: BMotto; label: string; desc: string; set: Partial<BueroLook> }[] = [
-  { id: "tageslicht", label: "Tageslicht", desc: "Warmes Licht, dein Büro im Hintergrund", set: { accent: "amber", style: "futur", bg: "aurora" } },
-  { id: "aurora", label: "Aurora", desc: "Polarlichter, tiefes Glas, leuchtende Titel", set: { accent: "violett", style: "glas", bg: "aurora" } },
-  { id: "zen", label: "Zen", desc: "Papier, Tusche und viel Ruhe", set: { accent: "mint", style: "klar", bg: "schlicht" } },
-  { id: "blaupause", label: "Blaupause", desc: "Technisches Raster, präzise Linien", set: { accent: "ozean", style: "klar", bg: "schlicht" } },
-  { id: "pop", label: "Pop", desc: "Kräftige Formen, dicke Kanten, verspielt", set: { accent: "koralle", style: "futur", bg: "schlicht" } },
+/** photo: Motto hat ein Hintergrundfoto; dark: Motto ist immer dunkel (Büro). */
+export interface MottoDef<T extends string> { id: T; label: string; desc: string; photo?: boolean; dark?: boolean; family: string }
+export const B_MOTTOS: MottoDef<BMotto>[] = [
+  { id: "tageslicht", label: "Tageslicht", desc: "Warmes Licht, dein Büro unscharf im Hintergrund", photo: true, family: "Foto" },
+  { id: "atrium", label: "Atrium", desc: "Helles Atrium mit Pflanzen – ruhig und natürlich", photo: true, family: "Foto" },
+  { id: "skyline", label: "Skyline", desc: "Stadt zur blauen Stunde, Glasflächen", photo: true, family: "Foto" },
+  { id: "klar", label: "Klar", desc: "Schweizer Minimalismus: Weißraum, feine Linien", family: "Minimal" },
+  { id: "aurora", label: "Aurora", desc: "Sanfte Lichtverläufe hinter mattem Glas", family: "Licht" },
+  { id: "graphit", label: "Graphit", desc: "Dunkel, präzise, feines Messraster", dark: true, family: "Technik" },
 ];
-export const S_MOTTOS: { id: SMotto; label: string; desc: string; set: Partial<StudioLook> }[] = [
-  { id: "nachtgym", label: "Nacht-Gym", desc: "Studio-Foto, Glut und LED-Kante", set: { stAccent: "glut", stGlow: true, stType: "sport" } },
-  { id: "synthwave", label: "Synthwave", desc: "Neon-Raster und Retro-Sonne", set: { stAccent: "neon", stGlow: true, stType: "sport" } },
-  { id: "beton", label: "Beton", desc: "Rohes Industrie-Gym mit Warnstreifen", set: { stAccent: "gold", stGlow: false, stType: "sport" } },
-  { id: "puls", label: "Puls", desc: "Tiefschwarz mit Herzschlag-Linie", set: { stAccent: "rot", stGlow: true, stType: "schlicht" } },
-  { id: "carbon", label: "Carbon", desc: "Motorsport: Karbon, Metall, Rennstreifen", set: { stAccent: "eis", stGlow: true, stType: "sport" } },
+export const S_MOTTOS: MottoDef<SMotto>[] = [
+  { id: "nachtgym", label: "Nacht-Gym", desc: "Studio bei Nacht, warme LED-Kante", photo: true, family: "Foto" },
+  { id: "arena", label: "Arena", desc: "Flutlicht im Dunst, große Bühne", photo: true, family: "Foto" },
+  { id: "loft", label: "Loft", desc: "Sichtbeton, Fabrikfenster, Morgenlicht", photo: true, family: "Foto" },
+  { id: "outdoor", label: "Outdoor", desc: "Laufbahn im Morgengrauen", photo: true, family: "Foto" },
+  { id: "lab", label: "Performance Lab", desc: "Messraster und Datenlinien wie im Leistungslabor", family: "Technik" },
+  { id: "mono", label: "Monochrom", desc: "Schwarz, Weiß, eine Farbe – maximal reduziert", family: "Minimal" },
 ];
 
-/** Farbvorschau je Akzent (für die Auswahlkreise; die eigentlichen Werte stehen in index.css). */
-export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
-  { id: "amber", label: "Bernstein", swatch: "oklch(.74 .15 65)" },
-  { id: "koralle", label: "Koralle", swatch: "oklch(.7 .17 32)" },
-  { id: "rose", label: "Rosé", swatch: "oklch(.7 .17 355)" },
-  { id: "violett", label: "Violett", swatch: "oklch(.66 .18 300)" },
-  { id: "indigo", label: "Indigo", swatch: "oklch(.62 .17 270)" },
-  { id: "ozean", label: "Ozean", swatch: "oklch(.66 .14 240)" },
-  { id: "tuerkis", label: "Türkis", swatch: "oklch(.74 .12 200)" },
-  { id: "mint", label: "Mint", swatch: "oklch(.76 .14 160)" },
-  { id: "limette", label: "Limette", swatch: "oklch(.82 .17 125)" },
+/** Büro-Farben (Vorschau; die vollständigen Werte stehen in index.css). Der Farbton steuert auch Büro-Kennzeichen überall in der App. */
+export const ACCENTS: { id: Accent; label: string; swatch: string; h: number }[] = [
+  { id: "amber", label: "Bernstein", swatch: "oklch(.74 .15 65)", h: 65 },
+  { id: "koralle", label: "Koralle", swatch: "oklch(.7 .17 32)", h: 32 },
+  { id: "rose", label: "Rosé", swatch: "oklch(.7 .17 355)", h: 355 },
+  { id: "violett", label: "Violett", swatch: "oklch(.66 .18 300)", h: 300 },
+  { id: "indigo", label: "Indigo", swatch: "oklch(.62 .17 270)", h: 270 },
+  { id: "ozean", label: "Ozean", swatch: "oklch(.66 .14 240)", h: 240 },
+  { id: "tuerkis", label: "Türkis", swatch: "oklch(.74 .12 200)", h: 200 },
+  { id: "mint", label: "Mint", swatch: "oklch(.76 .14 160)", h: 160 },
+  { id: "limette", label: "Limette", swatch: "oklch(.82 .17 125)", h: 125 },
 ];
 
-/** Farbtöne im Studio: Haupt-, Neben- und Kontrastfarbton, Sättigung, Helligkeit. */
+/** Studio-Farbtöne: Haupt-, Neben- und Kontrastfarbton, Sättigung, Helligkeit. */
 interface StTone { h: number; h2: number; h3: number; c: number; l: number }
-export const ST_ACCENTS: { id: StAccent; label: string; desc: string; tone?: StTone }[] = [
-  { id: "glut", label: "Glut", desc: "Orange-rot, der Kineo-Klassiker", tone: { h: 42, h2: 75, h3: 25, c: 0.19, l: 0.72 } },
-  { id: "rot", label: "Power-Rot", desc: "Kräftig und angriffslustig", tone: { h: 25, h2: 50, h3: 5, c: 0.2, l: 0.68 } },
-  { id: "gold", label: "Gold", desc: "Warm, edel, ruhig", tone: { h: 85, h2: 65, h3: 105, c: 0.15, l: 0.8 } },
-  { id: "volt", label: "Volt", desc: "Neon-Gelbgrün, maximal wach", tone: { h: 128, h2: 100, h3: 160, c: 0.21, l: 0.85 } },
-  { id: "eis", label: "Eisblau", desc: "Kühl und klar", tone: { h: 225, h2: 195, h3: 260, c: 0.14, l: 0.76 } },
-  { id: "neon", label: "Neon-Pink", desc: "Club-Licht, laut", tone: { h: 350, h2: 310, h3: 20, c: 0.22, l: 0.72 } },
-  { id: "violett", label: "Ultraviolett", desc: "Dunkel und intensiv", tone: { h: 295, h2: 265, h3: 330, c: 0.19, l: 0.7 } },
-  { id: "buero", label: "Wie Büro", desc: "Gleicher Farbton wie im Büro – Kulisse bleibt Studio" },
+export const ST_ACCENTS: { id: StAccent; label: string; tone: StTone }[] = [
+  { id: "glut", label: "Glut", tone: { h: 42, h2: 75, h3: 25, c: 0.19, l: 0.72 } },
+  { id: "rot", label: "Rot", tone: { h: 25, h2: 45, h3: 8, c: 0.2, l: 0.68 } },
+  { id: "gold", label: "Gold", tone: { h: 85, h2: 70, h3: 100, c: 0.14, l: 0.8 } },
+  { id: "volt", label: "Volt", tone: { h: 125, h2: 105, h3: 150, c: 0.2, l: 0.86 } },
+  { id: "jade", label: "Jade", tone: { h: 165, h2: 145, h3: 190, c: 0.14, l: 0.78 } },
+  { id: "eis", label: "Eisblau", tone: { h: 225, h2: 200, h3: 250, c: 0.13, l: 0.77 } },
+  { id: "violett", label: "Violett", tone: { h: 295, h2: 270, h3: 320, c: 0.18, l: 0.7 } },
+  { id: "magenta", label: "Magenta", tone: { h: 350, h2: 320, h3: 15, c: 0.2, l: 0.7 } },
+  { id: "silber", label: "Silber", tone: { h: 250, h2: 240, h3: 260, c: 0.02, l: 0.86 } },
 ];
-const ACCENT_HUE: Record<Accent, number> = { amber: 65, koralle: 32, rose: 355, violett: 300, indigo: 270, ozean: 240, tuerkis: 200, mint: 160, limette: 125 };
-export function studioTone(a: Pick<Appearance, "stAccent" | "accent">): StTone {
-  const hit = ST_ACCENTS.find((x) => x.id === a.stAccent)?.tone;
-  if (hit) return hit;
-  const h = ACCENT_HUE[a.accent] ?? 42;
-  return { h, h2: (h + 30) % 360, h3: (h + 340) % 360, c: 0.17, l: a.accent === "limette" || a.accent === "mint" ? 0.8 : 0.74 };
-}
-export const studioSwatch = (a: Pick<Appearance, "stAccent" | "accent">) => { const t = studioTone(a); return `oklch(${t.l} ${t.c} ${t.h})`; };
-export const sameStudio = (x: StudioLook, y: StudioLook) => (Object.keys(STUDIO_DEFAULT) as (keyof StudioLook)[]).every((k) => x[k] === y[k]);
+export const studioTone = (a: Pick<Appearance, "stAccent">): StTone => (ST_ACCENTS.find((x) => x.id === a.stAccent) ?? ST_ACCENTS[0]).tone;
+export const studioSwatch = (id: StAccent) => { const t = studioTone({ stAccent: id }); return `oklch(${t.l} ${Math.max(t.c, 0.02)} ${t.h})`; };
+export const bueroHue = (a: Pick<Appearance, "accent">) => (ACCENTS.find((x) => x.id === a.accent) ?? ACCENTS[0]).h;
 
-const BUERO_DEFAULT: BueroLook = { accent: "amber", style: "futur", radius: "standard", bg: "aurora", oled: false, font: "geist", bMotto: "tageslicht" };
-export const PRESETS: { id: string; label: string; desc: string; a: Omit<BueroLook, "bMotto"> }[] = [
-  { id: "kineo", label: "Kineo", desc: "Warm, futuristisch, mit Lichtfeldern", a: BUERO_DEFAULT },
-  { id: "nordisch", label: "Nordisch", desc: "Ruhig, klar, kühles Blau", a: { accent: "ozean", style: "klar", radius: "rund", bg: "ruhig", oled: false, font: "geist" } },
-  { id: "neon", label: "Neon", desc: "Violett, Glas und Leuchten", a: { accent: "violett", style: "glas", radius: "rund", bg: "aurora", oled: true, font: "geist" } },
-  { id: "business", label: "Business", desc: "Sachlich, kantig, ohne Effekte", a: { accent: "indigo", style: "klar", radius: "kantig", bg: "schlicht", oled: false, font: "system" } },
-  { id: "natur", label: "Natur", desc: "Frisches Grün, weich und rund", a: { accent: "mint", style: "futur", radius: "rund", bg: "ruhig", oled: false, font: "rund" } },
-  { id: "kontrast", label: "Kontrast", desc: "Maximal gut lesbar", a: { accent: "amber", style: "kontrast", radius: "standard", bg: "schlicht", oled: true, font: "system" } },
-];
+/** Was ein Motto unter der Haube einstellt (Flächenstil, Hintergrund, Studio-Typo/Leuchten). */
+const B_STYLE: Record<BMotto, { style: "futur" | "glas" | "klar"; bg: "aurora" | "schlicht"; oled?: boolean }> = {
+  tageslicht: { style: "futur", bg: "aurora" }, atrium: { style: "glas", bg: "schlicht" }, skyline: { style: "glas", bg: "schlicht" },
+  klar: { style: "klar", bg: "schlicht" }, aurora: { style: "glas", bg: "aurora" }, graphit: { style: "klar", bg: "schlicht", oled: true },
+};
+const S_STYLE: Record<SMotto, { type: "sport" | "schlicht"; glow: boolean }> = {
+  nachtgym: { type: "sport", glow: true }, arena: { type: "sport", glow: true }, loft: { type: "schlicht", glow: false },
+  outdoor: { type: "schlicht", glow: false }, lab: { type: "schlicht", glow: true }, mono: { type: "sport", glow: false },
+};
+/** Ist das Büro-Motto immer dunkel (unabhängig von Hell/Dunkel)? */
+export const bueroForcesDark = (m: BMotto) => !!B_MOTTOS.find((x) => x.id === m)?.dark;
 
 const KEY = "movelet:appearance";
+/* Alte Mottos und Farben aus früheren Versionen auf die neuen abbilden. */
+const OLD_B: Record<string, BMotto> = { zen: "klar", blaupause: "graphit", pop: "tageslicht" };
+const OLD_S: Record<string, SMotto> = { synthwave: "lab", beton: "loft", puls: "mono", carbon: "lab" };
+const OLD_ST: Record<string, StAccent> = { neon: "magenta", buero: "glut" };
 export function readAppearance(): Appearance {
-  try { return { ...APPEARANCE_DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return APPEARANCE_DEFAULT; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
+    const a = { ...APPEARANCE_DEFAULT, ...raw } as Appearance & { style?: string };
+    if (OLD_B[a.bMotto]) a.bMotto = OLD_B[a.bMotto];
+    if (OLD_S[a.sMotto]) a.sMotto = OLD_S[a.sMotto];
+    if (OLD_ST[a.stAccent]) a.stAccent = OLD_ST[a.stAccent];
+    if (!B_MOTTOS.some((m) => m.id === a.bMotto)) a.bMotto = "tageslicht";
+    if (!S_MOTTOS.some((m) => m.id === a.sMotto)) a.sMotto = "nachtgym";
+    if (!ST_ACCENTS.some((m) => m.id === a.stAccent)) a.stAccent = "glut";
+    if (!ACCENTS.some((m) => m.id === a.accent)) a.accent = "amber";
+    if (raw.contrast == null && raw.style === "kontrast") a.contrast = true;
+    return { accent: a.accent, bMotto: a.bMotto, stAccent: a.stAccent, sMotto: a.sMotto, radius: a.radius, font: a.font, contrast: !!a.contrast };
+  } catch { return APPEARANCE_DEFAULT; }
 }
 export function applyAppearance(a: Appearance) {
   const el = document.documentElement;
   const set = (k: string, v: string | null) => { if (v === null) el.removeAttribute(k); else el.setAttribute(k, v); };
+  const b = B_STYLE[a.bMotto], s = S_STYLE[a.sMotto];
   set("data-accent", a.accent === "amber" ? null : a.accent);
-  set("data-style", a.style === "futur" ? null : a.style);
+  set("data-style", a.contrast ? "kontrast" : b.style === "futur" ? null : b.style);
   set("data-radius", a.radius === "standard" ? null : a.radius);
-  set("data-bg", a.bg === "aurora" ? null : a.bg);
-  set("data-oled", a.oled ? "1" : null);
+  set("data-bg", b.bg === "aurora" ? null : b.bg);
+  set("data-oled", b.oled ? "1" : null);
   set("data-font", a.font === "geist" ? null : a.font);
   set("data-bm", a.bMotto === "tageslicht" ? null : a.bMotto);
   set("data-sm", a.sMotto === "nachtgym" ? null : a.sMotto);
-  set("data-st-scene", a.stScene === "foto" ? null : a.stScene);
-  set("data-st-type", a.stType === "sport" ? null : a.stType);
-  set("data-st-glow", a.stGlow ? null : "0");
+  set("data-st-type", s.type === "sport" ? null : s.type);
+  set("data-st-glow", s.glow ? null : "0");
+  set("data-st-scene", null);
   const t = studioTone(a);
   el.style.setProperty("--st-h", String(t.h)); el.style.setProperty("--st-h2", String(t.h2)); el.style.setProperty("--st-h3", String(t.h3));
   el.style.setProperty("--st-c", String(t.c)); el.style.setProperty("--st-l", String(t.l));
+  el.style.setProperty("--b-h", String(bueroHue(a)));
 }
-/** Büro-Teil gleich? (Stilpakete betreffen nur das Büro) */
-export const sameBuero = (x: BueroLook, y: BueroLook) => (Object.keys(BUERO_DEFAULT) as (keyof BueroLook)[]).every((k) => x[k] === y[k]);
 export const sameAppearance = (x: Appearance, y: Appearance) => (Object.keys(APPEARANCE_DEFAULT) as (keyof Appearance)[]).every((k) => x[k] === y[k]);
-export { BUERO_DEFAULT };
 
 // Sofort beim Laden anwenden, damit die App nicht erst im Standard aufblitzt
 try { applyAppearance(readAppearance()); } catch { /* kein DOM */ }

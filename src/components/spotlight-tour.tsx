@@ -63,10 +63,10 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   ] },
   player: { title: "Training läuft", steps: [
     { target: '[data-tour="tr-progress"]', icon: ListChecks, title: "Immer im Blick", text: "Oben siehst du den Fortschritt aller Übungen und die Zeit. Rechts: Ton & Stimme (wie viel der Coach spricht, welche Stimme, Sprachsteuerung) und der Ablauf." },
-    { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Antippen macht das Foto groß. Das i-Symbol öffnet Anleitung, Muskelkarte, Scheibenrechner und Geräte-Notiz." },
+    { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Groß im Bild: Start- und Endposition im Wechsel. Das i-Symbol öffnet Anleitung, Muskelkarte, Scheibenrechner und Geräte-Notiz. In Zirkeln zeigt die Leiste darüber alle Übungen des Blocks – ‹ und › springen von Übung zu Übung." },
     { target: '[data-tour="tr-busy"]', icon: ListChecks, title: "Gerät belegt?", text: "Übung nach hinten schieben oder eine gleichwertige nehmen – sortiert nach deinen Geräten und deinem Verlauf." },
     { target: '[data-tour="tr-sets"]', icon: Dumbbell, title: "Aktueller Satz", text: "+ und − springen auf die Gewichte, die es in deinem Studio gibt. „Letztes Mal“ übernimmt deinen letzten Satz; weicht das Gewicht ab, rechnet der Coach das Wiederholungsziel um." },
-    { target: '[data-tour="tr-done"]', icon: Zap, title: "Ein großer Knopf", text: "„Satz geschafft“ – danach läuft die Pause im Vollbild. Dort trägst du ein, wie viele noch gegangen wären; der Coach sagt an, was als Nächstes kommt. Wischen wechselt die Übung." },
+    { target: '[data-tour="tr-done"]', icon: Zap, title: "Ein großer Knopf", text: "„Satz geschafft“ – danach läuft die Pause im Vollbild. Dort trägst du ein, wie viele noch gegangen wären; der Coach sagt an, was als Nächstes kommt. Oben links (X) beendest du jederzeit." },
   ] },
   profil: { title: "Profil", steps: [
     { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Alles auf einer Seite", text: "Springe direkt zu Einstellungen, Arbeitstag, Daten oder Smartphone." },

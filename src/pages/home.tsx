@@ -21,7 +21,12 @@ import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
 import { talkLevel, setTalkLevel, type Talk } from "@/components/training/training-shared";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useThemePref, type ThemePref } from "@/lib/theme";
-import { B_MOTTOS, S_MOTTOS, useAppearance } from "@/lib/appearance";
+import { B_MOTTOS, S_MOTTOS, bueroForcesDark, useAppearance } from "@/lib/appearance";
+import atriumBg from "@/assets/motto/atrium.webp";
+import skylineBg from "@/assets/motto/skyline.webp";
+import arenaBg from "@/assets/motto/arena.webp";
+import loftBg from "@/assets/motto/loft.webp";
+import outdoorBg from "@/assets/motto/outdoor.webp";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { MottoLayers } from "@/components/motto-layers";
 import { shouldShowSplash, Splash } from "@/components/splash";
@@ -211,6 +216,9 @@ function meetingRuns(busy: { start: number; end: number }[]) {
 }
 
 interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string; posMode?: PosMode; discreet?: boolean; goal?: "kraft" }
+/** Hintergrundfoto je Motto (Mottos ohne Foto haben eigene Muster). */
+const WORLD_BG: Record<string, string> = { tageslicht: officeBg, atrium: atriumBg, skyline: skylineBg, nachtgym: gymBg, arena: arenaBg, loft: loftBg, outdoor: outdoorBg };
+
 const PRESETS: Preset[] = [
   { id: "meeting-live", title: "Im Meeting", desc: "Unauffällig im Sitzen, auch mit Kamera", minutes: 3, focus: "ganzkoerper", energy: "normal", icon: Eye, glow: "linear-gradient(135deg,#5ee7ff,#2b8cff)", posMode: "sitzen", discreet: true },
   { id: "kraft", title: "Kraft-Snack", desc: "Kurze Kräftigung, ideal mit Band", minutes: 3, focus: "schultern", energy: "normal", icon: Gauge, glow: "linear-gradient(135deg,#ff8a5e,#ff3d77)", goal: "kraft" },
@@ -1174,9 +1182,9 @@ export function HomePage() {
     el.classList.toggle("mv-studio", studioLook);
     el.classList.toggle("mv-buero", mode === "buero" && !shared);
     el.classList.toggle("mv-shared", shared);
-    const dark = studioLook || theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark = studioLook || bueroForcesDark(look.bMotto) || theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     el.classList.toggle("dark", dark); el.classList.toggle("light", !dark);
-  }, [studioLook, shared, mode, theme]);
+  }, [studioLook, shared, mode, theme, look.bMotto]);
   const [wipe, setWipe] = useState<{ k: number; m: Mode } | null>(null);
   const prevMode = useRef(mode);
   useEffect(() => {
@@ -1538,8 +1546,8 @@ export function HomePage() {
     { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
     { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
     { id: "set-light", group: tr("Einstellungen"), label: tr("Helles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("hell") },
-    ...B_MOTTOS.map((m) => ({ id: `bm-${m.id}`, group: tr("Einstellungen"), label: tr("Büro-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ bMotto: m.id, ...m.set }) })),
-    ...S_MOTTOS.map((m) => ({ id: `sm-${m.id}`, group: tr("Einstellungen"), label: tr("Studio-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ sMotto: m.id, ...m.set }) })),
+    ...B_MOTTOS.map((m) => ({ id: `bm-${m.id}`, group: tr("Einstellungen"), label: tr("Büro-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ bMotto: m.id }) })),
+    ...S_MOTTOS.map((m) => ({ id: `sm-${m.id}`, group: tr("Einstellungen"), label: tr("Studio-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ sMotto: m.id }) })),
     { id: "set-lang", group: tr("Einstellungen"), label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen", icon: <Gauge className="size-4" />, run: () => setLangState(lang === "de" ? "en" : "de") },
     { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); setTab("planen"); } },
     { id: "help-splash", group: tr("Hilfe"), label: tr("Begrüßungsbildschirm ansehen"), icon: <Sparkles className="size-4" />, run: () => setSplash(true) },
@@ -1554,7 +1562,7 @@ export function HomePage() {
       {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} />}
       {/* Hintergrund der jeweiligen Welt, Doppel-Band im gemeinsamen Bereich, Wischer beim Wechsel */}
       <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} data-m={studioLook ? look.sMotto : look.bMotto} aria-hidden="true">
-        <img src={studioLook ? gymBg : officeBg} alt="" />
+        {(() => { const src = WORLD_BG[studioLook ? look.sMotto : look.bMotto]; return src ? <img key={src} src={src} alt="" decoding="async" /> : null; })()}
         <MottoLayers m={studioLook ? look.sMotto : look.bMotto} />
       </div>
       {shared && <div className="mv-shared-band" aria-hidden="true" />}
@@ -2185,7 +2193,7 @@ export function HomePage() {
               <WeekBoard plan={weekBoard} onBreak={startBreakFor} onStudio={() => go("tr-start")} />
             </section>
             <header id="prof-set" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">1</span>
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">1</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Einstellungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Sprache, Darstellung, Coach und Barrierefreiheit")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <Gauge className="size-5 text-foreground/50" aria-hidden="true" />
@@ -2197,10 +2205,9 @@ export function HomePage() {
               </div>
               <div className="flex flex-wrap gap-4">
               <Segmented label={tr("Sprache")} value={lang} onChange={(v: Lang) => setLangState(v)} options={[{ value: "de", label: "Deutsch" }, { value: "en", label: "English" }]} />
-              <Segmented label={tr("Design")} value={theme} onChange={(v: ThemePref) => setTheme(v)} options={[{ value: "dunkel", label: tr("Dunkel") }, { value: "hell", label: tr("Hell") }, { value: "system", label: tr("Wie System") }]} />
               <Segmented label={tr("3D-Umgebung")} value={envPref} onChange={changeEnv} options={[{ value: "studio", label: tr("Studio") }, { value: "buero", label: tr("Homeoffice") }, { value: "futur", label: tr("Futuristisch") }]} />
               </div>
-              <AppearanceSettings world={mode} onPreviewSplash={() => setSplash(true)} value={look} onChange={setLook} dark={theme === "dunkel" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)} />
+              <AppearanceSettings world={mode} onPreviewSplash={() => setSplash(true)} value={look} onChange={setLook} theme={theme} onTheme={(v: ThemePref) => setTheme(v)} />
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
                 {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
@@ -2233,7 +2240,7 @@ export function HomePage() {
               </div>
             </Panel>
             <header id="prof-day" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">2</span>
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">2</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Mein Arbeitstag")}<ScopeChip k="buero" /></h2><p className="text-sm text-foreground/75">{tr("Arbeitstage, Arbeitszeit, Mittagspause und deine Bedingungen")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <CalendarClock className="size-5 text-foreground/50" aria-hidden="true" />
@@ -2303,7 +2310,7 @@ export function HomePage() {
                 <Button variant="outline" onClick={() => setStore((s) => ({ ...s, onboarded: false }))}>{tr("Bedingungen ändern")}</Button>
               </Panel>
               <header id="prof-studio" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">3</span>
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">3</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Mein Studio")}<ScopeChip k="studio" /></h2><p className="text-sm text-foreground/75">{tr("Vorhandene Gewichte, Ergometer-Werte und Gesundheits-Check fürs Training")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <Dumbbell className="size-5 text-foreground/50" aria-hidden="true" />
@@ -2313,7 +2320,7 @@ export function HomePage() {
                 <Button className="h-11 rounded-xl" onClick={() => { go("tr-start"); window.setTimeout(() => window.dispatchEvent(new Event("kineo:mein-studio")), 300); }}><Dumbbell aria-hidden="true" />{tr("Mein Studio öffnen")}</Button>
               </Panel>
               <header id="prof-data" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Daten & Datenschutz")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Was gespeichert wird, Export, Sicherung und Löschen")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <ShieldCheck className="size-5 text-foreground/50" aria-hidden="true" />
@@ -2363,7 +2370,7 @@ export function HomePage() {
               </Panel>
             )}
             <header id="prof-mobile" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[#ff5e7a] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">5</span>
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">5</span>
               <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Smartphone & Verbindungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Geräte abgleichen, aufs Handy holen, Microsoft 365")}</p></div>
               <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
               <Smartphone className="size-5 text-foreground/50" aria-hidden="true" />

@@ -24,7 +24,9 @@ export function VoiceSettings({ onCoach, onSound }: { onCoach?: (v: boolean) => 
   useEffect(() => onVoicesReady(() => setVoices(listVoices())), []);
   const best = voices[0];
   const current = uri === AUTO ? best : voices.find((v) => v.uri === uri) ?? best;
-  const sample = () => { stopSpeaking(); speak(t("Satz zwei. Zweiundsechzig Komma fünf Kilo, acht bis zehn Wiederholungen. Los geht's – du schaffst das!")); };
+  const sample = () => { stopSpeaking(); speak(t("Satz zwei. Zweiundsechzig Komma fünf Kilo, acht bis zehn Wiederholungen. Los geht's, du schaffst das!")); };
+  /* Änderungen sofort hörbar machen – so merkt man den Unterschied direkt */
+  const preview = (fn: () => void) => { fn(); window.setTimeout(sample, 60); };
   const weak = !current || current.quality === "basis";
 
   return (
@@ -42,30 +44,33 @@ export function VoiceSettings({ onCoach, onSound }: { onCoach?: (v: boolean) => 
           <Segmented label={t("Wie viel spricht der Coach?")} value={talk} onChange={(v) => { setTalk(v); setTalkLevel(v); }}
             options={[{ value: "knapp", label: t("Knapp") }, { value: "normal", label: t("Normal") }, { value: "viel", label: t("Viel") }]} />
           <p className="-mt-2 text-xs text-foreground/70">
-            {talk === "knapp" ? t("Nur das Nötigste: Übung, Satz, Gewicht, Pausenende.") : talk === "normal" ? t("Dazu Technik und Atmung im Satz, Ausblick in der Pause.") : t("Dazu Motivation an den harten Stellen und Wissen zur Übung.")}
+            {talk === "knapp" ? t("Nur das Nötigste: Übung, Satz, Gewicht, Pausenende. Keine Tipps, keine Motivation.") : talk === "normal" ? t("Dazu ein Technik- oder Atemtipp mitten im Satz und in der Pause ein Ausblick auf das, was kommt.") : t("Dazu Motivation an den harten Stellen (letzte Wiederholungen, letzte 10 Sekunden), Wissen zur Übung und Erholungstipps in jeder Pause.")}
           </p>
           {speechSupported() && (
             <div className="space-y-1.5">
               <Label htmlFor="vs-voice" className="text-sm">{t("Stimme")}</Label>
               <div className="flex gap-2">
-                <Select value={uri} onValueChange={(v) => { setUri(v); setVoicePref(v === AUTO ? "" : v); }}>
+                <Select value={uri} onValueChange={(v) => preview(() => { setUri(v); setVoicePref(v === AUTO ? "" : v); })}>
                   <SelectTrigger id="vs-voice" className="h-11 min-w-0 flex-1"><SelectValue /></SelectTrigger>
                   <SelectContent className="mv-train z-[90]">
                     <SelectItem value={AUTO}>{best ? t("Automatisch – {n}", { n: best.name }) : t("Automatisch")}</SelectItem>
-                    {voices.slice(0, 14).map((v) => (
+                    {voices.map((v) => (
                       <SelectItem key={v.uri} value={v.uri}>{v.name}{v.quality === "top" ? ` · ${t("sehr natürlich")}` : v.quality === "gut" ? ` · ${t("gut")}` : ""}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
                 <Button variant="outline" className="h-11 shrink-0" onClick={sample}><Play aria-hidden="true" />{t("Probe")}</Button>
               </div>
+              <p className="text-xs text-foreground/70">{voices.length <= 1
+                ? t("Dein Gerät stellt der App gerade nur {n} Stimme bereit. In eingebetteten Browsern (z. B. in der Microsoft-App) sind es oft weniger – öffne Kineo direkt in Safari oder Chrome bzw. über das Symbol auf dem Startbildschirm, dann stehen alle Gerätestimmen zur Wahl.", { n: Math.max(1, voices.length) })
+                : t("{n} Stimmen auf diesem Gerät. Die Auswahl spielt sofort eine Hörprobe ab.", { n: voices.length })}</p>
             </div>
           )}
-          <Segmented label={t("Sprechtempo")} value={rate} onChange={(v) => { setRate(v); setRatePref(v); }}
-            options={[{ value: 0.92, label: t("Ruhig") }, { value: 1, label: t("Normal") }, { value: 1.08, label: t("Zügig") }]} />
+          <Segmented label={t("Sprechtempo")} value={rate} onChange={(v) => preview(() => { setRate(v); setRatePref(v); })}
+            options={[{ value: 0.86, label: t("Ruhig") }, { value: 1, label: t("Normal") }, { value: 1.12, label: t("Zügig") }, { value: 1.25, label: t("Schnell") }]} />
           {weak && (
             <p className="rounded-xl border border-line bg-sunken px-3 py-2 text-xs leading-relaxed text-foreground/80">
-              {isIOS() ? t("Natürlicher klingt es mit einer Premium-Stimme: iPhone-Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch › z. B. „Anna (Premium)“ laden. Danach hier auswählen.")
+              {isIOS() ? t("Natürlicher klingt es mit einer Premium-Stimme: iPhone-Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch › z. B. „Anna (Premium)“ oder „Markus (Erweitert)“ laden. Danach Kineo neu öffnen und hier auswählen.")
                 : isAndroid() ? t("Natürlicher klingt es mit Google-Sprachausgabe: Android-Einstellungen › Bedienungshilfen › Text-in-Sprache › Google › Deutsch › Stimme mit hoher Qualität laden.")
                   : t("Natürlicher klingt es mit einer „Natural“-Stimme: In Microsoft Edge sind sie eingebaut, in Chrome die Stimme „Google Deutsch“ wählen.")}
             </p>
