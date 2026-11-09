@@ -781,6 +781,9 @@ html.mv-reduce .mv-confetti { display: none; }
   .mv-sp-bars::before, .mv-sp-bars::after { height: 6vh; }
 }
 .mv-sp-sound { animation: mv-sp-up .9s 1.4s both; }
+.mv-sp-photo.mv-sp-fade { animation: mv-sp-fade .5s ease-out, mv-sp-kb 28s ease-in-out infinite alternate; }
+@keyframes mv-sp-fade { from { opacity: 0; } to { opacity: 1; } }
+
 
 /* Büro: Sonne, Strahlen, Staub, Linsenreflex */
 .mv-sp-rays { background: repeating-conic-gradient(from 95deg at -2% 8%, rgb(255 228 175 / 0) 0deg, rgb(255 228 175 / .28) 1.6deg, rgb(255 228 175 / 0) 4deg, rgb(255 228 175 / 0) 7.5deg);
@@ -1112,3 +1115,4 @@ html[data-bm="graphit"]:not(.mv-studio) .tabular-nums { font-family: ui-monospac
 .mv-mt-mono .mv-mt-title { font-weight: 900; text-transform: uppercase; }
 .mv-mt-photo .mv-mt-title { text-transform: none; }
 .mv-mt-studio .mv-mt-title { text-transform: uppercase; font-style: italic; }
+.mv-sp-studio .mv-sp-photo.mv-sp-fade { animation-delay: 0s, -9s; }

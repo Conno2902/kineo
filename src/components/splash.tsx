@@ -1,10 +1,11 @@
 // Begrüßungsbildschirm: Wahl zwischen „Büro“ und „Studio“ als filmische Doppel-Szene.
 // Zwei fotorealistische Bilder mit eigenen Lichteffekten (Sonnenstrahlen, Staub, Linsenreflex bzw. Dunst, Funken, LED-Puls).
 // Darüberfahren öffnet die Szene, die andere tritt zurück; Antippen wählt den Bereich. Bleibt stehen, bis du wählst.
+// Oben links: Frau/Mann auf den Bildern direkt umschalten.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Briefcase, Dumbbell, Volume2, VolumeX } from "lucide-react";
-import { playHover, playPick, playWelcome, setSplashSound, soundRunning, splashSoundOn, trySoundNow, unlockSound } from "@/lib/splash-sound";
+import { playFigure, playHover, playPick, playWelcome, setSplashSound, soundRunning, splashSoundOn, trySoundNow, unlockSound } from "@/lib/splash-sound";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ import officeImgW from "@/assets/splash/office-w.webp";
 import gymImgW from "@/assets/splash/gym-w.webp";
 import officeTinyW from "@/assets/splash/office-w-tiny.webp";
 import gymTinyW from "@/assets/splash/gym-w-tiny.webp";
-import { figure } from "@/lib/figure";
+import { figure, setFigurePref } from "@/lib/figure";
 import logo3d from "@/assets/splash/logo-3d.webp";
 
 const KEY = "movelet:splash";
@@ -105,7 +106,14 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   const embers = useMemo(() => Array.from({ length: few ? 12 : 30 }, (_, i) => ({ x: 8 + ((i * 41) % 86), s: 2 + ((i * 5) % 4), d: 4 + ((i * 7) % 5), dl: -((i * 0.9) % 8), dx: ((i % 7) - 3) * 14 })), [few]);
   const chalk = useMemo(() => Array.from({ length: 22 }, (_, i) => ({ a: (i / 22) * Math.PI * 2, r: 60 + ((i * 37) % 120), s: 3 + ((i * 3) % 6) })), []);
 
-  const fem = useMemo(() => figure() === "w", []);
+  /* Person auf den Bildern: direkt hier umschaltbar, gilt ab sofort auch für die nächsten Starts */
+  const [fig, setFig] = useState<"w" | "m">(figure);
+  const fem = fig === "w";
+  const pickFig = (v: "w" | "m") => {
+    if (v === fig || pick) return;
+    setFig(v); setFigurePref(v);
+    void wake().then((ok) => { if (ok) playFigure(v); });
+  };
   const sides: SideInfo[] = [
     { id: "buero", img: fem ? officeImgW : officeImg, tiny: fem ? officeTinyW : officeTiny, icon: Briefcase, eyebrow: t("Büro"), title: t("Bewegungspausen"), desc: t("Kurze Pausen für Nacken, Rücken und Kopf – passend zu deinem Arbeitstag."), stat: stats?.buero },
     { id: "studio", img: fem ? gymImgW : gymImg, tiny: fem ? gymTinyW : gymTiny, icon: Dumbbell, eyebrow: t("Studio"), title: t("Training"), desc: t("Workouts mit Coach, Satz-Logger und Analyse – gemacht fürs Fitnessstudio."), stat: stats?.studio },
@@ -128,8 +136,8 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
             {/* Bild mit langsamer Kamerafahrt */}
             <span className="mv-sp-img absolute inset-0" aria-hidden="true">
               <img src={s.tiny} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-xl" />
-              <img src={s.img} alt="" decoding="async" draggable={false} onLoad={() => setLoaded((n) => n + 1)}
-                className="mv-sp-photo absolute inset-0 size-full select-none object-cover" />
+              <img key={s.img} src={s.img} alt="" decoding="async" draggable={false} onLoad={() => setLoaded((n) => n + 1)}
+                className="mv-sp-photo mv-sp-fade absolute inset-0 size-full select-none object-cover" />
             </span>
 
             {/* Lichteffekte je Szene */}
@@ -191,6 +199,16 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
         className="mv-sp-sound absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[10] grid size-10 place-items-center rounded-full border border-white/25 bg-black/35 text-white/90 backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white sm:right-5 sm:top-5">
         {snd && live ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
       </button>
+      <div role="group" aria-label={t("Person auf den Bildern")}
+        className="mv-sp-sound absolute left-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[10] flex rounded-full border border-white/25 bg-black/35 p-0.5 backdrop-blur-md sm:left-5 sm:top-5">
+        {(["w", "m"] as const).map((v) => (
+          <button key={v} type="button" onClick={() => pickFig(v)} aria-pressed={fig === v}
+            className={cn("h-9 min-w-[3.75rem] rounded-full px-3 text-xs font-semibold tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-white",
+              fig === v ? "bg-white text-black" : "text-white/80 hover:text-white")}>
+            {v === "w" ? t("Frau") : t("Mann")}
+          </button>
+        ))}
+      </div>
       <span className="mv-sp-grain pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-bars pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-flash pointer-events-none absolute inset-0" aria-hidden="true" />

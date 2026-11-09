@@ -601,6 +601,8 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
   const menuIt = menu != null ? w.items[menu] ?? null : null;
   const menuAlts = menuIt && menuIt.kind === "sets" ? alternatives(menuIt.exId, { equipment, exclusions, level: experience, skip }).slice(0, 6) : [];
   const maxSets = Math.max(10, ...why.muscles.map((m) => m.week + m.today));
+  /** Gibt es überhaupt Blöcke mit Ziel-Puls? Nur dann lohnt der Hinweis auf das fehlende Alter. */
+  const zoneNeeded = w.items.some((x) => zoneSpan(x, w.goal, isCardio) != null);
   let num = 0;
 
   return createPortal(
@@ -697,6 +699,16 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
           </aside>
 
           <div className="space-y-4 lg:col-start-1 lg:row-start-2">
+          {!hr && zoneNeeded && (
+            <div role="note" className="flex items-start gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-3 text-sm">
+              <HeartPulse className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold leading-tight">{t("Pulsbereiche fehlen – dein Alter ist nicht eingetragen")}</p>
+                <p className="mt-0.5 text-[13px] leading-snug text-foreground/80">{t("Mit Alter oder Geburtsjahr zeigt Kineo je Block deinen Ziel-Puls, und der Coach sagt ihn im Workout an. Mit Ruhepuls wird es noch genauer.")}</p>
+              </div>
+              <Button size="sm" variant="outline" className="h-10 shrink-0 self-center" onClick={() => window.dispatchEvent(new Event("kineo:about-me"))}>{t("Alter eintragen")}</Button>
+            </div>
+          )}
           <p className="text-[11px] text-foreground/65">{t("Bild antippen zeigt die Übung. Am Griff ⠿ ziehen zum Umsortieren, ⋯ zum Tauschen oder Entfernen.")}</p>
 
           {phases.map((p, pj) => (

@@ -1,4 +1,8 @@
 // Klänge für den Begrüßungsbildschirm – komplett im Browser erzeugt (Web Audio), keine Audiodateien.
+// Klangbild „Körper & Raum“ statt Kino: echte, physikalisch modellierte Geräusche aus dem Kontext der App.
+// • Büro: Atem, Filzklavier, gezupfte Saite, Holz-Klick – ruhig, warm, nah.
+// • Studio: Herzschlag, Hantelscheibe (Metall-Modalsynthese), Gummiboden, Magnesia-Klatschen – trocken, kräftig.
+// Alles wird einmal als Klangprobe berechnet (Karplus-Strong, Modalsynthese, gefiltertes Rauschen) und dann abgespielt.
 // Browser spielen Ton erst nach einer Berührung, einem Klick oder einer Taste ab; vorher bleibt es still.
 const KEY = "kineo:splashSound";
 export const splashSoundOn = () => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
@@ -6,7 +10,8 @@ export const setSplashSound = (v: boolean) => { try { localStorage.setItem(KEY, 
 
 type Ctx = AudioContext;
 let ctx: Ctx | null = null;
-let bus: { out: GainNode; verb: GainNode } | null = null;
+let bus: { out: GainNode; room: GainNode } | null = null;
+const cache = new Map<string, AudioBuffer>();
 
 function get(): Ctx | null {
   if (!splashSoundOn()) return null;
@@ -16,11 +21,23 @@ function get(): Ctx | null {
       if (!C) return null;
       ctx = new C();
     } catch { return null; }
+    warmOnce(ctx);
   }
   return ctx;
 }
 /** Läuft der Ton schon (ohne vorherige Berührung blockieren Browser ihn)? */
 export const soundRunning = () => !!ctx && ctx.state === "running";
+/** Alle Klangproben vorab berechnen (in Leerlaufzeit), damit der erste Klang pünktlich kommt. */
+let jobs: (() => AudioBuffer)[] = [];
+function warm(c: Ctx) {
+  jobs = [() => breath(c, "in", 1.1), () => heart(c), () => felt(c, D3), () => felt(c, A3), () => felt(c, E4), () => felt(c, Fs4), () => felt(c, A4), () => pluck(c, Cs5, 0.45), () => pluck(c, E5, 0.45), () => breath(c, "out", 1.4),
+    () => wood(c, E5), () => plate(c, 290, true), () => breath(c, "out", 1.2), () => felt(c, D4), () => felt(c, Cs5), () => felt(c, E5), () => pluck(c, A5, 0.4), () => clap(c), () => plate(c, 300), () => plate(c, 337)];
+  const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 30));
+  const next = () => { const j = jobs.shift(); if (!j) return; j(); idle(next); };
+  idle(next);
+}
+let warmed = false;
+const warmOnce = (c: Ctx) => { if (warmed) return; warmed = true; warm(c); };
 /** In einem Klick/Tipp aufrufen: schaltet den Ton frei. */
 export function unlockSound(): Promise<boolean> {
   const c = get(); if (!c) return Promise.resolve(false);
@@ -34,168 +51,217 @@ export function trySoundNow(): boolean {
   return c.state === "running";
 }
 
-/** Ausgang: großer Raumhall (selbst erzeugte Stereo-Impulsantwort), sanfte Sättigung und Begrenzer – klingt nach Kino, nicht nach Piepser. */
+/* ───────── Ausgang: kleiner, heller Raum (frühe Reflexionen + kurze Fahne), leichter Begrenzer ───────── */
 function chain(c: Ctx) {
   if (bus) return bus;
   const comp = c.createDynamicsCompressor();
-  comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.25;
+  comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 3; comp.attack.value = 0.003; comp.release.value = 0.2;
   comp.connect(c.destination);
-  const out = c.createGain(); out.gain.value = 0.95; out.connect(comp);
-  const conv = c.createConvolver();
-  const len = Math.floor(c.sampleRate * 3.2);
-  const ir = c.createBuffer(2, len, c.sampleRate);
+  const out = c.createGain(); out.gain.value = 0.9; out.connect(comp);
+  const sr = c.sampleRate; const len = Math.floor(sr * 1.25);
+  const ir = c.createBuffer(2, len, sr);
   for (let ch = 0; ch < 2; ch++) {
     const d = ir.getChannelData(ch);
-    for (let i = 0; i < len; i++) { const x = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - x, 2.6) * (i < c.sampleRate * 0.012 ? i / (c.sampleRate * 0.012) : 1); }
+    // frühe Reflexionen (Wände, Decke), je Kanal leicht versetzt
+    for (let k = 0; k < 9; k++) { const at = Math.floor(sr * (0.006 + k * 0.0071 + (ch ? 0.0023 : 0) + ((k * 37) % 7) * 0.0009)); if (at < len) d[at] += (k % 2 ? -1 : 1) * 0.55 * Math.pow(0.8, k); }
+    // diffuse Fahne, Höhen klingen schneller ab (einfacher Tiefpass im Rauschen)
+    let lp = 0;
+    for (let i = Math.floor(sr * 0.02); i < len; i++) { const x = i / len; lp += (Math.random() * 2 - 1 - lp) * (0.55 - 0.4 * x); d[i] += lp * 0.5 * Math.pow(1 - x, 3.2); }
   }
-  conv.buffer = ir;
-  const verb = c.createGain(); verb.gain.value = 0.42;
-  const verbLp = c.createBiquadFilter(); verbLp.type = "lowpass"; verbLp.frequency.value = 5200;
-  verb.connect(conv); conv.connect(verbLp); verbLp.connect(out);
-  bus = { out, verb };
+  const conv = c.createConvolver(); conv.buffer = ir;
+  const room = c.createGain(); room.gain.value = 1;
+  const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 180;
+  room.connect(hp); hp.connect(conv); conv.connect(out);
+  bus = { out, room };
   return bus;
-}
-function noiseBuf(c: Ctx, secs: number) {
-  const b = c.createBuffer(1, Math.floor(c.sampleRate * secs), c.sampleRate);
-  const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return b;
 }
 function pan(c: Ctx, v: number): AudioNode {
   if (typeof c.createStereoPanner !== "function") return c.createGain();
   const p = c.createStereoPanner(); p.pan.value = v; return p;
 }
-/** Ein Ton mit Hüllkurve; mehrere leicht verstimmte Oszillatoren für Breite und Wärme. */
-function tone(c: Ctx, f: number, t0: number, { dur = 1.6, peak = 0.05, type = "sine" as OscillatorType, detune = 5, cut = 3600, send = 0.6, attack = 0.015, p = 0 } = {}) {
-  const { out, verb } = chain(c);
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = cut;
-  const pn = pan(c, p);
-  g.connect(lp); lp.connect(pn); pn.connect(out);
-  const s = c.createGain(); s.gain.value = send; pn.connect(s); s.connect(verb);
-  for (const dt of [-detune, detune]) {
-    const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = dt;
-    o.connect(g); o.start(t0); o.stop(t0 + dur + 0.05);
+interface PlayOpts { gain?: number; p?: number; room?: number; rate?: number; lp?: number }
+/** Klangprobe zum Zeitpunkt t0 abspielen. Die Probe wird erst kurz vorher berechnet (falls noch nicht vorhanden),
+ *  damit nichts den Start des Begrüßungsbildschirms blockiert. */
+function play(c: Ctx, make: () => AudioBuffer, t0: number, o: PlayOpts = {}) {
+  const lead = (t0 - c.currentTime - 0.12) * 1000;
+  if (lead <= 0) { start(c, make(), Math.max(t0, c.currentTime + 0.004), o); return; }
+  window.setTimeout(() => start(c, make(), Math.max(t0, c.currentTime + 0.004), o), lead);
+}
+function start(c: Ctx, buf: AudioBuffer, t0: number, { gain = 0.5, p = 0, room = 0.25, rate = 1, lp = 0 }: PlayOpts) {
+  const { out, room: r } = chain(c);
+  const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+  const g = c.createGain(); g.gain.value = gain;
+  let node: AudioNode = s;
+  if (lp) { const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = lp; node.connect(f); node = f; }
+  const pn = pan(c, p); node.connect(g); g.connect(pn); pn.connect(out);
+  const send = c.createGain(); send.gain.value = room; pn.connect(send); send.connect(r);
+  s.start(t0);
+}
+/** Einmal berechnen, dann aus dem Speicher. */
+function sample(c: Ctx, key: string, secs: number, fill: (d: Float32Array, sr: number) => void): AudioBuffer {
+  const k = `${key}@${c.sampleRate}`; const hit = cache.get(k); if (hit) return hit;
+  const b = c.createBuffer(1, Math.floor(c.sampleRate * secs), c.sampleRate);
+  const d = b.getChannelData(0); fill(d, c.sampleRate);
+  let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak > 0) for (let i = 0; i < d.length; i++) d[i] /= peak; // normalisieren
+  cache.set(k, b); return b;
+}
+const rnd = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * 2 - 1; };
+
+/* ───────── Klangquellen ───────── */
+
+/** Gedämpfter Sinus (Rekursion statt sin/exp je Abtastwert – schnell genug fürs Handy). */
+function addMode(d: Float32Array, sr: number, f: number, amp: number, tau: number, ph = 0, from = 0, attack = 0) {
+  const w = 2 * Math.PI * f / sr, k = Math.exp(-1 / (tau * sr)), cw = Math.cos(w), sw = Math.sin(w);
+  let re = Math.cos(ph) * amp, im = Math.sin(ph) * amp; const end = Math.min(d.length, from + Math.ceil(tau * sr * 7)); const at = attack * sr;
+  for (let i = from; i < end; i++) {
+    const j = i - from; d[i] += at && j < at ? im * (j / at) : im;
+    const r2 = (re * cw - im * sw) * k; im = (re * sw + im * cw) * k; re = r2;
   }
 }
-/** Glocke/Glanzlicht: Grundton plus unharmonische Obertöne, langer Hall. */
-function bell(c: Ctx, f: number, t0: number, { peak = 0.02, dur = 2.2, p = 0, send = 1 } = {}) {
-  tone(c, f, t0, { dur, peak, attack: 0.003, send, p, detune: 2, cut: 9000 });
-  tone(c, f * 2.76, t0, { dur: dur * 0.45, peak: peak * 0.35, attack: 0.002, send, p: -p, detune: 1, cut: 12000 });
-  tone(c, f * 5.4, t0, { dur: dur * 0.2, peak: peak * 0.15, attack: 0.002, send, p, detune: 1, cut: 14000 });
+
+/** Filzklavier: leicht unharmonische Teiltöne (Saitensteifigkeit), Hammer-Filz, Höhen verklingen schneller. */
+function felt(c: Ctx, f: number) {
+  return sample(c, `felt${f.toFixed(2)}`, 2.6, (d, sr) => {
+    const B = 0.00035, n = rnd(7);
+    for (let h = 1; h <= 10; h++) {
+      const fh = f * h * Math.sqrt(1 + B * h * h); if (fh > sr / 2.4) break;
+      const amp = Math.pow(h, -1.45) * (h === 1 ? 1 : 0.8);
+      const tau = 1.6 / (1 + 0.55 * (h - 1)) * (220 / Math.max(110, f)) ** 0.35;
+      addMode(d, sr, fh, amp, tau, Math.random() * Math.PI * 2, 0, 0.004);
+    }
+    let lp = 0; // Filz-Anschlag
+    for (let i = 0; i < sr * 0.03; i++) { lp += (n() - lp) * 0.08; d[i] += lp * 0.5 * Math.exp(-i / (sr * 0.006)); }
+  });
 }
-function whoosh(c: Ctx, t0: number, { dur = 1.1, from = 300, to = 2600, peak = 0.05, q = 1.4, swell = 0.6 } = {}) {
-  const { out, verb } = chain(c);
-  const n = c.createBufferSource(); n.buffer = noiseBuf(c, dur + 0.1);
-  const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = q;
-  bp.frequency.setValueAtTime(from, t0); bp.frequency.exponentialRampToValueAtTime(to, t0 + dur);
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(peak, t0 + dur * swell); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  n.connect(bp); bp.connect(g); g.connect(out); g.connect(verb);
-  n.start(t0); n.stop(t0 + dur + 0.1);
-}
-/** Einschlag: tiefer Puls mit Tonhöhenabfall, Oberton für Handy-Lautsprecher, Anschlagsrauschen und Hallfahne. */
-function impact(c: Ctx, t0: number, { peak = 0.3, from = 140, to = 38, dur = 1.4, body = 0.06, air = 0.05 } = {}) {
-  const { out, verb } = chain(c);
-  const o = c.createOscillator(); o.type = "sine";
-  o.frequency.setValueAtTime(from, t0); o.frequency.exponentialRampToValueAtTime(to, t0 + dur * 0.5);
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(peak, t0 + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
-  // Oberton (auf kleinen Lautsprechern hörbar)
-  const o2 = c.createOscillator(); o2.type = "triangle";
-  o2.frequency.setValueAtTime(from * 2, t0); o2.frequency.exponentialRampToValueAtTime(to * 2.5, t0 + dur * 0.4);
-  const g2 = c.createGain(); g2.gain.setValueAtTime(0.0001, t0);
-  g2.gain.exponentialRampToValueAtTime(body, t0 + 0.006); g2.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.55);
-  o2.connect(g2); g2.connect(out); g2.connect(verb); o2.start(t0); o2.stop(t0 + dur);
-  // Anschlag + Raum
-  const n = c.createBufferSource(); n.buffer = noiseBuf(c, 1.2);
-  const lp = c.createBiquadFilter(); lp.type = "lowpass";
-  lp.frequency.setValueAtTime(5200, t0); lp.frequency.exponentialRampToValueAtTime(260, t0 + 0.9);
-  const ng = c.createGain(); ng.gain.setValueAtTime(air, t0); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
-  n.connect(lp); lp.connect(ng); ng.connect(out); ng.connect(verb); n.start(t0); n.stop(t0 + 1.2);
-}
-/** „Braam“: breite, verstimmte Sägezahn-Fläche, deren Filter sich öffnet und wieder schließt – der Kino-Akkord. */
-function braam(c: Ctx, freqs: number[], t0: number, { dur = 2.6, peak = 0.07, open = 2400, closed = 260, rise = 0.18 } = {}) {
-  const { out, verb } = chain(c);
-  const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 3.5;
-  lp.frequency.setValueAtTime(closed, t0); lp.frequency.exponentialRampToValueAtTime(open, t0 + rise); lp.frequency.exponentialRampToValueAtTime(closed * 1.6, t0 + dur);
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(peak, t0 + 0.04); g.gain.setTargetAtTime(peak * 0.55, t0 + 0.3, 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  const s = c.createGain(); s.gain.value = 0.55;
-  lp.connect(g); g.connect(out); g.connect(s); s.connect(verb);
-  freqs.forEach((f, i) => {
-    for (const dt of [-11, 0, 11]) {
-      const o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = dt + (i % 2 ? 3 : -3);
-      const pn = pan(c, dt / 16); o.connect(pn); pn.connect(lp); o.start(t0); o.stop(t0 + dur + 0.05);
+/** Gezupfte Saite (Karplus-Strong) – warm wie eine Nylonsaite, für Glanzpunkte. */
+function pluck(c: Ctx, f: number, bright = 0.5) {
+  return sample(c, `pluck${f.toFixed(2)}-${bright}`, 2.4, (d, sr) => {
+    const N = Math.max(2, Math.round(sr / f)); const line = new Float32Array(N); const n = rnd(11);
+    let prev = 0; for (let i = 0; i < N; i++) { prev = prev + (n() - prev) * bright; line[i] = prev; }
+    let idx = 0; const damp = 0.996;
+    for (let i = 0; i < d.length; i++) {
+      const a = line[idx], b = line[(idx + 1) % N];
+      const v = damp * (0.5 * (a + b)); d[i] = a; line[idx] = v; idx = (idx + 1) % N;
     }
   });
 }
-/** Aufbauender Sog vor dem Einschlag: Rauschen + steigende Fläche. */
-function riser(c: Ctx, t0: number, len: number, { peak = 0.04, f = 146.83 } = {}) {
-  whoosh(c, t0, { dur: len, from: 180, to: 5200, peak, q: 0.9, swell: 0.97 });
-  const { out, verb } = chain(c);
-  const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 5;
-  lp.frequency.setValueAtTime(200, t0); lp.frequency.exponentialRampToValueAtTime(3200, t0 + len);
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak * 0.6, t0 + len * 0.96); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len + 0.04);
-  lp.connect(g); g.connect(out); g.connect(verb);
-  for (const dt of [-14, 14]) {
-    const o = c.createOscillator(); o.type = "sawtooth"; o.detune.value = dt;
-    o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * 2, t0 + len);
-    o.connect(lp); o.start(t0); o.stop(t0 + len + 0.06);
-  }
+/** Holz-Klick (Marimba-artig, kurz): Grundton + vierfacher Oberton, sehr kurzes Ausklingen. */
+function wood(c: Ctx, f: number) {
+  return sample(c, `wood${f}`, 0.5, (d, sr) => {
+    const n = rnd(3);
+    addMode(d, sr, f, 1, 0.09); addMode(d, sr, f * 3.93, 0.35, 0.025);
+    for (let i = 0; i < sr * 0.002; i++) d[i] += n() * 0.4;
+  });
+}
+/** Atem: gefiltertes Rauschen mit Mund-/Rachen-Resonanz; ein = Filter öffnet sich, aus = schließt sich. */
+function breath(c: Ctx, dir: "in" | "out", secs: number) {
+  return sample(c, `breath${dir}${secs}`, secs, (d, sr) => {
+    const n = rnd(dir === "in" ? 21 : 23);
+    let b1 = 0, b2 = 0, lp = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < d.length; i++) {
+      const x = i / d.length;
+      // rosa-ähnliches Rauschen
+      const w = n(); b1 = 0.99 * b1 + w * 0.05; b2 = 0.9 * b2 + w * 0.15; const pink = b1 + b2 + w * 0.1;
+      // Resonanz (zweipoliger Bandpass) wandert mit der Atemrichtung
+      const fc = dir === "in" ? 700 + 900 * x : 1500 - 800 * x; const r = 0.985;
+      const th = 2 * Math.PI * fc / sr; const y = pink * (1 - r) + 2 * r * Math.cos(th) * y1 - r * r * y2; y2 = y1; y1 = y;
+      lp += (pink - lp) * 0.12;
+      const env = dir === "in" ? Math.sin(Math.PI * Math.min(1, x * 1.15) / 2) ** 1.6 * (1 - Math.max(0, (x - 0.85) / 0.15)) : Math.min(1, x / 0.08) * (1 - x) ** 1.4;
+      d[i] = (y * 6 + lp * 0.6) * env;
+    }
+  });
+}
+/** Herzschlag „Lub-Dub“: zwei tiefe, gedämpfte Schläge mit Tonhöhenabfall. */
+function heart(c: Ctx) {
+  return sample(c, "heart", 0.75, (d, sr) => {
+    const beat = (at: number, amp: number, f0: number) => {
+      let ph = 0; const n = rnd(5); let lp = 0;
+      for (let i = Math.floor(at * sr); i < d.length; i++) {
+        const t = i / sr - at; if (t > 0.3) break;
+        const f = 38 + (f0 - 38) * Math.exp(-t / 0.035); ph += 2 * Math.PI * f / sr;
+        lp += (n() - lp) * 0.03;
+        d[i] += amp * (Math.sin(ph) + lp * 0.6) * Math.exp(-t / 0.075) * Math.min(1, t / 0.006);
+      }
+    };
+    beat(0, 1, 78); beat(0.27, 0.62, 92);
+  });
+}
+/** Hantelscheibe aus Gusseisen: Modalsynthese (unharmonische Plattenmoden) + Anschlag + Gummiboden-Dumpf. */
+function plate(c: Ctx, f = 310, muted = false) {
+  return sample(c, `plate${f}${muted}`, muted ? 0.45 : 1.3, (d, sr) => {
+    const modes: [number, number, number][] = [[1, 1, 0.42], [1.594, 0.7, 0.33], [2.136, 0.55, 0.28], [2.296, 0.5, 0.22], [2.653, 0.38, 0.18], [3.156, 0.3, 0.14], [3.6, 0.22, 0.1], [4.06, 0.16, 0.08], [5.21, 0.1, 0.05]];
+    const k = muted ? 0.18 : 1; const n = rnd(9);
+    for (const [r, a, tau] of modes) {
+      addMode(d, sr, f * r * (1 + (Math.random() - 0.5) * 0.004), a, tau * k, Math.random() * 6.28);
+    }
+    let lp = 0; // metallischer Anschlag
+    for (let i = 0; i < sr * 0.012; i++) { d[i] += n() * 0.9 * Math.exp(-i / (sr * 0.0025)); }
+    let ph = 0; // Gummiboden
+    for (let i = 0; i < sr * 0.25 && i < d.length; i++) { const t = i / sr; ph += 2 * Math.PI * (55 + 70 * Math.exp(-t / 0.02)) / sr; lp += (n() - lp) * 0.05; d[i] += (Math.sin(ph) * 1.6 + lp) * Math.exp(-t / 0.06); }
+  });
+}
+/** Magnesia-Klatschen: mehrere Mikro-Anschläge der Hände + feiner Staub. */
+function clap(c: Ctx) {
+  return sample(c, "clap", 0.6, (d, sr) => {
+    const n = rnd(13); let y1 = 0, y2 = 0; const fc = 1150, r = 0.93, th = 2 * Math.PI * fc / sr;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const burst = [0, 0.009, 0.017].reduce((a, at, j) => a + (t >= at ? Math.exp(-(t - at) / (j === 2 ? 0.05 : 0.006)) : 0), 0);
+      const w = n() * burst; const y = w * (1 - r) * 4 + 2 * r * Math.cos(th) * y1 - r * r * y2; y2 = y1; y1 = y;
+      d[i] = y + n() * 0.05 * Math.exp(-t / 0.18);
+    }
+  });
 }
 
-// Tonart D: Grundton D, Quinte A – offen, kraftvoll, weder fröhlich-verspielt noch düster.
-const D1 = 36.71, D2 = 73.42, A2 = 110, D3 = 146.83, A3 = 220, D4 = 293.66, Fs4 = 369.99, A4 = 440, D5 = 587.33, A5 = 880, D6 = 1174.66, E6 = 1318.51, A6 = 1760;
+// Tonart D-Dur mit None/Sexte – modern, offen, nicht verspielt.
+const D3 = 146.83, A3 = 220, D4 = 293.66, E4 = 329.63, Fs4 = 369.99, A4 = 440, B4 = 493.88, Cs5 = 554.37, E5 = 659.25, A5 = 880;
 
-/** Begrüßung (~3,5 s): Sog → Einschlag genau zum fertigen Schriftzug → breiter Akkord → Glanzlichter im Hall. */
+/** Begrüßung (~3 s): Einatmen → Herzschlag, wenn der Schriftzug steht → warmer Filzklavier-Akkord → gezupfter Glanzpunkt. */
 export function playWelcome() {
   const c = get(); if (!c || c.state !== "running") return;
   const t = c.currentTime + 0.05;
-  const hit = t + 0.78;
-  riser(c, t, 0.78, { peak: 0.035, f: D3 });
-  impact(c, hit, { peak: 0.34, from: 120, to: D1, dur: 1.9, body: 0.07, air: 0.055 });
-  braam(c, [D2, A2, D3], hit, { dur: 3.0, peak: 0.06, open: 2200, closed: 240 });
-  // warme Fläche darüber, langsam aufblühend
-  [A3, D4, Fs4, A4].forEach((f, i) => tone(c, f, hit + 0.05 + i * 0.07, { dur: 3.0 - i * 0.15, peak: 0.022, type: "triangle", cut: 2400, attack: 0.35, send: 0.8, p: (i - 1.5) * 0.4 }));
-  // Glanzlichter
-  bell(c, D5, hit + 0.42, { peak: 0.018, p: -0.45 });
-  bell(c, A5, hit + 0.6, { peak: 0.015, p: 0.45 });
-  bell(c, D6, hit + 0.82, { peak: 0.012, p: -0.2, dur: 2.6 });
-  whoosh(c, hit + 0.02, { dur: 1.6, from: 4200, to: 400, peak: 0.022, swell: 0.08 });
+  play(c, () => breath(c, "in", 1.1), t, { gain: 0.16, room: 0.15 });
+  play(c, () => heart(c), t + 0.62, { gain: 0.95, room: 0.08, lp: 900 });
+  const chord = t + 1.05;
+  [D3, A3, E4, Fs4, A4].forEach((f, i) => play(c, () => felt(c, f), chord + i * 0.045, { gain: 0.19 - i * 0.012, p: (i - 2) * 0.22, room: 0.32 }));
+  play(c, () => pluck(c, Cs5, 0.45), chord + 0.42, { gain: 0.16, p: 0.35, room: 0.45 });
+  play(c, () => pluck(c, E5, 0.45), chord + 0.62, { gain: 0.12, p: -0.3, room: 0.5 });
+  play(c, () => breath(c, "out", 1.4), chord + 0.1, { gain: 0.07, room: 0.2 });
 }
 let lastHover = 0;
-/** Darüberfahren/Wechsel: Büro = gläserner Schimmer, Studio = tiefer, gedämpfter Trommelschlag mit Metallglanz. */
+/** Darüberfahren/Wechsel: Büro = leiser Holz-Klick mit Luft; Studio = gedämpfte Hantelscheibe auf Gummi. */
 export function playHover(side: "buero" | "studio") {
   const c = get(); if (!c || c.state !== "running") return;
   const now = performance.now(); if (now - lastHover < 160) return; lastHover = now;
   const t = c.currentTime + 0.01;
   if (side === "buero") {
-    whoosh(c, t, { dur: 0.45, from: 2400, to: 7000, peak: 0.016, q: 2.2, swell: 0.4 });
-    bell(c, E6, t + 0.02, { peak: 0.014, p: -0.3, dur: 1.4 });
-    bell(c, A6, t + 0.08, { peak: 0.009, p: 0.3, dur: 1.2 });
+    play(c, () => wood(c, E5), t, { gain: 0.22, p: -0.25, room: 0.3 });
+    play(c, () => felt(c, A4), t + 0.015, { gain: 0.06, p: -0.25, room: 0.3 });
   } else {
-    impact(c, t, { peak: 0.2, from: 110, to: 42, dur: 0.7, body: 0.045, air: 0.02 });
-    tone(c, D2, t, { dur: 0.6, peak: 0.03, type: "sawtooth", cut: 420, send: 0.35, attack: 0.006 });
-    bell(c, 523.25, t + 0.01, { peak: 0.006, dur: 0.6, send: 0.6 });
+    play(c, () => plate(c, 290, true), t, { gain: 0.32, p: 0.25, room: 0.12 });
   }
 }
-/** Auswahl: Büro hell, weit und aufsteigend; Studio als Kino-Einschlag mit „Braam“. */
+/** Auswahl: Büro = Ausatmen + aufsteigendes Filzklavier; Studio = Hantel abgelegt + Herzschlag + Magnesia. */
 export function playPick(side: "buero" | "studio") {
   const c = get(); if (!c || c.state !== "running") return;
   const t = c.currentTime + 0.02;
   if (side === "buero") {
-    whoosh(c, t, { dur: 0.9, from: 500, to: 6000, peak: 0.04, swell: 0.5 });
-    impact(c, t, { peak: 0.12, from: 160, to: 70, dur: 0.6, body: 0.03, air: 0.025 });
-    [D4, A4, D5, Fs4 * 2, A5].forEach((f, i) => tone(c, f, t + i * 0.055, { dur: 2.2 - i * 0.12, peak: 0.024, type: "triangle", send: 0.9, attack: 0.008, cut: 5200, p: (i - 2) * 0.3 }));
-    tone(c, D3, t + 0.05, { dur: 2.4, peak: 0.03, cut: 1400, attack: 0.25, send: 0.7 });
-    bell(c, D6, t + 0.3, { peak: 0.013, dur: 2.4, p: 0.2 });
+    play(c, () => breath(c, "out", 1.2), t, { gain: 0.13, room: 0.18 });
+    [D4, Fs4, A4, Cs5, E5].forEach((f, i) => play(c, () => felt(c, f), t + 0.05 + i * 0.075, { gain: 0.17 - i * 0.015, p: (i - 2) * 0.2, room: 0.38 }));
+    play(c, () => pluck(c, A5, 0.4), t + 0.5, { gain: 0.1, p: 0.3, room: 0.5 });
   } else {
-    impact(c, t, { peak: 0.38, from: 150, to: D1, dur: 1.6, body: 0.08, air: 0.06 });
-    braam(c, [D2, A2, D3, A3], t + 0.01, { dur: 2.2, peak: 0.075, open: 2800, closed: 220, rise: 0.12 });
-    whoosh(c, t + 0.03, { dur: 0.9, from: 3200, to: 260, peak: 0.03, swell: 0.1 });
-    bell(c, D5, t + 0.25, { peak: 0.01, dur: 1.8, p: 0.35, send: 1 });
+    play(c, () => clap(c), t, { gain: 0.32, p: -0.15, room: 0.22 });
+    play(c, () => plate(c, 300), t + 0.16, { gain: 0.42, p: 0.18, room: 0.16 });
+    play(c, () => plate(c, 337), t + 0.205, { gain: 0.25, p: 0.3, room: 0.16 });
+    play(c, () => heart(c), t + 0.42, { gain: 0.9, room: 0.06, lp: 900 });
+    play(c, () => felt(c, D3), t + 0.44, { gain: 0.12, room: 0.2 });
   }
+}
+/** Wechsel Frau/Mann: kurzer gezupfter Doppelton (höher für Frau). */
+export function playFigure(v: "w" | "m") {
+  const c = get(); if (!c || c.state !== "running") return;
+  const t = c.currentTime + 0.01;
+  play(c, () => wood(c, v === "w" ? B4 * 2 : E5), t, { gain: 0.12, room: 0.2 });
+  play(c, () => pluck(c, v === "w" ? Cs5 : A4, 0.5), t + 0.05, { gain: 0.12, room: 0.35 });
 }
