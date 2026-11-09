@@ -34,14 +34,14 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: '[data-tour="gym-status"]', icon: Dumbbell, title: "Training im Blick", text: "Welche Muskeln sich noch erholen, deine Block-Woche und das nächste Studio-Training. Antippen öffnet den Trainingsbereich." },
     { target: '[data-tour="week-cell"]', icon: Flame, title: "Woche und Serie", text: "Unter den Ringen: Fortschritt zum Wochenziel und wie viele Arbeitstage du in Folge aktiv warst." },
     { target: '[data-tour="gap-cell"]', icon: CalendarClock, title: "Nächste freie Lücke", text: "Aus deinem Outlook-Kalender: der nächste gute Moment für eine Pause. Antippen öffnet den Planer." },
-    { target: 'section[aria-labelledby="qs-h"]', icon: Zap, title: "Schnellstart", text: "Fertige Pausen für typische Situationen – zur Seite wischen für mehr. Eigene Routinen erscheinen hier auch." },
-    { target: 'section[aria-labelledby="pr-h"]', icon: Rocket, title: "Programme", text: "Mehrwöchige Programme, die sich automatisch steigern – etwa für Nacken oder Rücken. Läuft eins, steht die nächste Einheit oben unter Heute." },
+    { target: 'section[aria-labelledby="qs-h"]', icon: Zap, title: "Schnellstart", text: "Fertige Pausen für typische Situationen – zur Seite wischen für mehr. Eigene Pausen erscheinen hier auch." },
+    { target: 'section[aria-labelledby="pr-h"]', icon: Rocket, title: "Programme", text: "Mehrwöchige Programme, die sich automatisch steigern – etwa für Nacken oder Rücken. Läuft eins, steht die nächste Pause oben unter Heute." },
     { target: 'section[aria-labelledby="own-h"]', icon: Activity, title: "Eigene Pause", text: "Aufklappen, wenn du selbst wählen willst: 3D-Vorschau, Ablauf und Dauer, Fokus, Position und Intensität. Sonst reicht der große Knopf oben." },
   ] },
   uebungen: { title: "Übungen", steps: [
     { target: 'section[aria-labelledby="lib-h"] > :first-child', icon: ListChecks, title: "Suchen und filtern", text: "Finde Übungen nach Körperbereich, Position oder Hilfsmittel. Mit dem Herz merkst du dir Favoriten." },
     { target: 'section[aria-labelledby="lib-h"] > :last-child', icon: BookOpen, title: "Übung im Detail", text: "3D-Ansicht, Schritt-für-Schritt-Anleitung, Atmung und typische Fehler. Leichtere und schwerere Varianten sind verlinkt." },
-    { icon: Heart, title: "Eigene Routinen", text: "Stelle aus deinen Lieblingsübungen eine eigene Abfolge zusammen – sie erscheint danach im Schnellstart." },
+    { icon: Heart, title: "Eigene Pausen", text: "Stelle aus deinen Lieblingsübungen eine eigene Abfolge zusammen – sie erscheint danach im Schnellstart." },
   ] },
   planen: { title: "Planen", steps: [
     { target: '[data-tour="pl-week"]', icon: CalendarClock, title: "Deine Arbeitswoche", text: "Montag bis Freitag mit Terminen und Pausen. Ein Tag antippen zeigt ihn unten im Detail." },
@@ -58,10 +58,10 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   ] },
   training: { title: "Training", steps: [
     { target: ".mv-mainnav", icon: Compass, title: "Vier Bereiche im Studio", text: "Training zum Starten, Plan mit Wochenplan, Coach-Empfehlungen und Terminen, Übungen mit Bibliothek, Fortschritt mit Analyse und Leistungs-Checks." },
-    { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Heute dran", text: "Die nächste Einheit aus deinem Wochenplan – angepasst an deine Tagesform. „Training starten“ – und los. Der Ring zeigt, wie viele Einheiten diese Woche geschafft sind." },
+    { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Heute dran", text: "Das nächste Workout aus deinem Wochenplan – angepasst an deine Tagesform. „Workout starten“ – und los. Der Ring zeigt, wie viele Workouts diese Woche geschafft sind." },
     { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Müde? Dann kürzt Kineo Sätze und lässt mehr Reserve. Richtig fit? Volles Programm." },
   ] },
-  player: { title: "Training läuft", steps: [
+  player: { title: "Workout läuft", steps: [
     { target: '[data-tour="tr-progress"]', icon: ListChecks, title: "Immer im Blick", text: "Oben siehst du den Fortschritt aller Übungen und die Zeit. Rechts: Ton & Stimme (wie viel der Coach spricht, welche Stimme, Sprachsteuerung) und der Ablauf." },
     { target: '[data-tour="tr-photo"]', icon: Activity, title: "So geht die Übung", text: "Groß im Bild: Start- und Endposition im Wechsel. Das i-Symbol öffnet Anleitung, Muskelkarte, Scheibenrechner und Geräte-Notiz. In Zirkeln zeigt die schmale Leiste darüber alle Übungen des Blocks – ‹ und › springen von Übung zu Übung. Bei einseitigen Übungen zeigt ein großes „Links“/„Rechts“, welche Seite dran ist; der Coach sagt den Wechsel an." },
     { target: '[data-tour="tr-busy"]', icon: ListChecks, title: "Gerät belegt?", text: "Übung nach hinten schieben oder eine gleichwertige nehmen – sortiert nach deinen Geräten und deinem Verlauf." },
@@ -69,9 +69,10 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: '[data-tour="tr-done"]', icon: Zap, title: "Ein großer Knopf", text: "„Satz geschafft“ – danach läuft die Pause im Vollbild. Dort trägst du ein, wie viele noch gegangen wären; der Coach sagt an, was als Nächstes kommt. Oben links (X) beendest du jederzeit." },
   ] },
   profil: { title: "Profil", steps: [
-    { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Alles auf einer Seite", text: "Springe direkt zu Einstellungen, Arbeitstag, Daten oder Smartphone." },
-    { target: "#prof-set", icon: Sparkles, title: "Einstellungen", text: "Design, Sprache, Bewegungsumgebung, Ton, Vibration und Barrierefreiheit." },
-    { target: '[data-tour="pf-look"]', icon: Sparkles, title: "Dein Look", text: "Büro und Studio getrennt: Je ein Motto prägt Hintergrund, Karten und Überschriften – danach Farbe, Stil und Effekte nach Wunsch." },
+    { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Aufgeräumt in Abschnitten", text: "Jeder Abschnitt klappt auf und zu, der Kurzstatus zeigt, was eingestellt ist. Ein Tipp hier springt direkt hin." },
+    { target: "#prof-me", icon: UserRound, title: "Über dich", text: "Geschlecht, Alter, Größe, Gewicht und Alltag – damit rechnen Kalorien, Normwerte und Pulszonen in Büro und Studio." },
+    { target: "#prof-set", icon: Sparkles, title: "Darstellung", text: "Sprache, Motto und Farben je Bereich, 3D-Umgebung und Barrierefreiheit." },
+    { target: "#prof-coach", icon: Sparkles, title: "Coach & Ansagen", text: "Eine Stelle für Stimme, Tempo, Gesprächigkeit, Signaltöne und Vibration – gilt für Büro und Studio." },
     { target: "#prof-day", icon: CalendarClock, title: "Mein Arbeitstag", text: "Arbeitstage, Arbeitszeit, Mittagspause, Wochenziel und Wenn-Dann-Pläne." },
     { target: "#prof-data", icon: ListChecks, title: "Daten & Datenschutz", text: "Export, Sicherung, CSV und Löschen – deine Daten bleiben bei dir." },
     { target: "#prof-mobile", icon: Rocket, title: "Smartphone & Verbindungen", text: "Geräte-Sync über OneDrive und den Link aufs Handy." },

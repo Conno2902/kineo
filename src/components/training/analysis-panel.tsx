@@ -66,7 +66,7 @@ function StrengthView({ sessions, onPick }: { sessions: GymSession[]; onPick: (i
               <button type="button" onClick={() => onPick(r.id)} className="mv-press flex w-full items-center gap-3 rounded-2xl border border-line bg-sunken/60 px-3 py-2.5 text-left">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{gName(gById(r.id))}</span>
-                  <span className="block text-xs text-foreground/70">{t("{n} Einheiten", { n: r.n })} · {day(r.at)}</span>
+                  <span className="block text-xs text-foreground/70">{t("{n} Workouts", { n: r.n })} · {day(r.at)}</span>
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="block text-base font-semibold tabular-nums">{fmt(r.now)} kg</span>
@@ -123,7 +123,7 @@ function ExerciseView({ sessions, sel, setSel }: { sessions: GymSession[]; sel: 
         <Segmented label={t("Kennzahl")} hideLabel value={metric} onChange={setMetric}
           options={[{ value: "e1rm", label: t("Max. geschätzt") }, { value: "kg", label: t("Top-Gewicht") }, { value: "volume", label: t("Volumen") }]} />
       )}
-      {series.length >= 2 ? <LineSvg pts={series} unit={m === "reps" ? unit : "kg"} /> : <p className="text-sm text-foreground/75">{m === "e1rm" ? t("Für die geschätzte Maximalkraft zählen nur Sätze mit höchstens 10 Wiederholungen. Ab zwei solchen Einheiten erscheint die Kurve.") : t("Ab zwei Einheiten mit dieser Übung erscheint hier deine Kurve.")}</p>}
+      {series.length >= 2 ? <LineSvg pts={series} unit={m === "reps" ? unit : "kg"} /> : <p className="text-sm text-foreground/75">{m === "e1rm" ? t("Für die geschätzte Maximalkraft zählen nur Sätze mit höchstens 10 Wiederholungen. Ab zwei solchen Workouts erscheint die Kurve.") : t("Ab zwei Workouts mit dieser Übung erscheint hier deine Kurve.")}</p>}
       <dl className="grid grid-cols-2 gap-2 text-sm">
         {isKg && prs.e1rm && <Pr label={t("Max. geschätzt")} v={`${fmt(prs.e1rm.v)} kg`} at={prs.e1rm.at} />}
         {isKg && prs.heaviest && <Pr label={t("Schwerster Satz")} v={`${fmt(prs.heaviest.kg, 2)} kg × ${prs.heaviest.reps}`} at={prs.heaviest.at} />}
@@ -131,7 +131,7 @@ function ExerciseView({ sessions, sel, setSel }: { sessions: GymSession[]; sel: 
         {isKg && prs.volume && <Pr label={t("Bestes Volumen")} v={`${fmt(prs.volume.v, 0)} kg`} at={prs.volume.at} />}
       </dl>
       <div>
-        <p className="mb-1 text-xs font-semibold text-foreground/75">{t("Letzte Einheiten")}</p>
+        <p className="mb-1 text-xs font-semibold text-foreground/75">{t("Letzte Workouts")}</p>
         <ul className="divide-y divide-line rounded-xl border border-line text-sm">
           {[...pts].reverse().slice(0, 6).map((p) => (
             <li key={p.at} className="flex items-center justify-between gap-2 px-3 py-2">
@@ -223,17 +223,17 @@ function WeekView({ sessions }: { sessions: GymSession[] }) {
   const delta = prev && prev.sets ? Math.round(((w.sets - prev.sets) / prev.sets) * 100) : null;
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-8 items-end gap-1.5" style={{ height: 120 }}>
+      <div className="grid grid-cols-6 items-end gap-1.5 sm:grid-cols-8" style={{ height: 120 }}>
         {ws.map((x, j) => (
           <button key={x.start.toISOString()} type="button" onClick={() => setK(j)} aria-pressed={j === k} aria-label={t("Woche ab {d}: {n} Sätze", { d: day(x.start), n: x.sets })}
-            className="flex h-full flex-col items-center justify-end gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-ring">
+            className={cn("h-full flex-col items-center justify-end gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-ring", j < ws.length - 6 ? "hidden sm:flex" : "flex")}>
             <span className={cn("w-full rounded-t-md transition-[height]", j === k ? "bg-primary" : "bg-primary/35")} style={{ height: `${Math.max(3, (x.sets / maxS) * 100)}%` }} />
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-8 gap-1.5 text-center text-[10px] text-foreground/60">{ws.map((x) => <span key={x.start.toISOString()}>{day(x.start)}</span>)}</div>
+      <div className="grid grid-cols-6 gap-1.5 text-center text-[11px] text-foreground/65 sm:grid-cols-8" aria-hidden="true">{ws.map((x, j) => <span key={x.start.toISOString()} className={cn(j < ws.length - 6 && "hidden sm:block")}>{day(x.start)}</span>)}</div>
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-        <div className="rounded-xl border border-line bg-sunken px-3 py-2"><dt className="text-[11px] text-foreground/70">{t("Einheiten")}</dt><dd className="text-lg font-semibold tabular-nums">{w.sessions}</dd></div>
+        <div className="rounded-xl border border-line bg-sunken px-3 py-2"><dt className="text-[11px] text-foreground/70">{t("Workouts")}</dt><dd className="text-lg font-semibold tabular-nums">{w.sessions}</dd></div>
         <div className="rounded-xl border border-line bg-sunken px-3 py-2"><dt className="text-[11px] text-foreground/70">{t("Arbeitssätze")}</dt><dd className="text-lg font-semibold tabular-nums">{w.sets}{delta != null ? <span className={cn("ml-1 text-xs font-normal", delta > 30 ? "text-warn" : "text-foreground/65")}>{delta > 0 ? "+" : ""}{delta} %</span> : null}</dd></div>
         <div className="rounded-xl border border-line bg-sunken px-3 py-2"><dt className="text-[11px] text-foreground/70">{t("Volumen")}</dt><dd className="text-lg font-semibold tabular-nums">{fmt(w.volume / 1000)} t<span className="ml-1 text-[10px] font-normal text-foreground/60">{maxV ? `${Math.round((w.volume / maxV) * 100)} %` : ""}</span></dd></div>
         <div className="rounded-xl border border-line bg-sunken px-3 py-2"><dt className="text-[11px] text-foreground/70">{t("Anstrengung Ø")}</dt><dd className="text-lg font-semibold tabular-nums">{w.rpe != null ? `${fmt(w.rpe)}/10` : "–"}</dd></div>

@@ -64,7 +64,7 @@ export function GymScheduler({ enabled, onEnable, minutes, title, events, onEven
     for (const s of chosen) {
       setBusy(s);
       try {
-        const ev = await addBreakToOutlook(cal, s, s + dur, t("Training: {title}", { title }), t("Geplant mit Kineo. Workout in der App unter „Training“ erstellen – Tagesform kurz eintragen."), { showAs: "busy", reminder: 30 });
+        const ev = await addBreakToOutlook(cal, s, s + dur, t("Workout: {title}", { title }), t("Geplant mit Kineo. Workout in der App unter „Training“ erstellen – Tagesform kurz eintragen."), { showAs: "busy", reminder: 30 });
         const id = (ev as { id?: string } | undefined)?.id;
         if (id) { onEvents((e) => ({ ...e, [s]: id })); ok++; }
       } catch { toast.error(t("Termin am {d} konnte nicht eingetragen werden.", { d: fmt(s) })); }
@@ -86,14 +86,14 @@ export function GymScheduler({ enabled, onEnable, minutes, title, events, onEven
     <Panel className="space-y-4 p-5" data-tour="tr-sched">
       <div>
         <Eyebrow>{t("Studio-Termine planen")}</Eyebrow>
-        <p className="mt-1 text-sm text-foreground/80">{t("Kineo sucht in deinem Outlook-Kalender freie Fenster und verteilt die Einheiten mit Erholung dazwischen. Eingetragen wird erst nach deinem Klick – als „gebucht“ mit Erinnerung 30 Min vorher.")}</p>
+        <p className="mt-1 text-sm text-foreground/80">{t("Kineo sucht in deinem Outlook-Kalender freie Fenster und verteilt die Workouts mit Erholung dazwischen. Eingetragen wird erst nach deinem Klick – als „gebucht“ mit Erinnerung 30 Min vorher.")}</p>
       </div>
       {!enabled ? (
         <Button onClick={() => onEnable(true)}><CalendarCheck2 aria-hidden="true" />{t("Outlook-Kalender verwenden")}</Button>
       ) : (
         <>
           <div className="grid gap-4 lg:grid-cols-3">
-            <Segmented label={t("Einheiten pro Woche")} value={pref.per} onChange={(per) => setPref({ per })} options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))} />
+            <Segmented label={t("Workouts pro Woche")} value={pref.per} onChange={(per) => setPref({ per })} options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))} />
             <Segmented label={t("Tageszeit")} value={pref.win} onChange={(win) => setPref({ win })}
               options={[{ value: "frueh", label: t("Morgens") }, { value: "mittag", label: t("Mittags") }, { value: "abend", label: t("Abends") }]} />
             <Segmented label={t("Puffer für Weg & Umziehen")} value={pref.buf ? "y" : "n"} onChange={(v) => setPref({ buf: v === "y" })}

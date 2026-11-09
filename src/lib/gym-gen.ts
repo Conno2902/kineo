@@ -411,10 +411,10 @@ export function generateWorkout(i: GymInput): Workout {
         why.push(t("Supersätze aus zwei Funktionen, die sich wenig gegenseitig ermüden: Becken einrollen + Beugen, Rotation + Seite, Stabilität + Beugen."));
         why.push(t("Bauchmuskeln wachsen wie jeder Muskel: 8–15 Wdh. nah am Muskelversagen, dann mit Zusatzgewicht oder schwererer Variante steigern."));
       }
-      why.push(t("Sixpack-Programm, Stufe {p} von 3 ({n} Bauch-Einheiten in 8 Wochen).", { p: ph, n: six.n8 }));
+      why.push(t("Sixpack-Programm, Stufe {p} von 3 ({n} Bauch-Workouts in 8 Wochen).", { p: ph, n: six.n8 }));
       if (i.mat) why.push(t("Alles auf einer Matte am Platz – nur mit den Hilfsmitteln, die du ausgewählt hast."));
-      why.push(t("Ziel: 2–3 Bauch-Einheiten pro Woche mit 48 h Abstand, zusammen etwa 10–16 harte Sätze."));
-      if (six.hoursSince != null && six.hoursSince < 44) why.push(t("Letzte Bauch-Einheit vor weniger als 48 h – heute lieber locker oder morgen."));
+      why.push(t("Ziel: 2–3 Bauch-Workouts pro Woche mit 48 h Abstand, zusammen etwa 10–16 harte Sätze."));
+      if (six.hoursSince != null && six.hoursSince < 44) why.push(t("Letztes Bauch-Workout vor weniger als 48 h – heute lieber locker oder morgen."));
       why.push(t("Ehrlich: Bauchtraining verbrennt kein Bauchfett an genau dieser Stelle. Sichtbar wird das Sixpack über weniger Körperfett – Ernährung und Ganzkörpertraining entscheiden."));
     } else if (variant === "saetze") {
       strength("fitness", ["core", "core", "tragen", "core", "core"], "supersatz", mainBudget * 0.75);
@@ -446,7 +446,7 @@ export function generateWorkout(i: GymInput): Workout {
       t("Langsam in die Dehnung, bis es deutlich zieht – nicht schmerzt. Halten und ruhig ausatmen, mit jedem Atemzug etwas weiter.")));
     items.push({ kind: "timed", title: t("Atmen & Entspannen"), exIds: [], workSec: 120, restSec: 0, rounds: 1, phase: "cool", mob: true,
       note: t("Bequem liegen, 4 s durch die Nase ein, 6 s langsam aus. Lange Ausatmung beruhigt den Puls und fördert die Erholung.") });
-    why.push(regen ? t("Regeneration: längere, sanfte Dehnungen – ideal an trainingsfreien Tagen oder nach harten Einheiten.") : t("Erst dynamisch mobilisieren, dann statisch dehnen – die empfohlene Reihenfolge."));
+    why.push(regen ? t("Regeneration: längere, sanfte Dehnungen – ideal an trainingsfreien Tagen oder nach harten Workouts.") : t("Erst dynamisch mobilisieren, dann statisch dehnen – die empfohlene Reihenfolge."));
     if (rec.size) why.push(t("Schwerpunkt auf den Muskeln, die du in den letzten 3 Tagen trainiert hast."));
     why.push(t("Für mehr Beweglichkeit zählt Regelmäßigkeit: 2–3× pro Woche, je Dehnung insgesamt etwa 60 s. Sichtbare Fortschritte nach 4–6 Wochen."));
     why.push(t("Statisches Dehnen über 60 s direkt vor Maximalkraft oder Sprints kann die Leistung kurz senken – davor besser dynamisch."));
@@ -516,7 +516,7 @@ export function generateWorkout(i: GymInput): Workout {
       why.push(t("Vorher dynamisch mobilisieren, nachher statisch dehnen – so bleibt die Kraft erhalten und die Beweglichkeit wächst."));
     } else items.push(cooldown());
   }
-  if (i.intensity === "locker") why.push(t("Lockere Einheit: gut für Erholung oder nach stressigen Tagen."));
+  if (i.intensity === "locker") why.push(t("Lockeres Workout: gut für Erholung oder nach stressigen Tagen."));
   const base = i.goal === "hyrox" ? t("Hyrox") : i.goal === "hiit" ? t("HIIT") : i.goal === "core" ? t("Sixpack & Core") : i.goal === "mobil" ? t("Mobility") : t(i.goal === "kraft" ? "Kraft" : i.goal === "aufbau" ? "Muskelaufbau" : "Fitness");
   const title = `${base} · ${(i.goal === "kraft" || i.goal === "aufbau" || i.goal === "fitness") ? t(FOCUS_LABEL[i.focus]) : (i.mat && variant === "sixpack" ? t("Sixpack auf der Matte") : t(VARIANT_LABEL[variant] ?? variant))}`;
   return { id, title, goal: i.goal, focus: i.focus, minutes: i.minutes, intensity: i.intensity, items, why, variant };

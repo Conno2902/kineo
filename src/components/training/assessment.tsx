@@ -68,7 +68,7 @@ export function AssessmentPanel({ tests, profile, sessions, weight, restricted, 
           {advice.map((a) => (
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p className="min-w-0 flex-1">{a.text}</p>
-              {a.goal && <Button size="sm" variant="outline" onClick={() => onGoal(a.goal!, a.variant)}>{t("Training dazu")}<ChevronRight aria-hidden="true" /></Button>}
+              {a.goal && <Button size="sm" variant="outline" onClick={() => onGoal(a.goal!, a.variant)}>{t("Workout dazu")}<ChevronRight aria-hidden="true" /></Button>}
             </div>
           ))}
         </div>

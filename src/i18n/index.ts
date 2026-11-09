@@ -44,6 +44,6 @@ export function genText(s: string): string {
   if (LANG !== "en") return s;
   let m = s.match(/^ergänzt (.+)$/); if (m) return `adds ${REGION_EN[REGION_BY_DE[m[1]]] ?? m[1]}`;
   m = s.match(/^passt zu Fokus (.+)$/); if (m) return `matches focus ${REGION_EN[REGION_BY_DE[m[1]]] ?? m[1]}`;
-  m = s.match(/^Mit deinen Einstellungen passen nur (.+) Minuten\. Die Routine ist kürzer\.$/); if (m) return `With your settings only ${m[1]} minutes fit. The routine is shorter.`;
+  m = s.match(/^Mit deinen Einstellungen passen nur (.+) Minuten\. Die Pause ist kürzer\.$/); if (m) return `With your settings only ${m[1]} minutes fit. The routine is shorter.`;
   return UI_EN[s] ?? s;
 }

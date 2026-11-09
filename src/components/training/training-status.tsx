@@ -22,7 +22,7 @@ export function TrainingStatus({ sessions, block, events, onOpen }: { sessions: 
         <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary" aria-hidden="true"><Dumbbell className="size-5" /></span>
         <span className="min-w-0">
           <span className="block text-xs uppercase tracking-wider text-foreground/65">{t("Training")}</span>
-          <span className="block font-semibold">{t("{n} Einheiten · {s} Sätze diese Woche", { n: wk.count, s: wk.sets })}</span>
+          <span className="block font-semibold">{t("{n} Workouts · {s} Sätze diese Woche", { n: wk.count, s: wk.sets })}</span>
         </span>
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-label={t("Erholung je Muskelgruppe")}>
@@ -38,7 +38,7 @@ export function TrainingStatus({ sessions, block, events, onOpen }: { sessions: 
       </span>
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground/80">
         {ph && <span><span className="text-foreground/60">{t("Block")}:</span> <span className="font-semibold">{ph.label}</span> {ph.week}/{ph.total}</span>}
-        {next && <span><span className="text-foreground/60">{t("Nächstes Training")}:</span> <span className="font-semibold">{new Date(next).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span>}
+        {next && <span><span className="text-foreground/60">{t("Nächstes Workout")}:</span> <span className="font-semibold">{new Date(next).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span>}
         <ChevronRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       </span>
     </button>

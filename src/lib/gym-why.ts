@@ -42,7 +42,7 @@ export function explainWorkout(w: Workout, sessions: GymSession[]): WhyResult {
   if (last) {
     const h = (now - new Date(last.at).getTime()) / 3600_000;
     const when = h < 20 ? t("heute") : h < 44 ? t("gestern") : t("vor {d} Tagen", { d: Math.round(h / 24) });
-    context.push(t("Letzte Einheit {w}: {title} ({m} Min). In den letzten 7 Tagen: {n} Einheiten.", { w: when, title: last.title, m: last.minutes, n: last7.length }));
+    context.push(t("Letztes Workout {w}: {title} ({m} Min). In den letzten 7 Tagen: {n} Workouts.", { w: when, title: last.title, m: last.minutes, n: last7.length }));
     const rec = recentMuscles(sessions, 48);
     const overlap = todayM.filter((m) => rec.has(m));
     const resting = [...rec].filter((m) => m !== "ausdauer" && !todayM.includes(m));
@@ -51,10 +51,10 @@ export function explainWorkout(w: Workout, sessions: GymSession[]): WhyResult {
     else if (todayM.length) context.push(t("Alle heutigen Zielmuskeln sind seit mindestens 48 h erholt – gute Voraussetzung für schwere, saubere Sätze."));
     const lastCardio = CARDIO_GOALS.has(last.goal), nowCardio = CARDIO_GOALS.has(w.goal);
     if (lastCardio !== nowCardio && h < 72) context.push(lastCardio
-      ? t("Nach {g} zuletzt jetzt Kraft – die Mischung aus Ausdauer und Kraft (Concurrent Training) bringt beides voran, solange zwischen den Einheiten einige Stunden liegen.", { g: t(GOAL_NAME[last.goal] ?? last.goal) })
+      ? t("Nach {g} zuletzt jetzt Kraft – die Mischung aus Ausdauer und Kraft (Concurrent Training) bringt beides voran, solange zwischen den Workouts einige Stunden liegen.", { g: t(GOAL_NAME[last.goal] ?? last.goal) })
       : t("Nach Krafttraining zuletzt jetzt Ausdauer – das ergänzt sich gut und belastet die Muskulatur anders."));
-    if (last7.length >= 5 && w.intensity !== "locker") context.push(t("Schon {n} Einheiten diese Woche – achte auf Schlaf und Tagesform; „Locker“ ist heute eine gute Option.", { n: last7.length }));
-  } else context.push(t("Dein erstes Training in Kineo – die Gewichte sind vorsichtig angesetzt. Nach dieser Einheit passt der Coach sie an deine echten Werte an."));
+    if (last7.length >= 5 && w.intensity !== "locker") context.push(t("Schon {n} Workouts diese Woche – achte auf Schlaf und Tagesform; „Locker“ ist heute eine gute Option.", { n: last7.length }));
+  } else context.push(t("Dein erstes Training in Kineo – die Gewichte sind vorsichtig angesetzt. Nach diesem Workout passt der Coach sie an deine echten Werte an."));
 
   /* ── Wochenvolumen je Muskel ── */
   const muscles = todayM.slice(0, 5).map((m) => ({ m, label: mu(m), today: Math.round(today[m]), week: Math.round(week[m] ?? 0) }));
@@ -62,7 +62,7 @@ export function explainWorkout(w: Workout, sessions: GymSession[]): WhyResult {
     const low = muscles.filter((x) => x.week + x.today < 10).map((x) => x.label);
     const ok = muscles.filter((x) => x.week + x.today >= 10 && x.week + x.today <= 20).map((x) => x.label);
     if (ok.length) context.push(t(ok.length > 1 ? "Mit heute kommen {m} auf 10–20 harte Sätze pro Woche – der Bereich, in dem Muskelaufbau am verlässlichsten wirkt." : "Mit heute kommt {m} auf 10–20 harte Sätze pro Woche – der Bereich, in dem Muskelaufbau am verlässlichsten wirkt.", { m: list(ok) }));
-    if (low.length && sessions.length) context.push(t(low.length > 1 ? "{m} bleiben diese Woche auch mit heute unter 10 Sätzen – eine weitere Einheit mit diesem Schwerpunkt lohnt sich." : "{m} bleibt diese Woche auch mit heute unter 10 Sätzen – eine weitere Einheit mit diesem Schwerpunkt lohnt sich.", { m: list(low) }));
+    if (low.length && sessions.length) context.push(t(low.length > 1 ? "{m} bleiben diese Woche auch mit heute unter 10 Sätzen – eine weitere Workout mit diesem Schwerpunkt lohnt sich." : "{m} bleibt diese Woche auch mit heute unter 10 Sätzen – eine weitere Workout mit diesem Schwerpunkt lohnt sich.", { m: list(low) }));
   }
 
   /* ── Studienlage je Ziel ── */
@@ -105,6 +105,6 @@ export function explainWorkout(w: Workout, sessions: GymSession[]): WhyResult {
   if (w.goal === "core") benefits.push(t("Stärkerer Rumpf: stabiler Rücken bei schweren Übungen und sichtbarere Bauchmuskeln bei niedrigem Körperfett."));
   if (w.goal === "mobil") benefits.push(t("Mehr Bewegungsfreiheit in Hüfte, Wirbelsäule und Schultern – und spürbar lockerere Muskeln nach Training oder langem Sitzen."));
   if (w.goal !== "mobil") benefits.push(t("Regelmäßiges Krafttraining ist – unabhängig vom Ausdauertraining – mit einem geringeren Risiko für Herz-Kreislauf-Erkrankungen verbunden und stärkt Knochen und Sehnen."));
-  if (hasMob || hasStretchCool) benefits.push(t("Mobilisieren und Dehnen rundet die Einheit ab – du bleibst beweglich, obwohl du stärker wirst."));
+  if (hasMob || hasStretchCool) benefits.push(t("Mobilisieren und Dehnen rundet das Workout ab – du bleibst beweglich, obwohl du stärker wirst."));
   return { context, evidence, benefits, muscles };
 }

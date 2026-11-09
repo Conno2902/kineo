@@ -103,19 +103,19 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
 
   // ── Start / Wiedereinstieg ──
   if (!S.length) {
-    recs.push({ id: "start", area: "start", prio: 1, what: t("Starte mit 2–3 Ganzkörper-Einheiten pro Woche"),
+    recs.push({ id: "start", area: "start", prio: 1, what: t("Starte mit 2–3 Ganzkörper-Workouts pro Woche"),
       why: t("Am Anfang bringt die Häufigkeit am meisten: Jede Muskelgruppe 2× pro Woche, saubere Technik, Gewichte, die sich nach 2–3 Wiederholungen Reserve anfühlen."),
-      how: t("45–60 Min Ganzkörper mit Grundübungen, 2–3 Sätze je Übung, RIR 2–3. Trage Gewicht und Wiederholungen ein – ab der zweiten Einheit schlägt Kineo dir Gewichte vor."),
+      how: t("45–60 Min Ganzkörper mit Grundübungen, 2–3 Sätze je Übung, RIR 2–3. Trage Gewicht und Wiederholungen ein – ab dem zweiten Workout schlägt Kineo dir Gewichte vor."),
       when: t("Diese Woche"), src: src.vol, action: { kind: "train", goal: "aufbau", focus: "ganz", minutes: 45 }, check: { k: "sessions", min: 2 } });
   } else if (daysSince != null && daysSince >= 10) {
     recs.push({ id: "comeback", area: "erholung", prio: 1, what: t("Wiedereinstieg: eine Woche mit weniger Umfang"),
-      why: t("Deine letzte Einheit ist {d} Tage her. Kraft bleibt einige Wochen gut erhalten, Sehnen und Gelenke brauchen aber kurz, um sich wieder an Last zu gewöhnen.", { d: Math.round(daysSince) }),
-      how: t("2 Einheiten mit etwa 2/3 der Sätze und 1–2 Wiederholungen mehr in Reserve. Danach wieder normal."),
-      when: t("Nächste Einheit"), src: src.deload, action: { kind: "train", goal: STRENGTH.includes(goal) ? goal : "aufbau", focus: "ganz", minutes: 45 }, check: { k: "sessions", min: 2 } });
+      why: t("Dein letztes Workout ist {d} Tage her. Kraft bleibt einige Wochen gut erhalten, Sehnen und Gelenke brauchen aber kurz, um sich wieder an Last zu gewöhnen.", { d: Math.round(daysSince) }),
+      how: t("2 Workouts mit etwa 2/3 der Sätze und 1–2 Wiederholungen mehr in Reserve. Danach wieder normal."),
+      when: t("Nächstes Workout"), src: src.deload, action: { kind: "train", goal: STRENGTH.includes(goal) ? goal : "aufbau", focus: "ganz", minutes: 45 }, check: { k: "sessions", min: 2 } });
   }
 
   // ── Tagesform ──
-  if (ready?.level === "niedrig") recs.push({ id: "ready-low", area: "erholung", prio: 1, what: t("Heute locker: Mobility oder kurze Einheit"),
+  if (ready?.level === "niedrig") recs.push({ id: "ready-low", area: "erholung", prio: 1, what: t("Heute locker: Mobility oder kurzes Workout"),
     why: t("Du hast deine Tagesform als niedrig eingeschätzt. Schlaf und Erholung sind die Basis für Fortschritt – ein harter Reiz bringt heute wenig."),
     how: t("20–30 Min Mobility oder lockeres Ganzkörpertraining mit RIR 3–4. Hartes Training auf morgen schieben."),
     when: t("Heute"), src: src.deload, action: { kind: "train", goal: "mobil", variant: "regeneration", minutes: 30 } });
@@ -133,13 +133,13 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
     const miss = effTarget - curSessions.length;
     const tight = miss > daysLeft / 1.6;
     const late = miss > daysLeft;
-    if (late) recs.push({ id: "freq", area: "frequenz", prio: 3, what: t("Diese Woche fehlen {n} Einheiten – kein Stress", { n: miss }),
-      why: t("Für dein Ziel „{g}“ sind {n} Einheiten pro Woche sinnvoll. Entscheidend ist der Schnitt über mehrere Wochen, nicht eine einzelne Woche.", { g: t(GOAL_LABEL_SAFE[goal]), n: effTarget }),
-      how: t("Nicht mit Doppel-Einheiten nachholen. Heute höchstens eine Einheit, nächste Woche normal weiter – trag dir die Termine am besten gleich ein."),
+    if (late) recs.push({ id: "freq", area: "frequenz", prio: 3, what: t("Diese Woche fehlen {n} Workouts – kein Stress", { n: miss }),
+      why: t("Für dein Ziel „{g}“ sind {n} Workouts pro Woche sinnvoll. Entscheidend ist der Schnitt über mehrere Wochen, nicht eine einzelne Woche.", { g: t(GOAL_LABEL_SAFE[goal]), n: effTarget }),
+      how: t("Nicht mit Doppel-Workouts nachholen. Heute höchstens ein Workout, nächste Woche normal weiter – trag dir die Termine am besten gleich ein."),
       when: daysLeft === 1 ? t("Heute") : t("Bis Sonntag"), src: src.vol, check: { k: "sessions", min: effTarget } });
-    else recs.push({ id: "freq", area: "frequenz", prio: tight ? 2 : 3, what: miss === 1 ? t("Noch 1 Einheit bis Sonntag") : t("Noch {n} Einheiten bis Sonntag", { n: miss }),
-      why: t("Für dein Ziel „{g}“ sind {n} Einheiten pro Woche sinnvoll – so trainierst du jede Muskelgruppe etwa 2× pro Woche.", { g: t(GOAL_LABEL_SAFE[goal]), n: effTarget }),
-      how: tight ? t("Wenig Zeit? Lieber 2 kürzere Einheiten (30 Min) als eine ausfallen lassen – zwischen zwei Einheiten für dieselben Muskeln etwa 48 Std.") : t("Verteile die Einheiten mit einem Ruhetag dazwischen – den Plan unten kannst du direkt starten."),
+    else recs.push({ id: "freq", area: "frequenz", prio: tight ? 2 : 3, what: miss === 1 ? t("Noch 1 Workout bis Sonntag") : t("Noch {n} Workouts bis Sonntag", { n: miss }),
+      why: t("Für dein Ziel „{g}“ sind {n} Workouts pro Woche sinnvoll – so trainierst du jede Muskelgruppe etwa 2× pro Woche.", { g: t(GOAL_LABEL_SAFE[goal]), n: effTarget }),
+      how: tight ? t("Wenig Zeit? Lieber 2 kürzere Workouts (30 Min) als eine ausfallen lassen – zwischen zwei Workouts für dieselben Muskeln etwa 48 Std.") : t("Verteile die Workouts mit einem Ruhetag dazwischen – den Plan unten kannst du direkt starten."),
       when: daysLeft === 1 ? t("Heute") : tight ? t("Heute oder morgen") : t("Diese Woche"), src: src.vol, check: { k: "sessions", min: effTarget } });
   }
 
@@ -159,8 +159,8 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
       const ex = ms.slice(0, 2);
       recs.push({ id: `vol-${focus}`, area: "volumen", prio: 2, what: t("Mehr Sätze für {m}", { m: list(ex) }),
         why: t("Ø {v} harte Sätze pro Woche – Ziel sind mindestens {t}. Unter etwa 10 Sätzen wächst ein Muskel messbar langsamer.", { v: r1(Math.min(...ex.map((m) => avgs[m]))), t: tgt }),
-        how: t("+3–4 Sätze pro Woche, verteilt auf 2 Einheiten. Am einfachsten: eine Einheit mit Schwerpunkt „{f}“ einplanen.", { f: t(FOCUS_SAFE[focus]) }),
-        when: t("Nächste Einheit"), src: src.vol, action: { kind: "train", goal: goal === "kraft" ? "kraft" : "aufbau", focus }, check: { k: "muscle", m: ex, min: tgt } });
+        how: t("+3–4 Sätze pro Woche, verteilt auf 2 Workouts. Am einfachsten: ein Workout mit Schwerpunkt „{f}“ einplanen.", { f: t(FOCUS_SAFE[focus]) }),
+        when: t("Nächstes Workout"), src: src.vol, action: { kind: "train", goal: goal === "kraft" ? "kraft" : "aufbau", focus }, check: { k: "muscle", m: ex, min: tgt } });
     });
     const high = MAJOR.filter((m) => avgs[m] > 22);
     if (high.length) recs.push({ id: "vol-high", area: "volumen", prio: 3, what: t("Weniger ist hier mehr: {m}", { m: list(high.slice(0, 2)) }),
@@ -170,7 +170,7 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
     const push = avgs.brust + avgs.schultern * 0.5, pull = avgs.ruecken;
     if (push >= 6 && pull < push / 1.4) recs.push({ id: "balance", area: "balance", prio: 2, what: t("Mehr ziehen als drücken"),
       why: t("Du machst deutlich mehr Druck- als Zugübungen (≈ {a} zu {b} Sätze). Ein Verhältnis von mindestens 1 : 1 schützt Schultern und Haltung – gerade bei viel Sitzen.", { a: r1(push), b: r1(pull) }),
-      how: t("Je Einheit 1–2 Zugübungen ergänzen (Rudern, Latziehen, Face Pulls) oder eine Einheit „Ziehen“."), when: t("Diese Woche"), src: src.vol,
+      how: t("Je Workout 1–2 Zugübungen ergänzen (Rudern, Latziehen, Face Pulls) oder ein Workout „Ziehen“."), when: t("Diese Woche"), src: src.vol,
       action: { kind: "train", goal: goal === "kraft" ? "kraft" : "aufbau", focus: "pull" }, check: { k: "muscle", m: ["ruecken"], min: Math.ceil(push) } });
   }
 
@@ -179,7 +179,7 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
     const ex = gById(f.id); if (!ex) return;
     recs.push({ id: `ex-${f.id}`, area: "fortschritt", prio: f.trend.kind === "rueckgang" ? 2 : 3,
       what: t(f.trend.kind === "plateau" ? "{e}: Plateau durchbrechen" : "{e}: Rückgang stoppen", { e: getLang() === "en" ? ex.en : ex.de }),
-      why: f.trend.text, how: f.trend.advice ?? "", when: t("Nächste Einheit mit dieser Übung"), src: src.deload, check: { k: "ex", id: f.id } });
+      why: f.trend.text, how: f.trend.advice ?? "", when: t("Nächstes Workout mit dieser Übung"), src: src.deload, check: { k: "ex", id: f.id } });
   });
   const rising = trackedExercises(S).slice(0, 8).map(({ id }) => ({ id, tr: exTrend(exHistory(id, S), mainMetric(gById(id))) })).filter((x) => x.tr.kind === "steigend" && (x.tr.pct ?? 0) > 0);
   if (rising.length) {
@@ -195,19 +195,19 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
   const coreWeak = (lastTest?.results.core?.score ?? 5) <= 3;
   if (S.length && (goal === "core" || coreWeak) && six.week < 2) recs.push({ id: "core", area: "core", prio: goal === "core" ? 1 : 2,
     what: t("Sixpack-Programm: noch {n}× diese Woche", { n: 2 - six.week }),
-    why: t("Bauchmuskeln wachsen wie jeder andere Muskel durch Spannung und Volumen – 2–3 Einheiten pro Woche. Sichtbar werden sie aber erst über einen niedrigen Körperfettanteil; punktuelles Fettverbrennen gibt es nicht."),
+    why: t("Bauchmuskeln wachsen wie jeder andere Muskel durch Spannung und Volumen – 2–3 Workouts pro Woche. Sichtbar werden sie aber erst über einen niedrigen Körperfettanteil; punktuelles Fettverbrennen gibt es nicht."),
     how: t("25–30 Min Sixpack-Supersätze oder den Bauch-Finisher an dein Krafttraining hängen. Taille alle 2 Wochen messen."),
     when: t("Diese Woche"), src: src.core, action: { kind: "train", goal: "core", variant: "sixpack", minutes: 30 }, check: { k: "sessions", min: 2, goals: ["core"] } });
   else if (S.length >= 3 && strengthy && avg("rumpf") < 4 && !gym.prefs.absFinisher) recs.push({ id: "finisher", area: "core", prio: 3, what: t("Bauch-Finisher anhängen"),
     why: t("Dein Rumpf bekommt kaum direkte Arbeit (Ø {v} Sätze pro Woche). Ein starker Rumpf hilft bei Kniebeuge, Kreuzheben und im Alltag.", { v: r1(avg("rumpf")) }),
-    how: t("Schalte den Bauch-Finisher ein: 2 Supersätze am Ende, etwa 7 Minuten."), when: t("Nächste Einheit"), src: src.core, action: { kind: "finisher" }, check: { k: "muscle", m: ["rumpf"], min: 4 } });
+    how: t("Schalte den Bauch-Finisher ein: 2 Supersätze am Ende, etwa 7 Minuten."), when: t("Nächstes Workout"), src: src.core, action: { kind: "finisher" }, check: { k: "muscle", m: ["rumpf"], min: 4 } });
 
   // ── Mobility ──
   const mob14 = S.filter((s) => s.goal === "mobil" && nowMs - new Date(s.at).getTime() <= 14 * DAY).length;
   const flexWeak = (lastTest?.results.beweglich?.score ?? 5) <= 3;
   if (S.length >= 3 && goal !== "mobil" && (mob14 === 0 || (flexWeak && mob14 < 3))) recs.push({ id: "mobil", area: "mobil", prio: flexWeak ? 2 : 3,
     what: flexWeak ? t("Beweglichkeit gezielt verbessern: 2–3× Mobility") : t("1× pro Woche Mobility"),
-    why: flexWeak ? t("Im Leistungs-Check war die Beweglichkeit eine deiner Schwachstellen. Regelmäßiges Dehnen verbessert sie nach etwa 4–6 Wochen spürbar.") : t("In den letzten 14 Tagen keine Mobility-Einheit. Bewegliche Hüften und Schultern verbessern Technik und Bewegungsumfang bei den Grundübungen."),
+    why: flexWeak ? t("Im Leistungs-Check war die Beweglichkeit eine deiner Schwachstellen. Regelmäßiges Dehnen verbessert sie nach etwa 4–6 Wochen spürbar.") : t("In den letzten 14 Tagen kein Mobility-Workout. Bewegliche Hüften und Schultern verbessern Technik und Bewegungsumfang bei den Grundübungen."),
     how: t("20–30 Min, gern an trainingsfreien Tagen oder direkt nach dem Krafttraining. Statisch dehnen nach dem Training, vorher nur dynamisch."),
     when: t("An einem trainingsfreien Tag"), src: src.mob, action: { kind: "train", goal: "mobil", variant: flexWeak ? "huefte" : "flow", minutes: 30 }, check: { k: "sessions", min: 1, goals: ["mobil"] } });
 
@@ -252,7 +252,7 @@ export function coach({ gym, now = new Date() }: CoachInput): CoachResult {
 
   recs.sort((a, b) => a.prio - b.prio);
   const done = plan.filter((p) => p.done && p.goal !== "mobil").length;
-  const headline = !S.length ? t("Los geht’s – der Coach lernt mit jeder Einheit dazu.")
+  const headline = !S.length ? t("Los geht’s – der Coach lernt mit jedem Workout dazu.")
     : deload ? t("Diese Woche: Erholung hat Vorrang.")
     : open.length === 0 ? t("Wochenplan erfüllt – stark!")
     : next ? t("Als Nächstes: {l}", { l: next.label }) : t("Weiter so.");

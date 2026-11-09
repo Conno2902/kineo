@@ -14,7 +14,7 @@ const HARD: { v: AbsHard; label: string; desc: string; heat: number }[] = [
   { v: "extrem", label: "Extrem", desc: "bis zum Versagen · 30 s · Drop-Satz", heat: 4 },
 ];
 const LEVEL: { v: 0 | 1 | 2 | 3; label: string; desc: string }[] = [
-  { v: 0, label: "Automatisch", desc: "wächst mit deinen Einheiten" },
+  { v: 0, label: "Automatisch", desc: "wächst mit deinen Workouts" },
   { v: 1, label: "Einsteiger", desc: "Crunch, Dead Bug, Unterarmstütz" },
   { v: 2, label: "Fortgeschritten", desc: "Beinsenken, Gewicht, Hollow" },
   { v: 3, label: "Profi", desc: "V-Ups, Hollow Rocks, Toes to Bar" },

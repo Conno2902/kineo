@@ -1,10 +1,9 @@
 // „Mein Studio“: gemeinsame Einstellungen fürs Training (vorhandene Gewichte, Ergometer-Werte, Gesundheits-Check).
 // Liegt im Profil, damit Planen und Start im Studio schlank bleiben; der Gesundheits-Check wird auch vor dem ersten Training abgefragt.
-import { VoiceSettings } from "@/components/training/voice-settings";
 import { AreaLook } from "@/components/studio-look-settings";
 import { useAppearance } from "@/lib/appearance";
 import { useEffect, useState } from "react";
-import { Check, EyeOff, HeartPulse, Music, Undo2 } from "lucide-react";
+import { Check, EyeOff, HeartPulse, Music, Undo2, Volume2 } from "lucide-react";
 import { gById } from "@/data/gym";
 import { gName } from "@/components/training/training-shared";
 import { Input } from "@/components/ui/input";
@@ -27,9 +26,13 @@ export function StudioSettings({ gym, setGym }: { gym: GymStore; setGym: (fn: (g
     <div className="space-y-4">
       <StudioProfile value={gym.studio} onChange={(st) => setGym((g) => ({ ...g, studio: st }))} />
       <MusicField value={gym.studio?.music} onChange={(music) => setGym((g) => ({ ...g, studio: { ...studioOf(g.studio), music } }))} />
-      <Panel className="space-y-3 p-5">
-        <p className="text-sm font-semibold">{t("Coach-Stimme im Training")}</p>
-        <VoiceSettings />
+      <Panel className="flex flex-wrap items-center gap-3 p-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Volume2 className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">{t("Coach-Stimme & Ansagen")}</p>
+          <p className="text-xs text-foreground/70">{t("Stimme, Tempo und wie viel der Coach spricht stellst du an einer Stelle ein – im Profil, gültig für Büro und Studio. Im Workout erreichst du sie zusätzlich über das Zahnrad.")}</p>
+        </div>
+        <Button variant="outline" className="h-11" onClick={() => window.dispatchEvent(new CustomEvent("kineo:profil", { detail: "prof-coach" }))}>{t("Im Profil einstellen")}</Button>
       </Panel>
       <StudioLookPanel />
       <Panel className="space-y-4 p-5">
@@ -123,7 +126,7 @@ export function HealthCheck({ open, onOpenChange, health, onSave }: { open: bool
         </ol>
         {flags && (
           <div className="space-y-2 rounded-xl border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 p-3 text-sm">
-            <p>{t("Mindestens eine Antwort ist „Ja“. Bitte kläre vor intensivem Training ärztlich ab, was für dich passt. Bis dahin schlägt Kineo nur lockere Einheiten vor.")}</p>
+            <p>{t("Mindestens eine Antwort ist „Ja“. Bitte kläre vor intensivem Training ärztlich ab, was für dich passt. Bis dahin schlägt Kineo nur lockere Workouts vor.")}</p>
             <div className="flex items-start gap-2"><Switch id="hc-ok" checked={cleared} onCheckedChange={setCleared} /><Label htmlFor="hc-ok">{t("Ich habe eine ärztliche Freigabe für intensives Training.")}</Label></div>
           </div>
         )}

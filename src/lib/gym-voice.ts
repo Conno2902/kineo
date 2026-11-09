@@ -84,7 +84,7 @@ export function introText(it: WItem, idx: number, total: number, o: { first: boo
     return parts.join(" ");
   }
   if (!o.first && idx === total - 1 && total >= 3) parts.push(pick("lastEx", [t("Letzte Übung. Nochmal alles geben."), t("Endspurt – die letzte Übung.")]));
-  else if (!o.first && total >= 5 && idx === Math.floor(total / 2)) parts.push(pick("half", [t("Halbzeit im Training – läuft richtig gut."), t("Die Hälfte ist geschafft.")]));
+  else if (!o.first && total >= 5 && idx === Math.floor(total / 2)) parts.push(pick("half", [t("Halbzeit im Workout – läuft richtig gut."), t("Die Hälfte ist geschafft.")]));
   parts.push((o.blocks ? t("Block {a} von {b}:", { a: idx + 1, b: total }) : t("Übung {a} von {b}:", { a: idx + 1, b: total })) + " " + describeItem(it, { note: o.note, withCue: o.talk !== "knapp" && !o.known }));
   if (it.kind === "timed") parts.push(t("Tippe auf Start, wenn du bereit bist."));
   return parts.join(" ");

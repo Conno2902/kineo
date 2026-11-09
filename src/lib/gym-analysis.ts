@@ -106,7 +106,7 @@ export const volumeZone = (sets: number) => (sets < 0.5 ? "keine" : sets < 10 ? 
 /** CSV (Semikolon, Excel-tauglich) aller Arbeits- und Aufwärmsätze. */
 export function toCsv(sessions: GymSession[]) {
   const esc = (v: string | number | null | undefined) => { const s = v == null ? "" : String(v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [["Datum", "Einheit", "Ziel", "Übung", "Satz", "Aufwärmen", "Gewicht kg", "Wdh./s/m", "RIR", "e1RM", "RPE Einheit"].join(";")];
+  const rows = [["Datum", "Workout", "Ziel", "Übung", "Satz", "Aufwärmen", "Gewicht kg", "Wdh./s/m", "RIR", "e1RM", "RPE Einheit"].join(";")];
   sessions.forEach((s) => s.items.forEach((it) => {
     const ex = gById(it.exId);
     it.sets.filter((q) => q.done).forEach((q, k) => rows.push([s.at.slice(0, 10), s.title, s.goal, ex?.de ?? it.exId, k + 1, q.warm ? "ja" : "", q.kg ?? "", q.reps ?? "", q.rir ?? "",

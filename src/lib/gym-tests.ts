@@ -91,7 +91,7 @@ export function testAdvice(a: Assessment): { id: TestId; text: string; goal?: GG
     push: { text: "Drücken: Liegestütze, Bank- und Schulterdrücken 2× pro Woche – Schwerpunkt „Drücken“ im Muskelaufbau.", goal: "aufbau" },
     pull: { text: "Ziehen: Latziehen, Rudern und Klimmzug-Varianten (auch mit Band) 2× pro Woche.", goal: "aufbau" },
     core: { text: "Rumpf: das Sixpack-Programm 2–3× pro Woche oder den Bauch-Finisher anhängen.", goal: "core", variant: "sixpack" },
-    ausdauer: { text: "Ausdauer: 1–2× pro Woche HIIT (z. B. 4 × 4 Min) plus lockere Einheiten – verbessert die VO2max am stärksten.", goal: "hiit" },
+    ausdauer: { text: "Ausdauer: 1–2× pro Woche HIIT (z. B. 4 × 4 Min) plus lockere Workouts – verbessert die VO2max am stärksten.", goal: "hiit" },
     beweglich: { text: "Beweglichkeit: Mobility „Hüfte & Beine“ 2–3× pro Woche – nach 4–6 Wochen spürbar.", goal: "mobil", variant: "huefte" },
   };
   return (Object.entries(a.results) as [TestId, TestResult][]).filter(([, r]) => r.score <= 3).sort((x, y) => x[1].score - y[1].score).slice(0, 3)

@@ -14,13 +14,15 @@ const AUTO = "__auto";
 const isIOS = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isAndroid = () => typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
 
-export function VoiceSettings({ onCoach, onSound }: { onCoach?: (v: boolean) => void; onSound?: (v: boolean) => void }) {
+/** everywhere: im Profil – zeigt zusätzlich den Schalter für die Büro-Sprachansage. onChange: nach jeder Änderung (z. B. Kurzstatus aktualisieren). */
+export function VoiceSettings({ onCoach, onSound, everywhere, onChange }: { onCoach?: (v: boolean) => void; onSound?: (v: boolean) => void; everywhere?: boolean; onChange?: () => void }) {
   const [voices, setVoices] = useState<VoiceOpt[]>([]);
   const [uri, setUri] = useState(getVoicePref() || AUTO);
   const [rate, setRate] = useState(getRatePref());
   const [talk, setTalk] = useState<Talk>(talkLevel);
   const [coach, setCoach] = useState(coachOn);
   const [snd, setSnd] = useState(soundOn);
+  const [office, setOffice] = useState(() => localStorage.getItem("movelet:voice") !== "0");
   useEffect(() => onVoicesReady(() => setVoices(listVoices())), []);
   const best = voices[0];
   const current = uri === AUTO ? best : voices.find((v) => v.uri === uri) ?? best;
@@ -31,17 +33,23 @@ export function VoiceSettings({ onCoach, onSound }: { onCoach?: (v: boolean) => 
 
   return (
     <div className="space-y-4">
+      {everywhere && (
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="vs-office" className="text-sm">{t("Sprachansage in Büro-Pausen")}<span className="block text-xs font-normal text-foreground/65">{t("Liest Übung und Anleitung vor.")}</span></Label>
+          <Switch id="vs-office" checked={office} onCheckedChange={(v) => { setOffice(v); localStorage.setItem("movelet:voice", v ? "1" : "0"); if (!v) stopSpeaking(); onChange?.(); }} />
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="vs-coach" className="text-sm">{t("Coach-Stimme")}</Label>
-        <Switch id="vs-coach" checked={coach} onCheckedChange={(v) => { setCoach(v); setPref("movelet:gymCoach", v); onCoach?.(v); if (!v) stopSpeaking(); }} />
+        <Label htmlFor="vs-coach" className="text-sm">{everywhere ? t("Coach-Stimme im Studio") : t("Coach-Stimme")}{everywhere && <span className="block text-xs font-normal text-foreground/65">{t("Sagt Sätze, Gewichte, Seitenwechsel und Pausen an.")}</span>}</Label>
+        <Switch id="vs-coach" checked={coach} onCheckedChange={(v) => { setCoach(v); setPref("movelet:gymCoach", v); onCoach?.(v); if (!v) stopSpeaking(); onChange?.(); }} />
       </div>
       <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="vs-sound" className="text-sm">{t("Signaltöne")}</Label>
-        <Switch id="vs-sound" checked={snd} onCheckedChange={(v) => { setSnd(v); setPref("movelet:sound", v); onSound?.(v); }} />
+        <Label htmlFor="vs-sound" className="text-sm">{t("Signaltöne")}{everywhere && <span className="block text-xs font-normal text-foreground/65">{t("3-2-1-Töne vor jedem Wechsel, in Büro und Studio.")}</span>}</Label>
+        <Switch id="vs-sound" checked={snd} onCheckedChange={(v) => { setSnd(v); setPref("movelet:sound", v); onSound?.(v); onChange?.(); }} />
       </div>
-      {coach && (
+      {(coach || (everywhere && office)) && (
         <>
-          <Segmented label={t("Wie viel spricht der Coach?")} value={talk} onChange={(v) => { setTalk(v); setTalkLevel(v); }}
+          <Segmented label={t("Wie viel spricht der Coach?")} value={talk} onChange={(v) => { setTalk(v); setTalkLevel(v); onChange?.(); }}
             options={[{ value: "knapp", label: t("Knapp") }, { value: "normal", label: t("Normal") }, { value: "viel", label: t("Viel") }]} />
           <p className="-mt-2 text-xs text-foreground/70">
             {talk === "knapp" ? t("Nur das Nötigste: Übung, Satz, Gewicht, Pausenende. Keine Tipps, keine Motivation.") : talk === "normal" ? t("Dazu ein Technik- oder Atemtipp mitten im Satz und in der Pause ein Ausblick auf das, was kommt.") : t("Dazu Motivation an den harten Stellen (letzte Wiederholungen, letzte 10 Sekunden), Wissen zur Übung und Erholungstipps in jeder Pause.")}

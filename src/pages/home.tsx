@@ -18,7 +18,9 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import type { View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
-import { talkLevel, setTalkLevel, type Talk } from "@/components/training/training-shared";
+import { coachOn, talkLevel } from "@/components/training/training-shared";
+import { VoiceSettings } from "@/components/training/voice-settings";
+import { personOf } from "@/lib/person";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { B_MOTTOS, S_MOTTOS, bueroForcesDark, useAppearance } from "@/lib/appearance";
@@ -41,7 +43,7 @@ import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
-import { Briefcase, CalendarDays, LineChart } from "lucide-react";
+import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
 /** Nachladen mit Wiederholung: Im Studio bricht der Empfang oft kurz weg – dann einfach erneut versuchen, sobald wieder Netz da ist. */
@@ -364,7 +366,7 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
             <Panel className="p-5 text-[15px] leading-relaxed">
               <p className="mb-3 flex items-center gap-2 font-medium"><Info className="size-4 text-primary" aria-hidden="true" />{tr("Bevor du startest")}</p>
               <p>{tr("Kineo bietet sanfte Bewegungspausen für gesunde Erwachsene. Es ersetzt keine ärztliche oder physiotherapeutische Beratung.")}</p>
-              <p className="mt-2">{tr("Starte keine Routine bei akuten Schmerzen, Fieber, frischen Verletzungen oder wenn dir ärztlich von Bewegung abgeraten wurde.")}</p>
+              <p className="mt-2">{tr("Starte keine Bewegungspause bei akuten Schmerzen, Fieber, frischen Verletzungen oder wenn dir ärztlich von Bewegung abgeraten wurde.")}</p>
               <p className="mt-2">{tr("Brich sofort ab bei Schmerz, Schwindel, Atemnot, Druck in der Brust, Taubheit oder Kribbeln. Lass anhaltende Beschwerden ärztlich abklären.")}</p>
             </Panel>
             <Button size="lg" className="h-12 px-6 text-base" onClick={() => setStep(1)}>{tr("Verstanden")}</Button>
@@ -402,7 +404,7 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="lg" onClick={() => setStep(1)}>{tr("Zurück")}</Button>
-              <Button size="lg" onClick={() => onDone(p, true)}><Play aria-hidden="true" />{tr("3-Minuten-Routine starten")}</Button>
+              <Button size="lg" onClick={() => onDone(p, true)}><Play aria-hidden="true" />{tr("3-Minuten-Pause starten")}</Button>
               <Button variant="ghost" size="lg" onClick={() => onDone(p, false)}>{tr("Später")}</Button>
             </div>
           </section>
@@ -612,12 +614,12 @@ function Player({
   const seated = seatedFor(item.ex, posMode, item.pos);
   const phaseTotal = phase === "work" ? item.secs : item.transition;
   return (
-    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex h-[100dvh] flex-col outline-none lg:h-auto lg:min-h-dvh" aria-label={tr("Routine-Player")}>
+    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex h-[100dvh] flex-col outline-none lg:h-auto lg:min-h-dvh" aria-label={tr("Pausen-Player")}>
       {/* Kopfleiste */}
       <header className="flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:gap-4 md:px-6 md:pt-4">
         <Button variant="ghost" className="h-11 px-2.5 md:px-4" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape" aria-label={tr("Beenden")}><X aria-hidden="true" /><span className="hidden md:inline">{tr("Beenden")}</span></Button>
         <div className="min-w-0 flex-1">
-          <div className="flex gap-1" role="progressbar" aria-label={tr("Fortschritt der Routine")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.max(0, elapsed) / total) * 100)}>
+          <div className="flex gap-1" role="progressbar" aria-label={tr("Fortschritt der Pause")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((Math.max(0, elapsed) / total) * 100)}>
             {r.items.map((x, k) => {
               const fill = k < idx ? 1 : k > idx ? 0 : phase === "transition" ? 0 : Math.min(1, (x.secs - left) / x.secs);
               return (
@@ -778,7 +780,7 @@ function Player({
             <>
               <DialogHeader>
                 <DialogTitle>{tr("Brich die Übung ab. Was spürst du?")}</DialogTitle>
-                <DialogDescription>{tr("Die Routine ist pausiert.")}</DialogDescription>
+                <DialogDescription>{tr("Die Pause ist angehalten.")}</DialogDescription>
               </DialogHeader>
               <div className="grid gap-2">
                 <Button variant="outline" className="h-11 justify-start" onClick={() => pickSymptom("atemnot")}>{tr("Atemnot oder Druck in der Brust")}</Button>
@@ -796,7 +798,7 @@ function Player({
               </DialogHeader>
               <p className="text-sm">{tr("Wenn Beschwerden anhalten oder wiederkehren, lass sie ärztlich oder physiotherapeutisch abklären.")}</p>
               <DialogFooter className="gap-2 sm:gap-2">
-                <Button variant="outline" onClick={() => { setComplaintOpen(false); onFinish(r, false, { symptom: afterComplaint, ex: item.ex }); }}>{tr("Routine beenden")}</Button>
+                <Button variant="outline" onClick={() => { setComplaintOpen(false); onFinish(r, false, { symptom: afterComplaint, ex: item.ex }); }}>{tr("Pause beenden")}</Button>
                 <Button onClick={() => {
                   const alt = alternative(r, idx, { ...input, blocked: [...input.blocked, item.ex.id] }, true);
                   setComplaintOpen(false); setAfterComplaint(null);
@@ -831,14 +833,14 @@ function Feedback({ routine, completed, complaint, onSave }: {
       <Panel className="space-y-7 p-6 md:p-8">
         {urgent ? (
           <div role="alert" className="rounded-xl border border-danger-fg/70 bg-danger-bg p-5">
-            <h1 ref={h} tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold outline-none"><AlertTriangle className="size-5" aria-hidden="true" />{tr("Routine beendet")}</h1>
+            <h1 ref={h} tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold outline-none"><AlertTriangle className="size-5" aria-hidden="true" />{tr("Bewegungspause beendet")}</h1>
             <p className="mt-2">{tr("Setz oder leg dich hin und atme ruhig. Wenn die Beschwerden stark sind oder nicht nachlassen, ruf")} <strong>112</strong> {tr("oder hol ärztliche Hilfe.")}</p>
-            <p className="mt-2 text-sm">{tr("Heute schlagen wir dir keine weiteren Routinen vor.")}</p>
+            <p className="mt-2 text-sm">{tr("Heute schlagen wir dir keine weiteren Pausen vor.")}</p>
           </div>
         ) : (
           <div className="flex items-center gap-5">
             <div className="relative">{completed && <Celebration />}<RingTimer left={completed ? 1 : 0.5} total={1} size={96}><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[10px] uppercase tracking-[0.16em]">{tr("Min")}</span></RingTimer></div>
-            <h1 ref={h} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{completed ? tr("Geschafft.") : tr("Routine beendet")}</h1>
+            <h1 ref={h} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{completed ? tr("Geschafft.") : tr("Bewegungspause beendet")}</h1>
           </div>
         )}
         {complaint && !urgent && <p className="text-sm">{tr("„{name}“ ist vorsorglich gesperrt. Bei anhaltenden Beschwerden lass sie ärztlich abklären.", { name: exName(complaint.ex) })}</p>}
@@ -846,7 +848,7 @@ function Feedback({ routine, completed, complaint, onSave }: {
           <>
             <Segmented label={tr("Wie fühlst du dich jetzt im Vergleich zu vorher?")} value={effect} onChange={setEffect}
               options={[{ value: "mueder", label: tr("Müder") }, { value: "gleich", label: tr("Gleich") }, { value: "frischer", label: tr("Frischer") }]} />
-            <Segmented label={tr("Wie passend war die Routine?")} value={fit} onChange={setFit}
+            <Segmented label={tr("Wie passend war die Pause?")} value={fit} onChange={setFit}
               options={[{ value: "nein", label: tr("Nicht passend") }, { value: "teils", label: tr("Teils") }, { value: "ja", label: tr("Passend") }]} />
             <Segmented label={tr("Wie war die Intensität?")} value={intensity} onChange={setIntensity}
               options={[{ value: "zu leicht", label: tr("Zu leicht") }, { value: "passend", label: tr("Passend") }, { value: "zu viel", label: tr("Zu viel") }]} />
@@ -980,7 +982,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                 <Button variant="outline" size="sm" aria-pressed={favorites.includes(ex.id)} onClick={() => onToggleFav(ex.id)} className={cn(favorites.includes(ex.id) && "border-[var(--mv-accent2)] text-[var(--mv-accent2)]")}>
                   <Heart className={cn(favorites.includes(ex.id) && "fill-current")} aria-hidden="true" />{favorites.includes(ex.id) ? tr("Favorit") : tr("Als Favorit merken")}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => onAdd(ex.id)}><ListPlus aria-hidden="true" />{tr("Zur Routine")}</Button>
+                <Button variant="outline" size="sm" onClick={() => onAdd(ex.id)}><ListPlus aria-hidden="true" />{tr("Zur Pause")}</Button>
               </div>
             </div>
             <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-line-strong bg-glass" : "border-primary/50 bg-primary/10")} role="status">
@@ -1055,6 +1057,41 @@ const SUB_KEY = "movelet:trainSub";
 const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" ? "coach" : v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
 
 /** Kennzeichen, für welchen Teil ein Bereich gilt (im gemeinsamen Profil). */
+const PROF_SECTIONS = [["prof-me", "Über dich"], ["prof-week", "Deine Woche"], ["prof-set", "Darstellung"], ["prof-coach", "Coach & Ansagen"], ["prof-day", "Mein Arbeitstag"], ["prof-studio", "Mein Studio"], ["prof-data", "Daten & Datenschutz"], ["prof-mobile", "Smartphone & Verbindungen"]] as const;
+
+/** Kurzstatus für „Coach & Ansagen“ (liest die gemeinsamen Einstellungen). */
+function coachSummary(): string {
+  const b = localStorage.getItem("movelet:voice") !== "0", st = coachOn();
+  const talk = talkLevel();
+  if (!b && !st) return tr("Stimme aus");
+  return `${b && st ? tr("Stimme an") : b ? tr("nur Büro") : tr("nur Studio")} · ${tr(talk === "knapp" ? "Knapp" : talk === "viel" ? "Viel" : "Normal")}`;
+}
+
+/** Aufklappbarer Profil-Abschnitt: Kopf mit Bereich, Kurzstatus und Pfeil; Inhalt bleibt beim Zuklappen erhalten. */
+function ProfSection({ id, title, sub, scope, icon: Icon, status, open, onToggle, children }: {
+  id: string; title: string; sub: string; scope: "buero" | "studio" | "both"; icon: LucideIcon; status?: string; open: boolean; onToggle: (id: string) => void; children: ReactNode;
+}) {
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-6">
+      <h2 id={`${id}-h`} className="m-0">
+        <button type="button" aria-expanded={open} aria-controls={`${id}-c`} onClick={() => onToggle(id)}
+          className={cn("mv-press group flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:px-4",
+            open ? "border-line-strong bg-glass-strong" : "border-line bg-glass hover:border-primary/50")}>
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" aria-hidden="true"><Icon className="size-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight">{title}<ScopeChip k={scope} /></span>
+            <span className="block text-sm font-normal text-foreground/70">{sub}</span>
+          </span>
+          {status && <span className="hidden shrink-0 rounded-full border border-line bg-sunken px-2.5 py-1 text-xs font-medium text-foreground/80 sm:inline">{status}</span>}
+          <ChevronDown className={cn("size-5 shrink-0 text-foreground/60 transition-transform", open && "rotate-180")} aria-hidden="true" />
+        </button>
+      </h2>
+      {status && !open && <p className="mt-1 px-4 text-xs text-foreground/65 sm:hidden">{status}</p>}
+      <div id={`${id}-c`} hidden={!open} className="mt-3 space-y-5">{children}</div>
+    </section>
+  );
+}
+
 function ScopeChip({ k }: { k: "buero" | "studio" | "both" }) {
   const Icon = k === "studio" ? Dumbbell : k === "buero" ? Briefcase : Shuffle;
   return (
@@ -1095,7 +1132,21 @@ export function HomePage() {
   const [buildOpen, setBuildOpenState] = useState(() => { try { return localStorage.getItem("kineo:bueroBuild") === "1"; } catch { return false; } });
   const setBuildOpen = (f: (v: boolean) => boolean) => setBuildOpenState((v) => { const n = f(v); try { localStorage.setItem("kineo:bueroBuild", n ? "1" : "0"); } catch { /* voll */ } return n; });
   const [progOpen, setProgOpen] = useState(false);
-  const [talk, setTalk] = useState<Talk>(talkLevel);
+  /* Profil: aufklappbare Abschnitte (gemerkt). „Über dich“ ist anfangs offen, solange Angaben fehlen. */
+  const [profOpen, setProfOpenState] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem("kineo:profOpen") ?? "null"); if (Array.isArray(v)) return v as string[]; } catch { /* leer */ }
+    return personOf(store.gym).missing.length ? ["prof-me"] : [];
+  });
+  const setProfOpen = (f: (o: string[]) => string[]) => setProfOpenState((o) => { const n = f(o); try { localStorage.setItem("kineo:profOpen", JSON.stringify(n)); } catch { /* voll */ } return n; });
+  const toggleProf = (id: string) => setProfOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+  const setProfOpenAll = (all: boolean) => setProfOpen(() => (all ? PROF_SECTIONS.map(([id]) => id) : []));
+  const openProf = (id: string) => { setProfOpen((o) => (o.includes(id) ? o : [...o, id])); window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); };
+  const [coachTick, setCoachTick] = useState(0);
+  useEffect(() => {
+    // Aus anderen Bereichen direkt zu einem Profil-Abschnitt springen (z. B. „Coach-Stimme“ in Mein Studio)
+    const h = (e: Event) => { const id = (e as CustomEvent<string>).detail; go("profil"); if (id) window.setTimeout(() => openProf(id), 120); };
+    window.addEventListener("kineo:profil", h); return () => window.removeEventListener("kineo:profil", h);
+  });
   const importRef = useRef<HTMLInputElement>(null);
   const [envPref, setEnvPref] = useState<"studio" | "buero" | "futur">(() => { const v = localStorage.getItem("movelet:env"); return v === "buero" || v === "futur" ? v : "studio"; });
   const changeEnv = (v: "studio" | "buero" | "futur") => { localStorage.setItem("movelet:env", v); setEnvPref(v); window.dispatchEvent(new Event("kineo-env")); };
@@ -1207,7 +1258,7 @@ export function HomePage() {
     const last = gs.length ? Math.floor((Date.now() - new Date(gs[gs.length - 1].at).getTime()) / 864e5) : null;
     return {
       buero: n ? tn(n, "Heute schon {n} Pause", "Heute schon {n} Pausen", { n }) : tr("Heute noch keine Pause"),
-      studio: last == null ? tr("Bereit für dein erstes Training") : last === 0 ? tr("Heute schon trainiert") : last === 1 ? tr("Letztes Training gestern") : tr("Letztes Training vor {d} Tagen", { d: last }),
+      studio: last == null ? tr("Bereit für dein erstes Workout") : last === 0 ? tr("Heute schon trainiert") : last === 1 ? tr("Letztes Workout gestern") : tr("Letztes Workout vor {d} Tagen", { d: last }),
     };
   }, [store.history, store.gym?.sessions]);
   /* Beim ersten Besuch eines Bereichs dessen Tour einmalig anbieten (nach der Einführungstour) */
@@ -1403,9 +1454,9 @@ export function HomePage() {
   const noComplaint = !store.history.some((h) => h.complaint);
   const offer: { key: string; text: string; cta: string; apply: () => void } | null =
     last3.length === 3 && last3.every((h) => h.intensity === "zu leicht") && !last3.some((h) => h.complaint) && intensity < 3
-      ? { key: `int-${store.history.length}`, text: tr("Deine letzten drei Routinen waren dir zu leicht. Möchtest du es mit „{level}“ versuchen?", { level: tr(INT_LABEL[(intensity + 1) as 1 | 2 | 3]) }), cta: tr("Ja, etwas mehr"), apply: () => setIntensity((intensity + 1) as 1 | 2 | 3) }
+      ? { key: `int-${store.history.length}`, text: tr("Deine letzten drei Pausen waren dir zu leicht. Möchtest du es mit „{level}“ versuchen?", { level: tr(INT_LABEL[(intensity + 1) as 1 | 2 | 3]) }), cta: tr("Ja, etwas mehr"), apply: () => setIntensity((intensity + 1) as 1 | 2 | 3) }
       : store.profile.experience === 1 && noComplaint && store.history.filter((h) => h.completed).length >= 5
-        ? { key: "lvl2", text: tr("Fünf Routinen ohne Beschwerden. Sollen auch Übungen der Stufe 2 vorkommen?"), cta: tr("Stufe 2 freischalten"), apply: () => setStore((s) => ({ ...s, profile: { ...s.profile, experience: 2 } })) }
+        ? { key: "lvl2", text: tr("Fünf Pausen ohne Beschwerden. Sollen auch Übungen der Stufe 2 vorkommen?"), cta: tr("Stufe 2 freischalten"), apply: () => setStore((s) => ({ ...s, profile: { ...s.profile, experience: 2 } })) }
         : null;
 
   const eqNeeded = [...new Set(routine.items.flatMap((x) => x.ex.req))];
@@ -1443,6 +1494,15 @@ export function HomePage() {
   const gymToday = (store.gym?.sessions ?? []).filter((g) => new Date(g.at).toDateString() === new Date().toDateString());
   const activeMin = todayDone.reduce((a, h) => a + h.minutes, 0) + gymToday.reduce((a, g) => a + g.minutes, 0);
   /* Energie heute: Pausen (MET nach Intensität) + Studio-Einheiten – Schätzung, siehe lib/energy */
+  const meP = personOf(store.gym);
+  const meStatus = meP.missing.length ? tr("{n}/4 Angaben", { n: 4 - meP.missing.length }) : tr("vollständig");
+  const setStatus = `${lang === "en" ? "English" : "Deutsch"}`;
+  const dayFmt = (d: number) => tr(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d]);
+  const wd = [...store.workdays].sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7));
+  const dayStatus = `${wd.length >= 3 && wd.every((d, i) => i === 0 || (d - wd[i - 1] + 7) % 7 === 1) ? `${dayFmt(wd[0])}–${dayFmt(wd[wd.length - 1])}` : wd.map(dayFmt).join(", ")} · ${store.reminders.from}–${store.reminders.to}`;
+  const dataStatus = sync.on ? tr("OneDrive-Sync an") : tr("nur auf diesem Gerät");
+  const syncStatus = sync.on ? tr("Sync an") : undefined;
+  void coachTick; const coachStatus = coachSummary();
   const bodyW = energyBase(store.gym);
   const avgInt = (ids: string[]) => { const v = ids.map((id) => byId(id)?.int ?? 1); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 1; };
   const kcalToday = todayDone.reduce((a, h) => a + kcalBreak(h.minutes, avgInt(h.ids), bodyW.k), 0) + gymToday.reduce((a, g) => a + (g.kcal ?? kcalSession(g, bodyW.k)), 0);
@@ -1474,7 +1534,7 @@ export function HomePage() {
     tr("Bewegte Bereiche: {list}", { list: storyData.areas.join(", ") || "–" }),
     ...(storyData.missing.length ? [tr("Nächste Woche drin: {list}", { list: storyData.missing.join(", ") })] : []),
     tn(storyData.streak, "{n} Arbeitstag in Folge", "{n} Arbeitstage in Folge"),
-    ...(storyData.gym.count ? [tr("Training: {n} Einheiten, {m} Minuten, {s} Arbeitssätze", { n: storyData.gym.count, m: storyData.gym.minutes, s: storyData.gym.sets })] : []),
+    ...(storyData.gym.count ? [tr("Training: {n} Workouts, {m} Minuten, {s} Arbeitssätze", { n: storyData.gym.count, m: storyData.gym.minutes, s: storyData.gym.sets })] : []),
   ];
   const sendStoryMail = async () => {
     const to = me.data?.mail;
@@ -1549,7 +1609,7 @@ export function HomePage() {
   const startNow = (m: number, f: Region = "ganzkoerper") => { setMinutes(m); setFocus(f); setView({ kind: "player" }); };
   const paletteItems: PaletteItem[] = [
     { id: "go-now", group: tr("Aktionen"), label: tr("Jetzt 3 Minuten bewegen"), icon: <Zap className="size-4" />, run: quickStart },
-    ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Routine starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m) })),
+    ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Pause starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m) })),
     ...(["nacken", "schultern", "ruecken", "handgelenke"] as Region[]).map((r) => ({ id: `focus-${r}`, group: tr("Aktionen"), label: tr("3 Minuten für {region}", { region: regionLabel(r) }), icon: <Activity className="size-4" />, run: () => startNow(3, r) })),
     ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: `${tr(n.id.startsWith("tr-") ? "Studio" : "Büro")} › ${tr(n.label)}`, icon: <n.icon className="size-4" />, run: () => go(n.id) })),
     { id: "nav-profil", group: tr("Bereiche"), label: tr("Profil"), icon: <UserRound className="size-4" />, run: () => go("profil") },
@@ -1631,6 +1691,37 @@ export function HomePage() {
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
           <div className="space-y-5">
+          {(() => {
+            /* Steuerzentrale: je Bereich genau ein nächster Schritt */
+            const hm = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+            const td = weekBoard.today;
+            const ev = Object.keys(store.gym?.events ?? {}).map(Number).filter((ms) => new Date(ms).toDateString() === new Date().toDateString()).sort((a, b) => a - b)[0];
+            const st = td.studio > 0 ? { title: tr("Workout erledigt"), sub: tr("{m} Min im Studio – gute Erholung!", { m: td.studioMin }), cta: tr("Ansehen") }
+              : ev ? { title: tr("Workout um {t}", { t: hm(ev) }), sub: tr("Im Kalender eingetragen"), cta: tr("Vorbereiten") }
+                : td.kind === "studio-plan" ? { title: tr("Workout geplant"), sub: tr("Heute laut Wochenplan"), cta: tr("Workout starten") }
+                  : td.kind === "studio-tipp" ? { title: tr("Heute passt ein Workout"), sub: tr("{n} von {g} diese Woche geschafft", { n: weekBoard.studioDone, g: weekBoard.studioGoal }), cta: tr("Workout starten") }
+                    : { title: tr("Studio-frei"), sub: tr("Erholung – Bewegungspausen reichen heute"), cta: tr("Zum Studio") };
+            const now = inWork && sitMin >= 45 && !blockedToday;
+            const bu = !inWork ? { title: tr("Feierabend"), sub: tr("Außerhalb deiner Arbeitszeit") }
+              : blockedToday ? { title: tr("Heute keine Pausen mehr"), sub: tr("Nach deiner Rückmeldung") }
+                : now ? { title: tr("Jetzt bewegen"), sub: tr("{n} Min ohne Bewegung", { n: sitMin }) }
+                  : nextSlot ? { title: tr("Pause um {t}", { t: hm(nextSlot.start) }), sub: tr("Nächste Lücke im Kalender") }
+                    : { title: tr("Pause in etwa {n} Min", { n: Math.max(5, 60 - sitMin) }), sub: tr("Spätestens nach 60 Minuten Sitzen") };
+            return (
+              <section aria-label={tr("Als Nächstes")} className="grid gap-2 sm:grid-cols-2">
+                <button type="button" onClick={() => (now ? quickStart() : setTab("planen"))} className="mv-scope-buero mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)] text-white" aria-hidden="true"><Briefcase className="size-5" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Büro")} · {tr("Als Nächstes")}</span><span className="block truncate font-semibold text-foreground">{bu.title}</span><span className="block truncate text-xs text-foreground/75">{bu.sub}</span></span>
+                  {now ? <Play className="size-5 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden="true" />}
+                </button>
+                <button type="button" onClick={() => go("tr-start")} className="mv-scope-studio mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)] text-white" aria-hidden="true"><Dumbbell className="size-5" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Studio")} · {tr("Heute")}</span><span className="block truncate font-semibold text-foreground">{st.title}</span><span className="block truncate text-xs text-foreground/75">{st.sub}</span></span>
+                  <span className="hidden shrink-0 text-xs font-semibold sm:inline">{st.cta}</span><ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              </section>
+            );
+          })()}
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
             <div data-tour="hero" className="mv-glow-card relative col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
@@ -1706,7 +1797,7 @@ export function HomePage() {
                       <Eyebrow>{tr("Dein Programm")} · {tr("Woche {a} von {b}", { a: wk, b: activeProg.weeks })}</Eyebrow>
                       <p className="text-xl font-semibold tracking-tight">{tr(activeProg.title)}</p>
                       <p className="text-sm text-foreground/80">{tr(ph.note)}</p>
-                      <div className="flex items-center gap-1.5 pt-1" role="img" aria-label={tr("{a} von {b} Einheiten diese Woche", { a: done, b: activeProg.perWeek })}>
+                      <div className="flex items-center gap-1.5 pt-1" role="img" aria-label={tr("{a} von {b} Pausen diese Woche", { a: done, b: activeProg.perWeek })}>
                         {Array.from({ length: activeProg.perWeek }, (_, k) => <span key={k} className={cn("h-2 w-6 rounded-full", k < done ? "bg-primary shadow-[0_0_10px_var(--primary)]" : "bg-track")} />)}
                         <span className="ml-2 text-xs tabular-nums text-foreground/75">{done}/{activeProg.perWeek}</span>
                       </div>
@@ -1714,7 +1805,7 @@ export function HomePage() {
                     </div>
                     <div className="flex flex-col items-end gap-2">
                       <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
-                        <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Einheit starten")} · {fmt(sess.routine.totalSecs)}
+                        <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Pause starten")} · {fmt(sess.routine.totalSecs)}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
                     </div>
@@ -1761,7 +1852,7 @@ export function HomePage() {
                     className="mv-tilt mv-glow-card relative flex h-full w-full flex-col gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
                     <span className="grid size-10 place-items-center rounded-xl bg-[var(--mv-accent2)]/20 text-[var(--mv-accent2)]" aria-hidden="true"><Heart className="size-5" /></span>
                     <span className="font-semibold leading-tight">{cr.name}</span>
-                    <span className="text-xs text-foreground/80">{tr("Eigene Routine")} · {tn(cr.ids.length, "{n} Übung", "{n} Übungen")}</span>
+                    <span className="text-xs text-foreground/80">{tr("Eigene Pause")} · {tn(cr.ids.length, "{n} Übung", "{n} Übungen")}</span>
                     <span className="mt-auto text-xs font-medium tabular-nums text-[var(--mv-accent2)]">{fmt(buildCustomRoutine(cr.ids, posMode).totalSecs)}</span>
                   </button>
                 </li>
@@ -1877,7 +1968,7 @@ export function HomePage() {
                 <div className="flex gap-2"><dt className="w-24 shrink-0 text-foreground/75">{tr("Platz")}</dt><dd>{routine.items.some((x) => x.ex.pos.includes("B") && x.ex.pos.length === 1) ? "2 × 2 m" : posMode === "sitzen" ? tr("Sitzplatz") : tr("Armlänge zu allen Seiten")}</dd></div>
               </dl>
               <p className="flex gap-2 rounded-xl border border-line bg-sunken p-3 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{hint}</p>
-              {blockedToday && <p role="status" className="text-sm">{tr("Nach deiner Beschwerde schlagen wir heute keine Routinen mehr vor.")}</p>}
+              {blockedToday && <p role="status" className="text-sm">{tr("Nach deiner Beschwerde schlagen wir heute keine Pausen mehr vor.")}</p>}
               {routine.notes.map((n) => <p key={n} role="status" className="text-sm">{genText(n)}</p>)}
               {Object.keys(regionCap).length > 0 && <p role="status" className="text-sm">{tr("Nach deiner Beschwerde bleiben {regions} bis zu 7 Tage bei sanften Übungen.", { regions: Object.keys(regionCap).map((g) => regionLabel(g as Region)).join(", ") })}</p>}
               {offer && store.adapt.dismissedOffer !== offer.key && (
@@ -1892,7 +1983,7 @@ export function HomePage() {
               <div className="flex gap-2">
                 <Button size="lg" className="mv-cta h-14 flex-1 rounded-xl text-base font-semibold shadow-[0_0_40px_-10px_var(--primary)]" disabled={blockedToday || routine.items.length === 0} onClick={() => setView({ kind: "player" })}>
                   <span className="mv-shine" aria-hidden="true" />
-                  <Play className="size-5" aria-hidden="true" />{tr("Routine starten")}
+                  <Play className="size-5" aria-hidden="true" />{tr("Pause starten")}
                 </Button>
                 <Button variant="outline" size="icon-lg" className="size-14" onClick={() => setSeed((s) => s + 1)} aria-label={tr("Neu mischen")}><Shuffle aria-hidden="true" /></Button>
               </div>
@@ -1943,7 +2034,7 @@ export function HomePage() {
 
         {seen.includes("uebungen") && <KeepAlive mode={tab === "uebungen" ? "visible" : "hidden"}><Library key={`${libRegion}-${libSel}`} initialRegion={libRegion} initialSel={libSel} input={input}
           favorites={store.favorites} onToggleFav={(id) => setStore((s) => ({ ...s, favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id] }))}
-          onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Routine hinzugefügt")); }}
+          onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Pause hinzugefügt")); }}
           builder={<RoutineBuilder draft={draft} setDraft={setDraft} saved={store.customRoutines} posMode={posMode}
             onSave={(name, ids) => { setStore((s) => ({ ...s, customRoutines: [...s.customRoutines, { id: `cr-${Date.now()}`, name, ids }] })); toast.success(tr("„{name}“ gespeichert – auch unter Heute › Schnellstart", { name })); }}
             onDelete={(id) => setStore((s) => ({ ...s, customRoutines: s.customRoutines.filter((r) => r.id !== id) }))}
@@ -2024,7 +2115,7 @@ export function HomePage() {
                 {insight.cta && <Button className="mv-cta" onClick={insight.cta.run}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{insight.cta.label}</Button>}
               </div>
             </Panel>
-            <div className="grid gap-5 lg:grid-cols-3">
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel className="flex items-center gap-5 p-5">
                 <RingTimer left={Math.min(week.length, store.weeklyGoal)} total={store.weeklyGoal} size={120}>
                   <CountUp value={week.length} className="text-3xl font-semibold tabular-nums" /><span className="block text-xs text-foreground/80">{tr("von {n}", { n: store.weeklyGoal })}</span>
@@ -2056,7 +2147,7 @@ export function HomePage() {
                 </div>
               </Panel>
             </div>
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid gap-5 md:grid-cols-2">
               <Panel data-tour="fs-effect" className="space-y-3 p-5">
                 <Eyebrow>{tr("So wirken deine Pausen")}</Eyebrow>
                 {effectN ? (
@@ -2082,7 +2173,7 @@ export function HomePage() {
                 <p className="text-xs text-foreground/65">{tr("Studienlage: Lally et al. 2010; Wenn-Dann-Pläne erhöhen die Umsetzung (Meta-Analyse, Silva et al. 2018).")}</p>
               </Panel>
             </div>
-            <div className="grid gap-5 lg:grid-cols-3">
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel data-tour="fs-series" className="space-y-4 p-5">
                 <Eyebrow>{tr("Serien")}</Eyebrow>
                 <div className="flex items-center gap-4">
@@ -2147,11 +2238,11 @@ export function HomePage() {
                 ))}
               </ul>
             </Panel>
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid gap-5 md:grid-cols-2">
               <Panel className="p-5"><BodyMap secs={weekSecs} title={tr("Bewegte Regionen diese Woche")} onPick={(r) => { setLibRegion(r); setTab("uebungen"); }} /></Panel>
               <Panel className="p-5">
-                <h2 className="mb-3 text-lg font-semibold">{tr("Letzte Routinen")}</h2>
-                {store.history.length === 0 ? <p className="text-sm">{tr("Noch keine Routine absolviert.")}</p> : (
+                <h2 className="mb-3 text-lg font-semibold">{tr("Letzte Pausen")}</h2>
+                {store.history.length === 0 ? <p className="text-sm">{tr("Noch keine Bewegungspause gemacht.")}</p> : (
                   <ul className="divide-y divide-line">
                     {[...store.history].reverse().slice(0, 8).map((h, k) => (
                       <li key={k} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
@@ -2192,34 +2283,25 @@ export function HomePage() {
                 <p className="mt-1 text-sm text-foreground/75">{tr("Hier pflegst du, was beide Teile nutzen – und die Einstellungen für jeden Teil.")}</p>
               </div>
               <nav data-tour="pf-toc" aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
-                {([["prof-me", tr("Über dich")], ["prof-week", tr("Deine Woche")], ["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-studio", tr("Mein Studio")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
-                  <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-                    className="flex items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
-                    <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{i + 1}</span>{l}
+                {PROF_SECTIONS.map(([id, l], i) => (
+                  <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); openProf(id); }}
+                    className="flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
+                    <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary" aria-hidden="true">{i + 1}</span>{tr(l)}
                   </a>
                 ))}
+                <button type="button" onClick={() => setProfOpenAll(profOpen.length < PROF_SECTIONS.length)} className="flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                  {profOpen.length < PROF_SECTIONS.length ? tr("Alle aufklappen") : tr("Alle zuklappen")}
+                </button>
               </nav>
             </div>
-            <header id="prof-me" className="flex scroll-mt-6 items-center gap-3 pt-1">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" aria-hidden="true"><UserRound className="size-4" /></span>
-              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Über dich")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Geschlecht, Alter, Größe, Gewicht und Alltag – Grundlage für Kalorien, Normwerte und Pulszonen")}</p></div>
-              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
-            </header>
+            <ProfSection id="prof-me" title={tr("Über dich")} sub={tr("Geschlecht, Alter, Größe, Gewicht und Alltag – Grundlage für Kalorien, Normwerte und Pulszonen")} scope="both" icon={UserRound} status={meStatus} open={profOpen.includes("prof-me")} onToggle={toggleProf}>
             <PersonProfile gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
               setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))} />
-            <section id="prof-week" aria-labelledby="pw-h" className="mv-scope-both scroll-mt-6 rounded-3xl border p-4 md:p-5">
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="mv-dual-ring size-8"><span className="grid place-items-center"><CalendarDays className="size-4" aria-hidden="true" /></span></span>
-                <h2 id="pw-h" className="text-xl font-semibold tracking-tight">{tr("Deine Woche")}</h2><ScopeChip k="both" />
-              </div>
+            </ProfSection>
+            <ProfSection id="prof-week" title={tr("Deine Woche")} sub={tr("Büro-Pausen und Studio-Termine auf einen Blick")} scope="both" icon={CalendarDays} status={undefined} open={profOpen.includes("prof-week")} onToggle={toggleProf}>
               <WeekBoard plan={weekBoard} onBreak={startBreakFor} onStudio={() => go("tr-start")} />
-            </section>
-            <header id="prof-set" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">1</span>
-              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Einstellungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Sprache, Darstellung, Coach und Barrierefreiheit")}</p></div>
-              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
-              <Gauge className="size-5 text-foreground/50" aria-hidden="true" />
-            </header>
+            </ProfSection>
+            <ProfSection id="prof-set" title={tr("Darstellung")} sub={tr("Sprache, Design, 3D-Umgebung und Barrierefreiheit")} scope="both" icon={Gauge} status={setStatus} open={profOpen.includes("prof-set")} onToggle={toggleProf}>
             <Panel className="space-y-5 p-5">
               <div>
                 <h3 className="text-lg font-semibold">{tr("Sprache und Darstellung")}</h3>
@@ -2230,20 +2312,6 @@ export function HomePage() {
               <Segmented label={tr("3D-Umgebung")} value={envPref} onChange={changeEnv} options={[{ value: "studio", label: tr("Studio") }, { value: "buero", label: tr("Homeoffice") }, { value: "futur", label: tr("Futuristisch") }]} />
               </div>
               <AppearanceSettings world={mode} onPreviewSplash={() => setSplash(true)} value={look} onChange={setLook} theme={theme} onTheme={(v: ThemePref) => setTheme(v)} />
-              <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
-                <h3 className="text-lg font-semibold sm:col-span-2">{tr("Während der Übung")}</h3>
-                {([["movelet:voice", tr("Sprachansage"), tr("Liest Übung und Anleitung vor.")], ["movelet:sound", tr("Signaltöne"), tr("3-2-1-Töne vor jedem Wechsel.")], ["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start der Routine.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
-                  <div key={k} className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
-                    <Switch id={k} checked={prefs[k] !== "0"} onCheckedChange={(v) => setPref(k, v ? "1" : "0")} />
-                    <div><Label htmlFor={k}>{label}</Label><p className="text-xs text-foreground/75">{desc}</p></div>
-                  </div>
-                ))}
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Segmented label={tr("Wie viel spricht die Stimme?")} value={talk} onChange={(v: Talk) => { setTalk(v); setTalkLevel(v); }}
-                    options={[{ value: "knapp", label: tr("Knapp") }, { value: "normal", label: tr("Normal") }, { value: "viel", label: tr("Viel") }]} />
-                  <p className="text-xs text-foreground/70">{talk === "knapp" ? tr("Nur Übung, Anleitung und Seitenwechsel.") : talk === "normal" ? tr("Dazu ein Technik-Hinweis in der Mitte längerer Übungen.") : tr("Dazu kurze Motivation in den letzten Sekunden.")} {tr("Gilt für Büro und Studio; Stimme und Tempo wählst du unter Mein Studio › Coach-Stimme.")}</p>
-                </div>
-              </div>
               <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
                 <h3 className="text-lg font-semibold sm:col-span-2">{tr("Barrierefreiheit")}</h3>
                 <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
@@ -2261,12 +2329,22 @@ export function HomePage() {
                 <Button variant="outline" onClick={() => setTab("planen")}><CalendarClock aria-hidden="true" />{tr("Erinnerungen einstellen")}</Button>
               </div>
             </Panel>
-            <header id="prof-day" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">2</span>
-              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Mein Arbeitstag")}<ScopeChip k="buero" /></h2><p className="text-sm text-foreground/75">{tr("Arbeitstage, Arbeitszeit, Mittagspause und deine Bedingungen")}</p></div>
-              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
-              <CalendarClock className="size-5 text-foreground/50" aria-hidden="true" />
-            </header>
+            </ProfSection>
+            <ProfSection id="prof-coach" title={tr("Coach & Ansagen")} sub={tr("Stimme, wie viel sie spricht, Signaltöne und Vibration – für Büro und Studio")} scope="both" icon={Volume2} status={coachStatus} open={profOpen.includes("prof-coach")} onToggle={toggleProf}>
+            <Panel className="space-y-5 p-5">
+              <VoiceSettings everywhere onChange={() => setCoachTick((n) => n + 1)} />
+              <div className="grid gap-3 border-t border-line pt-5 sm:grid-cols-2">
+                {([["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start einer Bewegungspause.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
+                  <div key={k} className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
+                    <Switch id={k} checked={prefs[k] !== "0"} onCheckedChange={(v) => setPref(k, v ? "1" : "0")} />
+                    <div><Label htmlFor={k}>{label}</Label><p className="text-xs text-foreground/75">{desc}</p></div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-foreground/65">{tr("Dieselben Einstellungen erreichst du während eines Workouts über das Zahnrad im Player.")}</p>
+            </Panel>
+            </ProfSection>
+            <ProfSection id="prof-day" title={tr("Mein Arbeitstag")} sub={tr("Arbeitstage, Arbeitszeit, Mittagspause und deine Bedingungen")} scope="buero" icon={CalendarClock} status={dayStatus} open={profOpen.includes("prof-day")} onToggle={toggleProf}>
             <Panel className="space-y-5 p-5">
               <ToggleGroupField label={tr("Arbeitstage")}>
                 {[1, 2, 3, 4, 5, 6, 0].map((d) => (
@@ -2320,7 +2398,6 @@ export function HomePage() {
                 <p className="text-xs text-foreground/65">{tr("Erinnerungen erscheinen, solange Kineo geöffnet ist (auch im Hintergrund-Tab).")}</p>
               </fieldset>
             </Panel>
-            <div className="space-y-5">
               <Panel className="space-y-4 p-5">
                 <h2 className="text-lg font-semibold">{tr("Deine Bedingungen")}</h2>
                 <dl className="grid grid-cols-[130px_minmax(0,1fr)] gap-y-2 text-sm">
@@ -2331,30 +2408,22 @@ export function HomePage() {
                 </dl>
                 <Button variant="outline" onClick={() => setStore((s) => ({ ...s, onboarded: false }))}>{tr("Bedingungen ändern")}</Button>
               </Panel>
-              <header id="prof-studio" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">3</span>
-              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Mein Studio")}<ScopeChip k="studio" /></h2><p className="text-sm text-foreground/75">{tr("Vorhandene Gewichte, Ergometer-Werte und Gesundheits-Check fürs Training")}</p></div>
-              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
-              <Dumbbell className="size-5 text-foreground/50" aria-hidden="true" />
-            </header>
+            </ProfSection>
+            <ProfSection id="prof-studio" title={tr("Mein Studio")} sub={tr("Vorhandene Gewichte, Ergometer-Werte und Gesundheits-Check fürs Training")} scope="studio" icon={Dumbbell} status={undefined} open={profOpen.includes("prof-studio")} onToggle={toggleProf}>
               <Panel className="flex flex-wrap items-center gap-3 p-4">
                 <p className="min-w-0 flex-1 text-sm text-foreground/80">{tr("Gewichte, fehlende Geräte, Musik, Ergometer-Werte und Gesundheits-Check pflegst du direkt im Studio – dort, wo du sie brauchst.")}</p>
                 <Button className="h-11 rounded-xl" onClick={() => { go("tr-start"); window.setTimeout(() => window.dispatchEvent(new Event("kineo:mein-studio")), 300); }}><Dumbbell aria-hidden="true" />{tr("Mein Studio öffnen")}</Button>
               </Panel>
-              <header id="prof-data" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">4</span>
-              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Daten & Datenschutz")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Was gespeichert wird, Export, Sicherung und Löschen")}</p></div>
-              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
-              <ShieldCheck className="size-5 text-foreground/50" aria-hidden="true" />
-            </header>
+            </ProfSection>
+            <ProfSection id="prof-data" title={tr("Daten & Datenschutz")} sub={tr("Was gespeichert wird, Export, Sicherung und Löschen")} scope="both" icon={ShieldCheck} status={dataStatus} open={profOpen.includes("prof-data")} onToggle={toggleProf}>
               <Panel className="space-y-4 p-5">
                 <h2 className="text-lg font-semibold">{sync.on ? tr("Deine Daten liegen auf diesem Gerät und in deiner OneDrive") : tr("Deine Daten bleiben auf diesem Gerät")}</h2>
                 <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-y-2 text-sm">
-                  <dt className="text-foreground/75">{tr("Verlauf")}</dt><dd className="tabular-nums">{store.history.length} {tr("Routinen")}</dd>
+                  <dt className="text-foreground/75">{tr("Verlauf")}</dt><dd className="tabular-nums">{store.history.length} {tr("Pausen")}</dd>
                   <dt className="text-foreground/75">{tr("Gesperrte Übungen")}</dt><dd className="tabular-nums">{store.blocked.length}</dd>
                   <dt className="text-foreground/75">{tr("Kalenderzugriff")}</dt><dd className="flex flex-wrap items-center gap-2">{calOn ? tr("Outlook: nur Frei/Gebucht") : tr("nicht erteilt")}<Button variant="link" className="h-auto p-0 text-sm" onClick={() => setCalOn(!calOn)}>{calOn ? tr("Zugriff beenden") : tr("Outlook-Kalender verwenden")}</Button></dd>
                   <dt className="text-foreground/75">{tr("Favoriten")}</dt><dd className="tabular-nums">{store.favorites.length}</dd>
-                  <dt className="text-foreground/75">{tr("Eigene Routinen")}</dt><dd className="tabular-nums">{store.customRoutines.length}</dd>
+                  <dt className="text-foreground/75">{tr("Eigene Pausen")}</dt><dd className="tabular-nums">{store.customRoutines.length}</dd>
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => {
@@ -2377,7 +2446,6 @@ export function HomePage() {
                   <Button variant="destructive" onClick={() => setConfirmReset(true)}><Trash2 aria-hidden="true" />{tr("Alles löschen")}</Button>
                 </div>
               </Panel>
-            </div>
             {store.blocked.length > 0 && (
               <Panel className="p-5">
                 <h2 className="mb-3 text-lg font-semibold">{tr("Gesperrte Übungen")}</h2>
@@ -2391,19 +2459,15 @@ export function HomePage() {
                 </ul>
               </Panel>
             )}
-            <header id="prof-mobile" className="flex scroll-mt-6 items-center gap-3 pt-4">
-              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]">5</span>
-              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Smartphone & Verbindungen")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Geräte abgleichen, aufs Handy holen, Microsoft 365")}</p></div>
-              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
-              <Smartphone className="size-5 text-foreground/50" aria-hidden="true" />
-            </header>
-            <div className="grid gap-5 lg:grid-cols-2">
+            </ProfSection>
+            <ProfSection id="prof-mobile" title={tr("Smartphone & Verbindungen")} sub={tr("Geräte abgleichen, aufs Handy holen, Erinnerungen")} scope="both" icon={Smartphone} status={syncStatus} open={profOpen.includes("prof-mobile")} onToggle={toggleProf}>
+            <div className="grid gap-5 md:grid-cols-2">
               <Panel className="space-y-4 p-5">
                 <div className="flex items-start gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Cloud className="size-5" /></span>
                   <div className="min-w-0 flex-1">
                     <Label htmlFor="sync-sw" className="text-base font-semibold">{tr("Geräte-Sync über OneDrive")}</Label>
-                    <p className="text-sm text-foreground/80">{tr("Verlauf, Favoriten, eigene Routinen und Einstellungen auf Laptop und Smartphone gleich halten. Gespeichert als eine Datei in deiner OneDrive unter Apps/Kineo.")}</p>
+                    <p className="text-sm text-foreground/80">{tr("Verlauf, Favoriten, eigene Pausen, Workouts und Einstellungen auf Laptop und Smartphone gleich halten. Gespeichert als eine Datei in deiner OneDrive unter Apps/Kineo.")}</p>
                   </div>
                   <Switch id="sync-sw" checked={sync.on} onCheckedChange={sync.setOn} />
                 </div>
@@ -2437,6 +2501,7 @@ export function HomePage() {
                 </ol>
               </Panel>
             </div>
+            </ProfSection>
             <p className="flex items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{tr("Kineo ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.")}</p>
             <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
               <DialogContent>

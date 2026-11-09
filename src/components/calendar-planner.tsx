@@ -282,7 +282,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
                       </button>
                       {s.own && (
                         <button type="button" aria-label={t("Eigene Pause um {time} entfernen", { time: hm(s.start) })}
-                          className="grid size-6 place-items-center rounded-md border border-line hover:bg-glass-strong focus-visible:outline-2 focus-visible:outline-ring"
+                          className="grid size-9 place-items-center rounded-md border border-line hover:bg-glass-strong focus-visible:outline-2 focus-visible:outline-ring sm:size-7"
                           onClick={() => { const k = dayKey(day.d0); updateOwn(k, (own[k] ?? []).filter((x) => x.start !== s.start)); }}>
                           <X className="size-3" aria-hidden="true" />
                         </button>

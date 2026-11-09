@@ -420,7 +420,7 @@ export function generate(i: GenInput): Routine {
     for (let f = 1.6; f >= 0.5; f -= 0.05) { const it = build(f, list); if (sum(it) <= target + 10) { fixed = it; break; } }
     best = fixed;
   }
-  if (sum(best) < target - 20) notes.push(`Mit deinen Einstellungen passen nur ${fmt(sum(best))} Minuten. Die Routine ist kürzer.`);
+  if (sum(best) < target - 20) notes.push(`Mit deinen Einstellungen passen nur ${fmt(sum(best))} Minuten. Die Pause ist kürzer.`);
   return { items: best, totalSecs: sum(best), targetSecs: target, notes, excludedCount };
 }
 
@@ -578,7 +578,7 @@ export function buildCustomRoutine(ids: string[], mode: PosMode): Routine {
     prevPos = p;
     const secs = itemSecs(ex);
     const role: Role = list.length > 2 && idx === 0 ? "ein" : list.length > 2 && idx === list.length - 1 ? "aus" : "haupt";
-    return { ex, role, secs, total: secs + transition, transition, why: ["eigene Routine"], pos: p };
+    return { ex, role, secs, total: secs + transition, transition, why: ["eigene Pause"], pos: p };
   });
   const totalSecs = items.reduce((a, b) => a + b.total, 0);
   return { items, totalSecs, targetSecs: totalSecs, notes: [], excludedCount: 0 };

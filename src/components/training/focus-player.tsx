@@ -7,6 +7,7 @@ import type React from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Headphones, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
+  HeartPulse,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RingTimer } from "@/components/movelet-ui";
@@ -19,6 +20,7 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { gById, GEQUIP_LABEL, sideMode, type GEquip, type GymEx } from "@/data/gym";
+import { zoneBpm, zoneSpan, type Zones } from "@/lib/person";
 import { getLang } from "@/i18n";
 import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
 import { estItem, lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
@@ -146,12 +148,14 @@ function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () 
   );
 }
 
-export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, skip, onSkip, onTour, studio, notes, onNote }: {
-  studio: Studio; notes: Record<string, string>; onNote: (exId: string, txt: string) => void;
+export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, skip, onSkip, onTour, studio, notes, onNote, hr }: {
+  hr?: Zones | null; studio: Studio; notes: Record<string, string>; onNote: (exId: string, txt: string) => void;
   onTour?: () => void; active: Active; setActive: (a: Active | null) => void; sessions: GymSession[]; onFinish: (w: Workout) => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; onSkip?: (id: string) => void;
 }) {
   const { w, idx } = active;
   const it = w.items[idx];
+  /* Ziel-Puls für Ausdauer-/Intervallteile (aus Profil › Über dich) */
+  const zone = zoneBpm(hr, zoneSpan(it, w.goal, (id) => gById(id)?.pattern === "kondition"));
   const [now, setNow] = useState(Date.now());
   const [saved] = useState(() => readTimers(active.startedAt, idx));
   const [rest, setRest] = useState<Rest | null>(saved?.rest ?? null);
@@ -247,9 +251,10 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     });
     const sm = it.kind === "sets" ? sideMode(it.exId) : null;
     const sideNote = sm === "side" ? ` ${t("Einseitig: jeden Satz erst links, dann rechts.")}` : sm === "alt" ? ` ${t("Abwechselnd links und rechts.")}` : "";
+    const zoneNote = zone ? ` ${t("Ziel-Puls etwa {a} bis {b}.", { a: zone.lo, b: zone.hi })}` : "";
     if (introTimer.current) window.clearTimeout(introTimer.current);
-    introTimer.current = window.setTimeout(() => { introTimer.current = null; say(txt + sideNote); }, first ? 400 : 150);
-  }, [idx, it, w.items, w.title, notes, sessions]);
+    introTimer.current = window.setTimeout(() => { introTimer.current = null; say(txt + sideNote + zoneNote); }, first ? 400 : 150);
+  }, [idx, it, w.items, w.title, notes, sessions, zone]);
   useEffect(() => () => { if (introTimer.current) window.clearTimeout(introTimer.current); }, []);
 
   /* Satz-Uhr: Nach dem Pausenende („Los“) schätzt der Coach, wann du mitten im Satz bist und wann es hart wird.
@@ -638,13 +643,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     if (it.kind === "sets") {
       if (cur && exSide === "side" && !sideR) return { label: t("Links geschafft – jetzt rechts"), icon: ArrowLeftRight };
       if (cur) return { label: cur.warm ? t("Aufwärmsatz geschafft") : exSide === "side" ? t("Rechts geschafft – Satz {n} fertig", { n: workNo(curSi) }) : t("Satz {n} geschafft", { n: workNo(curSi) }), icon: Check };
-      return isLast ? { label: t("Training abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
+      return isLast ? { label: t("Workout abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
     }
-    if (it.kind === "timed" && blockDone && !tm) return isLast ? { label: t("Training abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
+    if (it.kind === "timed" && blockDone && !tm) return isLast ? { label: t("Workout abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
     if (it.kind === "timed") return !tm ? { label: t("Start"), icon: Play } : tm.left != null ? { label: t("Weiter"), icon: Play } : { label: t("Pause"), icon: Pause };
     if (seg) return { label: t("Abschnitt fertig"), icon: Check };
     if (!it.done) return { label: t("Abschnitt starten"), icon: Play };
-    return isLast ? { label: t("Training abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
+    return isLast ? { label: t("Workout abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
   })();
 
   const talkNow = coach;
@@ -662,7 +667,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     : sets && cur && exSide === "side" ? (sideR ? 2 : 1) : 0;
   const stageKicker = sets?.group ? t("Supersatz {g}", { g: sets.group })
     : timed ? (tm?.phase === "rest" ? `${t("Gleich")} · ${t("Übung {a}/{b}", { a: (kShow % nSt) + 1, b: nSt })}` : timed.exIds.length <= 1 ? timed.title : `${timed.title} · ${t("Übung {a}/{b}", { a: (kShow % nSt) + 1, b: nSt })}`) : "";
-  const stageSub = [timed && timed.list && timed.list.length === nSt && amrap ? timed.list[kShow % nSt] : "", exSide === "side" ? t("Einseitig – erst links, dann rechts") : exSide === "alt" ? t("Abwechselnd links und rechts") : ""].filter(Boolean).join(" · ");
+  const stageSub = [timed && timed.list && timed.list.length === nSt && amrap ? timed.list[kShow % nSt] : "", exSide === "side" ? t("Einseitig – erst links, dann rechts") : exSide === "alt" ? t("Abwechselnd links und rechts") : "", zone ? t("Puls {a}–{b}", { a: zone.lo, b: zone.hi }) : ""].filter(Boolean).join(" · ");
   const afterK = kShow + 1;
   const afterIn = !!timed && afterK < timed.rounds;
   const afterLabel = timed && !amrap && timed.exIds.length > 1 ? (afterIn ? gName(gById(timed.exIds[afterK % nSt])) : next ? itemLabel(next) : t("Ziel")) : "";
@@ -697,7 +702,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   );
 
   return createPortal(
-    <section className={cn("mv-train mv-player fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-background text-foreground", working && tm?.phase === "work" && "mv-player-work", working && tm?.phase === "rest" && "mv-player-rest")} aria-label={t("Training läuft")}>
+    <section className={cn("mv-train mv-player fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-background text-foreground", working && tm?.phase === "work" && "mv-player-work", working && tm?.phase === "rest" && "mv-player-rest")} aria-label={t("Workout läuft")}>
       <PlayerKeys onMain={mainAction} onNext={() => step(1)} onPrev={() => step(-1)} />
       {/* Kopfzeile: nur Beenden, Stand, Ton und Ablauf */}
       <header className="relative z-10 shrink-0 px-3 pt-[calc(0.5rem+env(safe-area-inset-top))]" data-tour="tr-progress">
@@ -710,10 +715,10 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
           ))}
         </div>
         <div className="mt-1.5 flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="size-11" onClick={() => setConfirmEnd(true)} aria-label={t("Training beenden")}><X aria-hidden="true" /></Button>
+          <Button variant="ghost" size="icon" className="size-11" onClick={() => setConfirmEnd(true)} aria-label={t("Workout beenden")}><X aria-hidden="true" /></Button>
           <div className="min-w-0 flex-1 text-center">
             <p className="text-sm font-semibold tabular-nums">{mmss(elapsed)} · {posLabel}</p>
-            {!online && <p className="mx-auto mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" role="status"><WifiOff className="size-3" aria-hidden="true" />{t("Offline – dein Training läuft weiter")}</p>}
+            {!online && <p className="mx-auto mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" role="status"><WifiOff className="size-3" aria-hidden="true" />{t("Offline – dein Workout läuft weiter")}</p>}
           </div>
           <span className="flex items-center" data-tour="tr-voice">
             {mic && <Button variant="ghost" size="icon" className={cn("size-11 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
@@ -762,6 +767,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <div className={cn("relative w-full shrink-0", timed ? "h-[clamp(210px,42dvh,500px)]" : "h-[clamp(190px,34dvh,440px)]")} data-tour="tr-photo">
               <ExercisePhoto ex={ex} compact className="size-full rounded-3xl" />
               {side > 0 && <SideBadge side={side as 1 | 2} className="absolute left-3 top-3" />}
+              {zone && <span className="absolute right-16 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-sm font-semibold text-white backdrop-blur" aria-label={t("Ziel-Puls {a} bis {b} Schläge pro Minute", { a: zone.lo, b: zone.hi })}><HeartPulse className="size-4 text-[#ff7a3d]" aria-hidden="true" />{zone.lo}–{zone.hi}</span>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-3xl bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 pb-3 pt-12 text-white">
                 {stageKicker && <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/85">{stageKicker}</p>}
                 <h1 className="text-2xl font-semibold leading-tight tracking-tight" aria-live="polite">{gName(ex)}</h1>
@@ -889,7 +895,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
               working && tm?.phase === "work" && "bg-foreground text-background")}>
             <span className="mv-shine" aria-hidden="true" /><act.icon className="size-6 shrink-0" aria-hidden="true" /><span className="line-clamp-2 text-center leading-tight">{act.label}</span>
           </button>
-          <Button variant="outline" size="icon" className="size-14 shrink-0 rounded-2xl" onClick={() => (isLast && !canNextInBlock ? setConfirmEnd(true) : step(1))} aria-label={isLast && !canNextInBlock ? t("Training beenden") : inBlock ? t("Nächste Übung im Block") : t("Nächste Übung")}>{isLast && !canNextInBlock ? <Trophy className="size-6" aria-hidden="true" /> : <SkipForward className="size-6" aria-hidden="true" />}</Button>
+          <Button variant="outline" size="icon" className="size-14 shrink-0 rounded-2xl" onClick={() => (isLast && !canNextInBlock ? setConfirmEnd(true) : step(1))} aria-label={isLast && !canNextInBlock ? t("Workout beenden") : inBlock ? t("Nächste Übung im Block") : t("Nächste Übung")}>{isLast && !canNextInBlock ? <Trophy className="size-6" aria-hidden="true" /> : <SkipForward className="size-6" aria-hidden="true" />}</Button>
         </div>
       </footer>
 
@@ -898,7 +904,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
         <div role="timer" aria-live="polite" className="mv-rest-in absolute inset-0 z-20 flex flex-col bg-background/95 px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-xl">
           <span className="pointer-events-none absolute left-1/2 top-1/4 size-[70vmin] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary opacity-20 blur-[80px]" aria-hidden="true" />
           <div className="relative -mx-2 -mt-2 flex shrink-0 items-center justify-between">
-            <Button variant="ghost" size="icon" className="size-11" onClick={() => setConfirmEnd(true)} aria-label={t("Training beenden")}><X aria-hidden="true" /></Button>
+            <Button variant="ghost" size="icon" className="size-11" onClick={() => setConfirmEnd(true)} aria-label={t("Workout beenden")}><X aria-hidden="true" /></Button>
             <span className="text-xs font-medium tabular-nums text-foreground/70">{mmss(elapsed)} · {posLabel}</span>
             <span className="size-11" aria-hidden="true" />
           </div>
@@ -978,6 +984,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
       {/* Ton & Stimme */}
       <Sheet open={sheet === "audio"} onClose={() => setSheet(null)} title={t("Ton & Stimme")}>
         <VoiceSettings onCoach={setCoach} onSound={setSnd} />
+        <p className="mt-3 text-xs text-foreground/65">{t("Gilt für Büro und Studio – dieselben Einstellungen wie unter Profil › Coach & Ansagen.")}</p>
         <div className="mt-4 space-y-2 border-t border-line pt-4">
           <Button variant={mic ? "default" : "outline"} className="h-12 w-full justify-start rounded-xl" aria-pressed={mic} onClick={() => setMic(!mic)}>
             {mic ? <Mic aria-hidden="true" /> : <MicOff aria-hidden="true" />}{mic ? t("Sprachsteuerung ist an") : t("Sprachsteuerung einschalten")}
@@ -1014,7 +1021,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
         </ol>
         <div className="mt-3 flex flex-wrap gap-2">
           {onTour && <Button variant="ghost" size="sm" onClick={() => { setSheet(null); onTour(); }}>{t("Tour für diesen Bereich starten")}</Button>}
-          <Button variant="outline" size="sm" onClick={() => { setSheet(null); setConfirmEnd(true); }}><Trophy aria-hidden="true" />{t("Training beenden")}</Button>
+          <Button variant="outline" size="sm" onClick={() => { setSheet(null); setConfirmEnd(true); }}><Trophy aria-hidden="true" />{t("Workout beenden")}</Button>
         </div>
       </Sheet>
 
@@ -1110,7 +1117,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
           <EndKeys onClose={() => setConfirmEnd(false)} />
           <button type="button" className="absolute inset-0 bg-black/65 backdrop-blur-[2px]" aria-label={t("Weitertrainieren")} onClick={() => setConfirmEnd(false)} />
           <div className="mv-sheet-in relative w-full rounded-t-3xl border-t border-line bg-background p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:max-w-md sm:rounded-3xl sm:border">
-            <h2 id="pe-title" className="text-xl font-semibold">{t("Training beenden?")}</h2>
+            <h2 id="pe-title" className="text-xl font-semibold">{t("Workout beenden?")}</h2>
             <p id="pe-desc" className="mt-1 text-sm text-foreground/80">{t("Erledigte Sätze werden gespeichert. Du kannst auch abbrechen, ohne zu speichern.")}</p>
             <div className="mt-4 grid gap-2">
               <Button className="h-14 rounded-2xl text-base" onClick={() => { setConfirmEnd(false); stopSpeaking(); onFinish(w); }}><Check aria-hidden="true" />{t("Beenden & speichern")}</Button>

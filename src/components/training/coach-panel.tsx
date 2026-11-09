@@ -21,7 +21,7 @@ const kw = (key: string) => { const d = new Date(`${key}T12:00:00`); const j = n
 export function Ring({ done, total }: { done: number; total: number }) {
   const r = 30, c = 2 * Math.PI * r, p = total ? Math.min(1, done / total) : 0;
   return (
-    <div className="relative grid size-20 shrink-0 place-items-center" role="img" aria-label={t("{a} von {b} Einheiten", { a: done, b: total })}>
+    <div className="relative grid size-20 shrink-0 place-items-center" role="img" aria-label={t("{a} von {b} Workouts", { a: done, b: total })}>
       <svg viewBox="0 0 72 72" className="absolute inset-0 -rotate-90" aria-hidden="true">
         <circle cx="36" cy="36" r={r} fill="none" stroke="var(--track, rgba(127,127,127,.2))" strokeWidth="7" />
         <circle cx="36" cy="36" r={r} fill="none" stroke="var(--primary)" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - p)} className="transition-[stroke-dashoffset] duration-700" />
@@ -71,7 +71,7 @@ function RecCard({ r, onAction, open, onToggle }: { r: CoachRec; onAction: (a: C
           {r.how && <p><span className="font-semibold">{t("Wie")}: </span><span className="text-foreground/85">{r.how}</span></p>}
           {r.src && <p className="text-[11px] text-foreground/55">{t("Grundlage")}: {r.src}</p>}
           {r.action && <Button size="sm" className="mt-1 h-10 rounded-xl" onClick={() => onAction(r.action as CoachAction)}>
-            {r.action.kind === "train" ? <><Play aria-hidden="true" />{t("Training dazu erstellen")}</> : r.action.kind === "intensity" ? <><HeartPulse aria-hidden="true" />{t("Lockere Woche aktivieren")}</> : r.action.kind === "finisher" ? <><Shield aria-hidden="true" />{t("Bauch-Finisher einschalten")}</> : <><Activity aria-hidden="true" />{t("Zum Leistungs-Check")}</>}
+            {r.action.kind === "train" ? <><Play aria-hidden="true" />{t("Workout dazu erstellen")}</> : r.action.kind === "intensity" ? <><HeartPulse aria-hidden="true" />{t("Lockere Woche aktivieren")}</> : r.action.kind === "finisher" ? <><Shield aria-hidden="true" />{t("Bauch-Finisher einschalten")}</> : <><Activity aria-hidden="true" />{t("Zum Leistungs-Check")}</>}
           </Button>}
         </div>
       )}
@@ -84,7 +84,7 @@ export function CoachView({ res, gym, onAction, onSlot }: { res: CoachResult; gy
   const review = coachReview(gym.coachLog, gym);
   const tw = res.thisWeek, lw = res.lastWeek;
   const stats: { label: string; v: string; d: number | null }[] = [
-    { label: "Einheiten", v: String(tw.sessions), d: null },
+    { label: "Workouts", v: String(tw.sessions), d: null },
     { label: "Arbeitssätze", v: String(tw.sets), d: delta(tw.sets, lw.sets) },
     { label: "Volumen (kg)", v: tw.volume.toLocaleString(locale()), d: delta(tw.volume, lw.volume) },
     { label: "Ø Anstrengung", v: tw.rpe != null ? `${tw.rpe}/10` : "–", d: null },
@@ -112,13 +112,13 @@ export function CoachView({ res, gym, onAction, onSlot }: { res: CoachResult; gy
             </div>
           ))}
         </dl>
-        {lw.sessions > 0 && <p className="mt-2 text-[11px] text-foreground/60">{t("Vergleich mit der Vorwoche: {n} Einheiten, {s} Sätze.", { n: lw.sessions, s: lw.sets })}</p>}
+        {lw.sessions > 0 && <p className="mt-2 text-[11px] text-foreground/60">{t("Vergleich mit der Vorwoche: {n} Workouts, {s} Sätze.", { n: lw.sessions, s: lw.sets })}</p>}
       </div>
 
       {/* Wochenplan */}
       <Panel className="p-4 md:p-5">
         <Eyebrow>{t("Dein Plan diese Woche")}</Eyebrow>
-        <p className="mb-3 mt-1 text-xs text-foreground/70">{t("Abgeleitet aus deinem Ziel, deinem Umfang je Muskel und deiner Erholung. Erledigte Einheiten werden automatisch abgehakt.")}</p>
+        <p className="mb-3 mt-1 text-xs text-foreground/70">{t("Abgeleitet aus deinem Ziel, deinem Umfang je Muskel und deiner Erholung. Erledigte Workouts werden automatisch abgehakt.")}</p>
         <ol className="space-y-2">
           {res.plan.map((p, k) => (
             <li key={p.key} className={cn("flex items-center gap-3 rounded-2xl border px-3 py-2.5", p.done ? "border-line bg-sunken/60" : res.next?.key === p.key ? "border-primary/60 bg-primary/8" : "border-line bg-sunken")}>

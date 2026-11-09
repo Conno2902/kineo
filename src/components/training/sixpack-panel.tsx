@@ -52,16 +52,16 @@ export function SixpackPanel({ sessions, body, heightCm, onBody, onHeight, onSta
         <div className="min-w-0">
           <Eyebrow>{t("Sixpack-Check")}</Eyebrow>
           <h3 className="mt-1 flex items-center gap-2 text-lg font-semibold"><Shield className="size-5 text-primary" aria-hidden="true" />{t("Phase {p} von 3", { p: st.phase })}</h3>
-          <p className="mt-1 text-sm text-foreground/75">{st.phase < 3 ? t("Noch {n} Bauch-Einheiten bis Phase {p} – dann schwerere Varianten und mehr Sätze.", { n: st.toNext, p: st.phase + 1 }) : t("Höchste Phase: schwere Varianten, Zusatzgewicht, 4 Sätze.")}</p>
+          <p className="mt-1 text-sm text-foreground/75">{st.phase < 3 ? t("Noch {n} Bauch-Workouts bis Phase {p} – dann schwerere Varianten und mehr Sätze.", { n: st.toNext, p: st.phase + 1 }) : t("Höchste Phase: schwere Varianten, Zusatzgewicht, 4 Sätze.")}</p>
         </div>
-        <Button onClick={onStart}>{t("Sixpack-Einheit erstellen")}</Button>
+        <Button onClick={onStart}>{t("Sixpack-Workout erstellen")}</Button>
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-line bg-sunken p-3">
-          <p className="text-xs text-foreground/70">{t("Bauch-Einheiten (7 Tage)")}</p>
+          <p className="text-xs text-foreground/70">{t("Bauch-Workouts (7 Tage)")}</p>
           <p className={cn("text-2xl font-semibold tabular-nums", weekOk && "text-primary")}>{st.week}<span className="text-sm font-normal text-foreground/60"> / 2–3</span></p>
-          <p className="text-[11px] text-foreground/65">{st.hoursSince != null && st.hoursSince < 44 ? t("Erholung: nächste Einheit in {h} h", { h: Math.ceil(48 - st.hoursSince) }) : t("Bereit für die nächste Einheit")}</p>
+          <p className="text-[11px] text-foreground/65">{st.hoursSince != null && st.hoursSince < 44 ? t("Erholung: nächstes Workout in {h} h", { h: Math.ceil(48 - st.hoursSince) }) : t("Bereit für das nächste Workout")}</p>
         </div>
         <div className="rounded-2xl border border-line bg-sunken p-3">
           <p className="text-xs text-foreground/70">{t("Harte Rumpf-Sätze (7 Tage)")}</p>

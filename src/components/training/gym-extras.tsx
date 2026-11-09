@@ -87,9 +87,9 @@ export function ProgressChart({ sessions }: { sessions: GymSession[] }) {
         )}
       </div>
       {pts.length < 2 ? (
-        <p className="text-sm text-foreground/80">{options.length ? t("Ab zwei Einheiten mit dieser Übung erscheint hier deine Kurve.") : t("Nach deinen ersten Sätzen mit Gewicht siehst du hier, wie deine Kraft wächst.")}</p>
+        <p className="text-sm text-foreground/80">{options.length ? t("Ab zwei Workouts mit dieser Übung erscheint hier deine Kurve.") : t("Nach deinen ersten Sätzen mit Gewicht siehst du hier, wie deine Kraft wächst.")}</p>
       ) : <Chart pts={pts} hover={hover} setHover={setHover} />}
-      <p className="text-[11px] text-foreground/65">{t("Geschätzte Maximalkraft je Einheit (aus Gewicht und Wiederholungen).")}</p>
+      <p className="text-[11px] text-foreground/65">{t("Geschätzte Maximalkraft je Workout (aus Gewicht und Wiederholungen).")}</p>
     </Panel>
   );
 }
@@ -120,7 +120,7 @@ function Chart({ pts, hover, setHover }: { pts: { at: string; v: number }[]; hov
         <span className="font-semibold tabular-nums">{pts[h].v} kg</span> · {new Date(pts[h].at).toLocaleDateString(locale(), { day: "numeric", month: "short" })}
         {h === bestK && <Trophy className="ml-1 inline size-3 text-primary" aria-label={t("Bestleistung")} />}
       </div>
-      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label={t("Einheit wählen")}>
+      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label={t("Workout wählen")}>
         {pts.map((p, k) => (
           <button key={p.at} type="button" aria-pressed={k === h} onClick={() => setHover(k)} className={cn("rounded-md border px-1.5 py-0.5 text-[10px] tabular-nums", k === h ? "border-primary bg-primary/15" : "border-line")}>
             {new Date(p.at).toLocaleDateString(locale(), { day: "numeric", month: "numeric" })}

@@ -35,7 +35,7 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
       big: <span className="tabular-nums">{data.streak}</span>, line: tn(data.streak, "Arbeitstag in Folge", "Arbeitstage in Folge"),
       sub: data.top ? t("Häufigste Übung: {name}", { name: data.top }) : t("Starte heute eine neue Serie.") },
     ...(data.gym && data.gym.count ? [{ key: "gym", icon: Dumbbell, glow: "#ff6b6b", eyebrow: t("Training"),
-      big: <CountUp value={data.gym.count} className="tabular-nums" />, line: tn(data.gym.count, "Einheit im Studio", "Einheiten im Studio"),
+      big: <CountUp value={data.gym.count} className="tabular-nums" />, line: tn(data.gym.count, "Workout im Studio", "Workouts im Studio"),
       sub: t("{m} Minuten · {s} Arbeitssätze", { m: data.gym.minutes, s: data.gym.sets }) }] : []),
     { key: "end", icon: Sparkles, glow: "var(--primary)", eyebrow: t("Fertig"),
       big: <Sparkles className="mx-auto size-16" aria-hidden="true" />, line: t("Weiter so – nächste Woche geht’s weiter."),

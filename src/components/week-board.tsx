@@ -35,7 +35,7 @@ export function WeekBoard({ plan, onBreak, onStudio }: { plan: WeekPlan; onBreak
     switch (d.kind) {
       case "studio": return { text: t("Studio erledigt – stark! Heute im Büro nur noch lockere Pausen, das hilft der Erholung."), studio: false, region: undefined };
       case "studio-plan": return { text: t("Heute steht dein Studio-Termin an. Im Büro vorher kurz mobilisieren statt zusätzlich zu belasten."), studio: true, region: undefined };
-      case "studio-tipp": return { text: t("Coach-Tipp: Heute passt eine Studio-Einheit – noch {n} von {g} diese Woche, genug Abstand zur letzten.", { n: Math.max(0, plan.studioGoal - plan.studioDone), g: plan.studioGoal }), studio: true, region: undefined };
+      case "studio-tipp": return { text: t("Coach-Tipp: Heute passt ein Studio-Workout – noch {n} von {g} diese Woche, genug Abstand zur letzten.", { n: Math.max(0, plan.studioGoal - plan.studioDone), g: plan.studioGoal }), studio: true, region: undefined };
       case "buero-mobil": return { text: t("Nach dem Studio gestern: sanfte Pausen für {r} fördern die Erholung.", { r: regionName(d.region) }), studio: false, region: d.region };
       case "buero": return { text: t("Studio-freier Arbeitstag: etwa {n} kurze Bewegungspausen halten dich in Schwung.", { n: perDay }), studio: false, region: undefined };
       default: return { text: t("Erholungstag: ein Spaziergang oder lockere Mobilität reicht völlig."), studio: false, region: undefined };
@@ -52,7 +52,7 @@ export function WeekBoard({ plan, onBreak, onStudio }: { plan: WeekPlan; onBreak
         </div>
         <div className="rounded-2xl border border-line bg-sunken/60 p-3">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--mv-studio)]"><Dumbbell className="size-3.5" aria-hidden="true" />{t("Studio")}</p>
-          <p className="mt-0.5 text-xl font-semibold tabular-nums">{plan.studioDone}<span className="text-sm font-normal text-foreground/65"> / {plan.studioGoal} {t("Einheiten")}</span></p>
+          <p className="mt-0.5 text-xl font-semibold tabular-nums">{plan.studioDone}<span className="text-sm font-normal text-foreground/65"> / {plan.studioGoal} {t("Workouts")}</span></p>
           <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-track"><span className="block h-full rounded-full bg-[var(--mv-studio)]" style={{ width: pct(plan.studioDone, plan.studioGoal) }} /></span>
         </div>
       </div>
@@ -82,7 +82,7 @@ export function WeekBoard({ plan, onBreak, onStudio }: { plan: WeekPlan; onBreak
         <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full border-2 border-[var(--mv-studio)]" />{t("Termin")}</span>
         <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full border-2 border-dashed border-[var(--mv-studio)]" />{t("Coach-Tipp")}</span>
         <span className="inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-[var(--mv-buero)]" />{t("Bewegungspause")}</span>
-        <span>{t("Mindestens ein Tag Abstand zwischen Studio-Einheiten für die Erholung.")}</span>
+        <span>{t("Mindestens ein Tag Abstand zwischen Studio-Workouts für die Erholung.")}</span>
       </p>
     </div>
   );

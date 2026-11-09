@@ -58,7 +58,7 @@ export function hrZones(x: Person): { z: number; label: string; lo: number; hi: 
   const max = hrMax(x); if (!max) return null;
   const rest = x.restHr && x.restHr > 30 && x.restHr < 110 ? x.restHr : null;
   const at = (f: number) => Math.round(rest ? rest + f * (max - rest) : f * max);
-  const defs: [number, string, number, number, string][] = [[1, "Regeneration", 0.5, 0.6, "Aufwärmen, Abwärmen"], [2, "Grundlage", 0.6, 0.7, "Lange, lockere Einheiten"], [3, "Tempo", 0.7, 0.8, "Zügiger Dauerlauf"], [4, "Schwelle", 0.8, 0.9, "Intervalle, Hyrox-Tempo"], [5, "Maximal", 0.9, 1, "Kurze Sprints"]];
+  const defs: [number, string, number, number, string][] = [[1, "Regeneration", 0.5, 0.6, "Aufwärmen, Abwärmen"], [2, "Grundlage", 0.6, 0.7, "Lange, lockere Workouts"], [3, "Tempo", 0.7, 0.8, "Zügiger Dauerlauf"], [4, "Schwelle", 0.8, 0.9, "Intervalle, Hyrox-Tempo"], [5, "Maximal", 0.9, 1, "Kurze Sprints"]];
   return defs.map(([z, label, a, b, use]) => ({ z, label, lo: at(a), hi: at(b), use }));
 }
 
@@ -74,4 +74,23 @@ export function mergeCheckProfile(prev: Profile | undefined, next: Profile): Pro
   const out: Profile = { ...prev, ...next };
   if (next.age && next.age !== ageOf(prev)) out.birthYear = thisYear() - next.age;
   return out;
+}
+
+export type Zones = NonNullable<ReturnType<typeof hrZones>>;
+/** Ziel-Pulszonen je Baustein (nur für Ausdauer-/Intervallteile). Kraftsätze bekommen keine Zone. */
+export function zoneSpan(it: { kind: string; phase?: string; mob?: boolean; title?: string; exIds?: string[] }, goal: string, isCardio: (id: string) => boolean): [number, number] | null {
+  if (it.kind === "station") return [3, 4];
+  if (it.kind !== "timed") return null;
+  if (it.phase === "cool") return it.mob ? null : [1, 1];
+  const cardio = (it.exIds ?? []).some(isCardio);
+  if (it.phase === "warm") return cardio ? [1, 2] : null;
+  if (it.mob) return null;
+  if (goal === "hiit" || goal === "hyrox" || /Puls/i.test(it.title ?? "")) return [4, 5];
+  return cardio ? [3, 4] : null;
+}
+/** „120–144“ für die Zonen a…b, sonst null. */
+export function zoneBpm(z: Zones | null | undefined, span: [number, number] | null): { lo: number; hi: number; label: string } | null {
+  if (!z || !span) return null;
+  const a = z[span[0] - 1], b = z[span[1] - 1];
+  return a && b ? { lo: a.lo, hi: b.hi, label: span[0] === span[1] ? `Zone ${span[0]}` : `Zone ${span[0]}–${span[1]}` } : null;
 }
