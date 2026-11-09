@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { setSplashMode, splashMode, type SplashMode } from "@/components/splash";
 import { phoneStudio, setPhoneStudio } from "@/lib/phone-mode";
 import { setSplashSound, splashSoundOn } from "@/lib/splash-sound";
+import { figurePref, setFigurePref, type FigurePref } from "@/lib/figure";
 import { ACCENTS, B_MOTTOS, S_MOTTOS, ST_ACCENTS, studioSwatch, type Appearance, type Font, type Radius } from "@/lib/appearance";
 import type { ThemePref } from "@/lib/theme";
 import { AreaLook } from "@/components/studio-look-settings";
@@ -19,6 +20,7 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
   const [splash, setSplash] = useState<SplashMode>(splashMode);
   const [phone, setPhone] = useState(phoneStudio);
   const [splashSnd, setSplashSnd] = useState(splashSoundOn);
+  const [fig, setFig] = useState<FigurePref>(figurePref);
   const bLabel = `${t(B_MOTTOS.find((m) => m.id === value.bMotto)?.label ?? "")} · ${t(ACCENTS.find((a) => a.id === value.accent)?.label ?? "")}`;
   const sLabel = `${t(S_MOTTOS.find((m) => m.id === value.sMotto)?.label ?? "")} · ${t(ST_ACCENTS.find((a) => a.id === value.stAccent)?.label ?? "")}`;
   return (
@@ -63,6 +65,11 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
         <Segmented label={t("Begrüßungsbildschirm")} value={splash} onChange={(v: SplashMode) => { setSplash(v); setSplashMode(v); }}
           options={[{ value: "immer", label: t("Bei jedem Start") }, { value: "sitzung", label: t("Einmal pro Sitzung") }, { value: "tag", label: t("Einmal am Tag") }, { value: "aus", label: t("Aus") }]} />
         {onPreviewSplash && <Button variant="outline" size="sm" onClick={onPreviewSplash}><Play aria-hidden="true" />{t("Jetzt ansehen")}</Button>}
+        <div className="pt-2">
+          <Segmented label={t("Person auf dem Begrüßungsbildschirm")} value={fig} onChange={(v: FigurePref) => { setFig(v); setFigurePref(v); }}
+            options={[{ value: "auto", label: t("Wie im Profil") }, { value: "w", label: t("Frau") }, { value: "m", label: t("Mann") }]} />
+          <p className="mt-1 text-xs text-foreground/70">{t("„Wie im Profil“ nutzt dein Geschlecht aus Profil › Über dich (ohne Angabe: Mann).")}</p>
+        </div>
         <div className="flex items-start justify-between gap-3 pt-2">
           <div><Label htmlFor="look-splash-snd">{t("Klänge beim Begrüßungsbildschirm")}</Label><p className="text-xs text-foreground/75">{t("Begrüßungsklang, leise Klänge beim Wechsel zwischen Büro und Studio und bei der Wahl. Browser spielen Ton erst nach dem ersten Tippen ab – am Handy auch nicht im Lautlos-Modus.")}</p></div>
           <Switch id="look-splash-snd" checked={splashSnd} onCheckedChange={(v) => { setSplashSnd(v); setSplashSound(v); }} />

@@ -7,7 +7,18 @@ import { t } from "@/i18n";
 export type TestId = "kraft" | "push" | "pull" | "core" | "ausdauer" | "beweglich";
 export const TEST_IDS: TestId[] = ["kraft", "push", "pull", "core", "ausdauer", "beweglich"];
 export type Sex = "m" | "w";
-export interface Profile { age?: number; sex?: Sex; weight?: number }
+/** Personenprofil (Profil › Über dich). Größe liegt in GymStore.heightCm, Messwerte in GymStore.body. */
+export interface Profile {
+  age?: number; sex?: Sex; weight?: number;
+  /** Geburtsjahr – daraus wird das Alter jedes Jahr automatisch fortgeschrieben */
+  birthYear?: number;
+  /** Ruhepuls (Schläge/Min, morgens gemessen) – für Pulszonen nach Karvonen */
+  restHr?: number;
+  /** Alltagsaktivität außerhalb des Trainings (PAL-Stufe 1–4) */
+  activity?: 1 | 2 | 3 | 4;
+  /** Optionales Zielgewicht */
+  goalKg?: number;
+}
 export interface TestResult { raw: number; score: number; detail?: string }
 export interface Assessment { at: string; results: Partial<Record<TestId, TestResult>>; profile?: Profile }
 

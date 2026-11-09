@@ -15,7 +15,7 @@ export function AppShell() {
     el.style.setProperty("--my", `${e.clientY - r.top}px`);
   };
   return (
-    <div className="mv-backdrop flex min-h-screen flex-col text-foreground" onMouseMove={onHover}>
+    <div className="mv-backdrop flex min-h-dvh flex-col text-foreground" onMouseMove={onHover}>
       <a
         href="#arbeitsbereich"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow"

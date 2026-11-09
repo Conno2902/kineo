@@ -1,11 +1,11 @@
 // Trainingsmodus: Ad-hoc-Workouts fürs Fitnessstudio – getrennt von den Bewegungspausen.
 // Gegliedert in Start (Empfehlung + Drei-Tipp-Konfigurator), Planen, Übungen und Verlauf; Durchführung im Fokus-Player.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, LineChart, PersonStanding, Play, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, CheckCheck, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -28,13 +28,18 @@ import { AssessmentPanel } from "@/components/training/assessment";
 import { CoachView, Ring } from "@/components/training/coach-panel";
 import { coach, logWeek, type CoachAction } from "@/lib/gym-coach";
 import { fitWorkout, studioOf } from "@/lib/gym-studio";
-import { t, getLang, locale } from "@/i18n";
+import { t, tn, getLang, locale } from "@/i18n";
+import { explainWorkout } from "@/lib/gym-why";
+import { energyBase, kcalSession, kcalWorkout } from "@/lib/energy";
+import { ageOf, mergeCheckProfile, personOf } from "@/lib/person";
+import { PersonProfile } from "@/components/person-profile";
+import { rememberProfileSex } from "@/lib/figure";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
-import { ALL_GEQUIP, GEQUIP_LABEL, MUSCLE_LABEL, gById, type GEquip, type GymEx, type Muscle } from "@/data/gym";
+import { ALL_GEQUIP, GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
   alternatives, muscleWorkout, CORE_FORMATS, MOB_FORMATS, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, HIIT_FORMATS, HYROX_MODES, sixpackStatus, STRENGTH_FORMATS, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
-  type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout,
+  type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout, type WItem,
 } from "@/lib/gym-gen";
 
 import { EQUIP_V2, GYM_DEFAULT, type AbsHard, type AbsPrefs, type GymPrefs, type GymStore } from "@/lib/gym-store";
@@ -105,6 +110,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const sugg = useMemo(() => suggestFocus(gym.sessions), [gym.sessions]);
   const [active, setActive] = useState<Active | null>(readActive);
   const [preview, setPreview] = useState<Workout | null>(null);
+  /** „Über dich“ direkt im Studio bearbeiten (z. B. aus der Kalorienangabe der Vorschau) */
+  const [meOpen, setMeOpen] = useState(false);
+  useEffect(() => { const h = () => setMeOpen(true); window.addEventListener("kineo:about-me", h); return () => window.removeEventListener("kineo:about-me", h); }, []);
   const [healthOpen, setHealthOpen] = useState(false);
   const [more, setMore] = useState(false);
   /** „Mein Studio“ – alle Studio-Einstellungen an einem Ort, direkt im Studio (auch aus dem Profil erreichbar). */
@@ -129,6 +137,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     setGym((g) => ({ ...g, prefs: { ...g.prefs, eqV: 2, equipment: g.prefs.equipment.includes("bike") ? [...new Set([...g.prefs.equipment, ...EQUIP_V2])] : g.prefs.equipment } }));
   }, [gym.prefs.eqV, setGym]);
   useEffect(() => { if (active) localStorage.setItem(ACTIVE_KEY, JSON.stringify(active)); else localStorage.removeItem(ACTIVE_KEY); }, [active]);
+  /* Geschlecht aus dem Profil merken – bestimmt (auf „Automatisch“) die Person auf dem Begrüßungsbildschirm */
+  useEffect(() => { rememberProfileSex(gym.profile?.sex); }, [gym.profile?.sex]);
 
   const goal: GGoal = restricted && (prefs.goal === "hiit" || prefs.goal === "hyrox") ? "fitness" : prefs.goal;
   const phase = useMemo(() => blockPhase(gym.block), [gym.block]);
@@ -316,8 +326,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             </div>
             <div>
               <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-primary text-xs text-primary-foreground">2</span>{t("Wie viel Zeit hast du?")}</p>
-              <div className="grid grid-cols-6 gap-1.5">
-                {(isAbs ? [10, 15, 20, 30, 45] : [20, 30, 45, 60, 75, 90]).map((m) => {
+              <div className={cn("grid gap-1.5", isAbs ? "grid-cols-6" : "grid-cols-4 sm:grid-cols-7")}>
+                {(isAbs ? [10, 15, 20, 30, 45] : [20, 30, 45, 60, 75, 90, 120]).map((m) => {
                   const on = (isAbs ? absMinutes : prefs.minutes) === m;
                   return (
                     <button key={m} type="button" aria-pressed={on} onClick={() => (isAbs ? setAbs({ minutes: m }) : setPrefs({ minutes: m }))}
@@ -364,13 +374,15 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                     <Segmented label={t("Hyrox-Division (Gewichte)")} value={prefs.hyroxDiv} onChange={(d) => setPrefs({ hyroxDiv: d })}
                       options={[{ value: "open_w", label: t("Open Frauen") }, { value: "open_m", label: t("Open Männer") }, { value: "pro_w", label: t("Pro Frauen") }, { value: "pro_m", label: t("Pro Männer") }]} />
                   )}
-                  {!isAbs && <Segmented label={t("Dauer (Minuten)")} value={prefs.minutes} onChange={(m) => setPrefs({ minutes: m })} options={[20, 30, 45, 60, 75, 90, 120].map((m) => ({ value: m, label: String(m) }))} />}
                   <ToggleGroupField label={t("Was ist heute frei bzw. vorhanden?")}>
                     {ALL_GEQUIP.filter((q) => q !== "koerper").map((q) => (
                       <Toggle key={q} pressed={prefs.equipment.includes(q)} onClick={() => setPrefs({ equipment: prefs.equipment.includes(q) ? prefs.equipment.filter((x) => x !== q) : [...prefs.equipment, q] })}>{eqLabel(q)}</Toggle>
                     ))}
                   </ToggleGroupField>
-                  <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setPrefs({ equipment: ALL_GEQUIP })}>{t("Alle auswählen")}</Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" className="rounded-full" disabled={prefs.equipment.length === ALL_GEQUIP.length} onClick={() => setPrefs({ equipment: ALL_GEQUIP })}><CheckCheck aria-hidden="true" />{t("Alle auswählen")}</Button>
+                    <Button variant="outline" size="sm" className="rounded-full" disabled={prefs.equipment.every((q) => q === "koerper")} onClick={() => setPrefs({ equipment: ["koerper"] })}><X aria-hidden="true" />{t("Keine – nur Körpergewicht")}</Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -406,19 +418,32 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       {sub === "verlauf" && (
         <div className="mv-sub-in space-y-4">
           <WeekPanel sessions={gym.sessions} />
-          <AssessmentPanel tests={gym.tests ?? []} profile={gym.profile} sessions={gym.sessions} restricted={restricted}
+          <AssessmentPanel tests={gym.tests ?? []} profile={{ ...gym.profile, age: ageOf(gym.profile), weight: personOf(gym).kg }} sessions={gym.sessions} restricted={restricted}
             weight={[...(gym.body ?? [])].reverse().find((b) => b.weight != null)?.weight}
-            onSave={(a, pr) => { setGym((g) => ({ ...g, tests: [...(g.tests ?? []), a].slice(-24), profile: pr })); toast.success(t("Leistungs-Check gespeichert")); }}
+            onSave={(a, pr) => { setGym((g) => {
+              // Neues Körpergewicht aus dem Check auch als Messung von heute ablegen – damit Profil, Kalorien und Verlauf übereinstimmen
+              const prevKg = personOf(g).kg; const day = todayKey();
+              const body = pr.weight && Math.abs(pr.weight - (prevKg ?? 0)) > 0.05
+                ? [...(g.body ?? []).filter((x) => x.d !== day), { ...(g.body ?? []).find((x) => x.d === day), d: day, weight: pr.weight }].sort((x, y) => x.d.localeCompare(y.d)).slice(-200) : g.body;
+              return { ...g, body, tests: [...(g.tests ?? []), a].slice(-24), profile: mergeCheckProfile(g.profile, pr) };
+            }); toast.success(t("Leistungs-Check gespeichert")); }}
             onGoal={(g, v) => { setPrefs({ goal: g, variants: v ? { ...prefs.variants, [g]: v } : prefs.variants }); setSub("start"); window.scrollTo({ top: 0 }); }} />
           <SixpackPanel sessions={gym.sessions} body={gym.body ?? []} heightCm={gym.heightCm} onStart={createSixpack}
             onBody={(b) => setGym((g) => ({ ...g, body: b }))} onHeight={(h) => setGym((g) => ({ ...g, heightCm: h }))} />
           <AnalysisPanel sessions={gym.sessions} />
-          <HistoryPanel sessions={gym.sessions} onDelete={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((s) => s.at !== at) }))} />
+          <HistoryPanel kgNow={energyBase(gym).k} sessions={gym.sessions} onDelete={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((s) => s.at !== at) }))} />
           <p className="text-xs text-foreground/65">{t("Grundlagen: ACSM Position Stand 2026 zum Krafttraining (alle großen Muskelgruppen mindestens 2× pro Woche; ≥10 Sätze pro Muskel und Woche für Muskelaufbau), Meta-Analyse zu HIIT (Milanović 2015), Hyrox-Regelwerk 25/26. Inhalte sind ein Entwurf und ersetzen keine Trainerbetreuung.")}</p>
         </div>
       )}
 
-      {preview && <Preview w={preview} setW={setPreview} onClose={() => setPreview(null)} onStart={() => start(preview)} onSave={() => saveWorkout(preview)} onReroll={create} exclusions={exclusions} experience={experience} equipment={prefs.equipment} skip={prefs.skip} sessions={gym.sessions} />}
+      {preview && <Preview w={preview} setW={setPreview} onClose={() => setPreview(null)} onStart={() => start(preview)} onSave={() => saveWorkout(preview)} onReroll={create} exclusions={exclusions} experience={experience} equipment={prefs.equipment} skip={prefs.skip} sessions={gym.sessions} kg={energyBase(gym)} />}
+
+      <Dialog open={meOpen} onOpenChange={setMeOpen}>
+        <DialogContent className="mv-train max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader><DialogTitle>{t("Über dich")}</DialogTitle><DialogDescription>{t("Dieselben Angaben wie unter Profil › Über dich.")}</DialogDescription></DialogHeader>
+          <PersonProfile gym={gym} setGym={setGym} />
+        </DialogContent>
+      </Dialog>
 
       <Sheet open={mine} onOpenChange={setMine}>
         <SheetContent side="bottom" className="no-scrollbar mv-train max-h-[92dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:mx-auto md:max-w-2xl">
@@ -430,7 +455,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         </SheetContent>
       </Sheet>
       <HealthCheck open={healthOpen} onOpenChange={setHealthOpen} health={gym.health} onSave={(flags, cleared) => { setGym((g) => ({ ...g, health: { at: new Date().toISOString(), flags, cleared } })); setHealthOpen(false); toast.success(t("Gesundheits-Check gespeichert")); }} />
-      {summary && <Summary onFavorite={() => saveWorkout(summary.w)} w={summary.w} startedAt={summary.startedAt} sessions={gym.sessions} onClose={() => setSummary(null)}
+      {summary && <Summary kg={energyBase(gym)} onFavorite={() => saveWorkout(summary.w)} w={summary.w} startedAt={summary.startedAt} sessions={gym.sessions} onClose={() => setSummary(null)}
         onSave={(sess) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess] })); setSummary(null); toast.success(t("Training gespeichert")); }} />}
     </section>
   );
@@ -466,25 +491,111 @@ function PreviewKeys({ onClose }: { onClose: () => void }) {
   return null;
 }
 
-function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, experience, equipment, skip, sessions }: {
-  w: Workout; setW: (w: Workout) => void; onStart: () => void; onSave: () => void; onClose: () => void; onReroll: () => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; sessions: GymSession[];
+type Phase = "warm" | "main" | "cool";
+const phaseOf = (x: WItem): Phase => (x.kind === "timed" ? x.phase : "main");
+const PHASE_LABEL: Record<Phase, string> = { warm: "Aufwärmen", main: "Hauptteil", cool: "Ausklang" };
+const PHASE_DESC: Record<Phase, string> = { warm: "Puls hoch, Gelenke bereit machen", main: "Die eigentliche Arbeit", cool: "Runterfahren und dehnen" };
+/** Übungen eines Zeitblocks in Reihenfolge (doppelte IDs = je Seite einmal). */
+const blockExercises = (it: Extract<WItem, { kind: "timed" }>) => {
+  const ids = [...new Set(it.exIds)];
+  return ids.map((id, j) => ({ id, ex: gById(id), label: it.list && it.list.length === ids.length ? it.list[j] : gName(gById(id)), sides: it.exIds.filter((x) => x === id).length > 1 || sideMode(id) === "side" }));
+};
+
+/** Aktionen je Baustein: ansehen, tauschen, verschieben, entfernen – eine Schaltfläche statt vieler. */
+function ItemActions({ it, k, open, onOpenChange, canUp, canDown, onMove, onSwap, onRemove, onShow, alts }: {
+  it: WItem | null; k: number; open: boolean; onOpenChange: (v: boolean) => void; canUp: boolean; canDown: boolean; alts: GymEx[];
+  onMove: (from: number, to: number) => void; onSwap: (k: number, id: string) => void; onRemove: (k: number) => void; onShow: (ex: GymEx) => void;
+}) {
+  const ex = it ? itemEx(it) : undefined;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{it ? itemLabel(it) : ""}</DialogTitle>
+          <DialogDescription>{it ? itemDetail(it) : ""}</DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-2">
+          {ex && it?.kind !== "timed" && <Button variant="outline" className="col-span-2 h-11 justify-start" onClick={() => { onOpenChange(false); onShow(ex); }}><Info aria-hidden="true" />{t("Übung ansehen")}</Button>}
+          <Button variant="outline" className="h-11" disabled={!canUp} onClick={() => { onMove(k, k - 1); onOpenChange(false); }}><ChevronUp aria-hidden="true" />{t("Nach oben")}</Button>
+          <Button variant="outline" className="h-11" disabled={!canDown} onClick={() => { onMove(k, k + 1); onOpenChange(false); }}><ChevronDown aria-hidden="true" />{t("Nach unten")}</Button>
+        </div>
+        {alts.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold">{t("Tauschen gegen")}</p>
+            <ul className="space-y-1.5">
+              {alts.map((a) => (
+                <li key={a.id}>
+                  <button type="button" onClick={() => { onSwap(k, a.id); onOpenChange(false); }}
+                    className="mv-press flex w-full items-center gap-3 rounded-xl border border-line bg-sunken/60 p-1.5 pr-3 text-left hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-ring">
+                    <ExercisePhoto ex={a} compact className="aspect-[4/3] w-14 shrink-0 rounded-lg" />
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-medium leading-tight">{gName(a)}</span>
+                      <span className="block truncate text-xs text-foreground/70">{a.equip.filter((q) => q !== "koerper").map(eqLabel).join(", ") || eqLabel("koerper")}</span></span>
+                    <Repeat className="size-4 shrink-0 text-foreground/60" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {it && it.kind !== "timed" && (
+          <Button variant="ghost" className="h-11 justify-start text-destructive hover:text-destructive" onClick={() => { onRemove(k); onOpenChange(false); }}><Trash2 aria-hidden="true" />{t("Aus dem Workout entfernen")}</Button>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, experience, equipment, skip, sessions, kg }: {
+  w: Workout; setW: (w: Workout) => void; onStart: () => void; onSave: () => void; onClose: () => void; onReroll: () => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; sessions: GymSession[]; kg: ReturnType<typeof energyBase>;
 }) {
   const total = Math.round(w.items.reduce((a, x) => a + estItem(x), 0) / 60);
   const [detail, setDetail] = useState<GymEx | null>(null);
-  const [drag, setDrag] = useState<number | null>(null);
-  const [over, setOver] = useState<number | null>(null);
-  const movable = (k: number) => !(w.items[k].kind === "timed" && (w.items[k] as { phase?: string }).phase !== "main");
+  const [menu, setMenu] = useState<number | null>(null);
+  const why = useMemo(() => explainWorkout(w, sessions), [w, sessions]);
+  const kcal = useMemo(() => { const e = kcalWorkout(w, kg.k); return { ...e, low: Math.round(e.kcal * (1 - kg.range)), high: Math.round(e.kcal * (1 + kg.range)) }; }, [w, kg.k, kg.range]);
+  const movable = (k: number) => k >= 0 && k < w.items.length && phaseOf(w.items[k]) === "main";
   const move = (from: number, to: number) => {
     if (from === to || !movable(from) || !movable(to)) return;
     const items = [...w.items]; const [x] = items.splice(from, 1); items.splice(to, 0, x);
-    setW({ ...w, items });
+    setW({ ...w, items }); vibrate(15);
   };
   const swap = (k: number, exId: string) => {
     const it = w.items[k]; if (it.kind !== "sets") return;
     const ex = gById(exId)!; const sug = suggestKg(ex, it.lo, it.hi, it.rir, sessions);
     const items = w.items.map((x, j) => (j === k ? { ...it, exId, note: sug.note, suggestKg: sug.kg, sets: it.sets.filter((s) => !s.warm).map(() => ({ kg: sug.kg, reps: null, rir: null })) } : x));
-    setW({ ...w, items });
+    setW({ ...w, items }); toast.success(t("Getauscht: {n}", { n: gName(ex) }));
   };
+  const remove = (k: number) => setW({ ...w, items: w.items.filter((_, j) => j !== k) });
+
+  /* Ziehen & Ablegen über den Griff – Maus, Stift und Finger gleichermaßen */
+  const rowRefs = useRef<Map<number, HTMLLIElement>>(new Map());
+  const [drag, setDrag] = useState<{ k: number; y0: number; dy: number; over: number } | null>(null);
+  const onGripDown = (e: React.PointerEvent<HTMLButtonElement>, k: number) => {
+    if (!movable(k)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ k, y0: e.clientY, dy: 0, over: k }); vibrate(10);
+  };
+  const onGripMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!drag) return;
+    let over = drag.k;
+    rowRefs.current.forEach((el, j) => {
+      if (!movable(j) || j === drag.k) return;
+      const r = el.getBoundingClientRect(); const mid = r.top + r.height / 2;
+      if (j > drag.k && e.clientY > mid) over = Math.max(over, j);
+      if (j < drag.k && e.clientY < mid) over = Math.min(over, j);
+    });
+    setDrag({ ...drag, dy: e.clientY - drag.y0, over });
+  };
+  const onGripUp = () => { if (drag) move(drag.k, drag.over); setDrag(null); };
+
+  const phases: Phase[] = (["warm", "main", "cool"] as Phase[]).filter((p) => w.items.some((x) => phaseOf(x) === p));
+  const phaseMin = (p: Phase) => Math.max(1, Math.round(w.items.filter((x) => phaseOf(x) === p).reduce((a, x) => a + estItem(x), 0) / 60));
+  const exN = new Set(w.items.flatMap((x) => (x.kind === "timed" ? x.exIds : [x.exId]))).size;
+  const menuIt = menu != null ? w.items[menu] ?? null : null;
+  const menuAlts = menuIt && menuIt.kind === "sets" ? alternatives(menuIt.exId, { equipment, exclusions, level: experience, skip }).slice(0, 6) : [];
+  const maxSets = Math.max(10, ...why.muscles.map((m) => m.week + m.today));
+  let num = 0;
+
   return createPortal(
     <div className="mv-train mv-sheet-in fixed inset-0 z-[55] flex h-[100dvh] flex-col bg-background" role="dialog" aria-modal="true" aria-labelledby="pv-title" data-tour="tr-preview">
       <PreviewKeys onClose={onClose} />
@@ -492,70 +603,155 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
         <div className="mx-auto flex max-w-3xl items-start gap-2">
           <Button variant="ghost" size="icon" className="size-10 shrink-0" onClick={onClose} aria-label={t("Schließen")}><X aria-hidden="true" /></Button>
           <div className="min-w-0 flex-1">
-            <Eyebrow>{t("Dein Workout")} · {t("ca. {n} Min", { n: total })} · {(() => { const exN = new Set(w.items.flatMap((x) => (x.kind === "timed" ? x.exIds : [x.exId]))).size; return w.items.some((x) => x.kind === "timed" && x.exIds.length > 1) ? t("{b} Blöcke · {e} Übungen", { b: w.items.length, e: exN }) : t("{n} Übungen", { n: exN }); })()}</Eyebrow>
+            <Eyebrow>{t("Dein Workout")}</Eyebrow>
             <h2 id="pv-title" className="text-xl font-semibold leading-tight tracking-tight">{w.title}</h2>
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground/80">
+              <span className="inline-flex items-center gap-1"><Timer className="size-3.5" aria-hidden="true" />{t("ca. {n} Min", { n: total })}</span>
+              <span className="inline-flex items-center gap-1"><Dumbbell className="size-3.5" aria-hidden="true" />{tn(exN, "{n} Übung", "{n} Übungen")}</span>
+              <span className="inline-flex items-center gap-1" title={t("Schätzung nach MET-Werten, ±20 %")}><Flame className="size-3.5" aria-hidden="true" />≈ {kcal.kcal} kcal</span>
+            </p>
           </div>
           <Button variant="ghost" size="icon" className="size-10 shrink-0" onClick={onSave} aria-label={t("Als Favorit speichern")} title={t("Als Favorit speichern")}><Star aria-hidden="true" /></Button>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
-        <div className="mx-auto max-w-3xl space-y-3">
-          {w.why.length > 0 && (
-            <details className="rounded-2xl border border-line bg-sunken/60 px-3 py-2 text-sm">
-              <summary className="cursor-pointer font-medium">{t("Warum dieses Workout?")}</summary>
-              <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-foreground/80">{w.why.map((x) => <li key={x}>{x}</li>)}</ul>
-            </details>
-          )}
-          <p className="text-[11px] text-foreground/65">{t("Antippen zeigt die Übung. Tauschen, umsortieren oder entfernen – dann unten starten.")}</p>
-      <ol className="divide-y divide-line rounded-2xl border border-line">
-        {w.items.map((it, k) => {
-          const alts = it.kind === "sets" ? alternatives(it.exId, { equipment, exclusions, level: experience, skip }) : [];
-          return (
-            <li key={`${k}-${it.kind === "timed" ? it.title : it.exId}`} draggable={movable(k)}
-              onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = "move"; }} onDragOver={(e) => { if (drag != null && movable(k)) { e.preventDefault(); setOver(k); } }}
-              onDragLeave={() => setOver((o) => (o === k ? null : o))} onDrop={(e) => { e.preventDefault(); if (drag != null) move(drag, k); setDrag(null); setOver(null); }} onDragEnd={() => { setDrag(null); setOver(null); }}
-              className={cn("flex flex-wrap items-center gap-3 px-4 py-3 transition-colors", drag === k && "opacity-50", over === k && drag !== k && "bg-primary/10 shadow-[inset_0_2px_0_var(--primary)]")}>
-              {movable(k) ? (
-                <span className="flex shrink-0 flex-col items-center" >
-                  <GripVertical className="hidden size-4 cursor-grab text-foreground/40 md:block" aria-hidden="true" />
-                  <span className="flex md:hidden">
-                    <Button variant="ghost" size="icon" className="size-7" aria-label={t("Nach oben")} disabled={!movable(k - 1)} onClick={() => move(k, k - 1)}><ChevronUp aria-hidden="true" /></Button>
-                    <Button variant="ghost" size="icon" className="size-7" aria-label={t("Nach unten")} disabled={k + 1 >= w.items.length || !movable(k + 1)} onClick={() => move(k, k + 1)}><ChevronDown aria-hidden="true" /></Button>
-                  </span>
-                </span>
-              ) : <span className="w-4 shrink-0" aria-hidden="true" />}
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-semibold tabular-nums text-primary max-sm:hidden">{it.kind === "sets" && it.group ? it.group : k + 1}</span>
-              {itemEx(it) && <button type="button" className="shrink-0" onClick={() => setDetail(itemEx(it)!)} aria-label={t("Übung ansehen")}><ExercisePhoto ex={itemEx(it)!} compact className="aspect-[4/3] w-16 rounded-xl sm:w-24" /></button>}
-              <div className="min-w-0 flex-1">
-                {itemEx(it) && it.kind !== "timed" ? (
-                  <button type="button" className="text-left font-medium leading-tight underline-offset-4 hover:underline" onClick={() => setDetail(itemEx(it)!)}>{itemLabel(it)}</button>
-                ) : <p className="font-medium leading-tight">{itemLabel(it)}</p>}
-                <p className="text-xs text-foreground/75">{itemDetail(it)}{it.kind === "sets" && it.group ? ` · ${t("Supersatz")}` : ""}</p>
-                {it.kind === "timed" && (it.list ?? (it.exIds.length > 1 ? [...new Set(it.exIds)].map((x) => gName(gById(x))) : [])).length > 0 && (
-                  <ol className="mt-1 space-y-0.5 text-xs text-foreground/80">
-                    {(it.list ?? [...new Set(it.exIds)].map((x) => gName(gById(x)))).map((x, j) => <li key={j} className="flex gap-1.5"><span className="w-4 shrink-0 text-right font-semibold tabular-nums text-primary">{j + 1}</span><span className="min-w-0">{x}</span></li>)}
-                  </ol>
-                )}
+        <div className="mx-auto max-w-3xl space-y-4">
+          {/* Ablauf auf einen Blick: Phasen nach Zeitanteil */}
+          <div>
+            <div className="flex h-2.5 gap-1 overflow-hidden rounded-full" aria-hidden="true">
+              {phases.map((p) => <span key={p} className={cn("h-full rounded-full", p === "main" ? "bg-primary" : p === "warm" ? "bg-primary/45" : "bg-foreground/25")} style={{ flex: phaseMin(p) }} />)}
+            </div>
+            <ol className="mt-1.5 flex gap-1 text-[11px] text-foreground/75">
+              {phases.map((p, j) => <li key={p} className="min-w-0 truncate" style={{ flex: phaseMin(p) }}><span className="font-semibold text-foreground">{j + 1} · {t(PHASE_LABEL[p])}</span> {phaseMin(p)}′</li>)}
+            </ol>
+          </div>
+
+          {/* Warum – Aufbau, Kontext, Studienlage */}
+          <details className="group rounded-2xl border border-line bg-sunken/60 px-3 py-2 text-sm" open>
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-semibold [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-2"><Sparkles className="size-4 text-primary" aria-hidden="true" />{t("Warum dieses Workout?")}</span>
+              <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="space-y-3 pb-1 pt-1.5">
+              {why.context.length > 0 && (
+                <section>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Passend zu deinen letzten Tagen")}</p>
+                  <ul className="mt-1 space-y-1 text-[13px] leading-snug text-foreground/85">{why.context.map((x) => <li key={x} className="flex gap-2"><CalendarRange className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" /><span>{x}</span></li>)}</ul>
+                </section>
+              )}
+              {w.why.length > 0 && (
+                <section>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("So ist es aufgebaut")}</p>
+                  <ul className="mt-1 space-y-1 text-[13px] leading-snug text-foreground/85">{w.why.map((x) => <li key={x} className="flex gap-2"><Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" /><span>{x}</span></li>)}</ul>
+                </section>
+              )}
+              {why.evidence.length > 0 && (
+                <section>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Was die Forschung sagt")}</p>
+                  <ul className="mt-1 space-y-2 text-[13px] leading-snug text-foreground/85">
+                    {why.evidence.map((x) => <li key={x.text} className="border-l-2 border-primary/50 pl-2.5">{x.text}<span className="mt-0.5 block text-[11px] text-foreground/60">{x.src}</span></li>)}
+                  </ul>
+                </section>
+              )}
+            </div>
+          </details>
+          <details className="group rounded-2xl border border-line bg-sunken/60 px-3 py-2 text-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-semibold [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-2"><Trophy className="size-4 text-primary" aria-hidden="true" />{t("Was bringt dir dieses Workout?")}</span>
+              <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="space-y-3 pb-1 pt-1.5">
+              <ul className="space-y-1 text-[13px] leading-snug text-foreground/85">{why.benefits.map((x) => <li key={x} className="flex gap-2"><Zap className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" /><span>{x}</span></li>)}</ul>
+              {why.muscles.length > 0 && (
+                <section>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Harte Sätze pro Muskel – Woche + heute")}</p>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {why.muscles.map((m) => (
+                      <li key={m.m} className="grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-xs">
+                        <span className="truncate">{m.label}</span>
+                        <span className="relative flex h-2 overflow-hidden rounded-full bg-track" aria-hidden="true">
+                          <span className="h-full bg-foreground/35" style={{ width: `${(m.week / maxSets) * 100}%` }} />
+                          <span className="h-full bg-primary" style={{ width: `${(m.today / maxSets) * 100}%` }} />
+                          <span className="absolute inset-y-0 border-l border-dashed border-foreground/60" style={{ left: `${(10 / maxSets) * 100}%` }} />
+                        </span>
+                        <span className="text-right tabular-nums text-foreground/80">{m.week} + <span className="font-semibold text-foreground">{m.today}</span></span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-[11px] text-foreground/60">{t("Grau = diese Woche schon, Farbe = heute. Strich = 10 Sätze, ab dort wirkt Muskelaufbau am verlässlichsten.")}</p>
+                </section>
+              )}
+              <p className="flex gap-2 text-[13px] leading-snug text-foreground/85"><Flame className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span>{t("Energieverbrauch: etwa {a}–{b} kcal (davon rund {n} kcal mehr als im Sitzen).", { a: kcal.low, b: kcal.high, n: kcal.net })} <span className="text-foreground/60">{kg.corrected ? t("Berechnet mit deinem Profil ({kg} kg, Grundumsatz).", { kg: String(kg.kg).replace(".", ",") }) : kg.known ? t("Berechnet mit {kg} kg Körpergewicht – mit Alter, Größe und Geschlecht im Profil wird es genauer.", { kg: String(kg.kg).replace(".", ",") }) : t("Mit {kg} kg gerechnet.", { kg: kg.kg })}</span>
+                  {!kg.corrected && <button type="button" onClick={() => window.dispatchEvent(new Event("kineo:about-me"))} className="ml-1 font-semibold text-primary underline-offset-2 hover:underline">{t("Profil ergänzen")}</button>}</span></p>
+            </div>
+          </details>
+
+          <p className="text-[11px] text-foreground/65">{t("Bild antippen zeigt die Übung. Am Griff ⠿ ziehen zum Umsortieren, ⋯ zum Tauschen oder Entfernen.")}</p>
+
+          {phases.map((p, pj) => (
+            <section key={p} aria-labelledby={`ph-${p}`}>
+              <div className="mb-1.5 flex items-baseline justify-between gap-2 px-1">
+                <h3 id={`ph-${p}`} className="flex items-center gap-2 text-sm font-semibold">
+                  <span className={cn("grid size-6 place-items-center rounded-full text-xs", p === "main" ? "bg-primary text-primary-foreground" : "bg-primary/15 text-primary")}>{pj + 1}</span>
+                  {t(PHASE_LABEL[p])}<span className="font-normal text-foreground/65">· {t(PHASE_DESC[p])}</span>
+                </h3>
+                <span className="shrink-0 text-xs tabular-nums text-foreground/70">{t("{n} Min", { n: phaseMin(p) })}</span>
               </div>
-              {alts.length > 0 && it.kind === "sets" && (
-                <select className="h-9 max-w-[180px] rounded-lg border border-line bg-sunken px-2 text-xs" value="" onChange={(e) => { if (e.target.value) swap(k, e.target.value); }} aria-label={t("Übung tauschen")}>
-                  <option value="">{t("Tauschen …")}</option>
-                  {alts.map((a) => <option key={a.id} value={a.id}>{gName(a)}</option>)}
-                </select>
-              )}
-              {movable(k) && (
-                <span className="hidden md:flex">
-                  <Button variant="ghost" size="icon" className="size-8" aria-label={t("Nach oben")} disabled={!movable(k - 1)} onClick={() => move(k, k - 1)}><ChevronUp aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" className="size-8" aria-label={t("Nach unten")} disabled={k + 1 >= w.items.length || !movable(k + 1)} onClick={() => move(k, k + 1)}><ChevronDown aria-hidden="true" /></Button>
-                </span>
-              )}
-              {it.kind !== "timed" && (
-                <Button variant="ghost" size="icon" aria-label={t("Entfernen")} onClick={() => setW({ ...w, items: w.items.filter((_, j) => j !== k) })}><X aria-hidden="true" /></Button>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+              <ol className="space-y-2">
+                {w.items.map((it, k) => {
+                  if (phaseOf(it) !== p) return null;
+                  num += 1;
+                  const ex = itemEx(it);
+                  const dragging = drag?.k === k;
+                  const target = drag && drag.over === k && drag.k !== k;
+                  const sm = it.kind === "sets" ? sideMode(it.exId) : null;
+                  return (
+                    <li key={`${k}-${it.kind === "timed" ? it.title : it.exId}`} ref={(el) => { if (el) rowRefs.current.set(k, el); else rowRefs.current.delete(k); }}
+                      style={dragging ? { transform: `translateY(${drag.dy}px)` } : undefined}
+                      className={cn("relative rounded-2xl border border-line bg-glass transition-shadow", dragging && "z-10 border-primary shadow-2xl", target && (drag!.over > drag!.k ? "shadow-[0_3px_0_var(--primary)]" : "shadow-[0_-3px_0_var(--primary)]"))}>
+                      <div className="flex items-center gap-2 p-2">
+                        {movable(k) ? (
+                          <button type="button" className="grid h-12 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-foreground/45 hover:bg-sunken active:cursor-grabbing"
+                            aria-label={t("Verschieben: gedrückt halten und ziehen")} onPointerDown={(e) => onGripDown(e, k)} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={() => setDrag(null)}>
+                            <GripVertical className="size-4" aria-hidden="true" />
+                          </button>
+                        ) : <span className="w-1 shrink-0" aria-hidden="true" />}
+                        {ex && it.kind !== "timed" ? (
+                          <button type="button" className="relative shrink-0" onClick={() => setDetail(ex)} aria-label={t("Übung ansehen")}>
+                            <ExercisePhoto ex={ex} compact className="aspect-[4/3] w-[4.5rem] rounded-xl sm:w-24" />
+                            <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-black/70 text-[10px] font-bold text-white">{it.kind === "sets" && it.group ? it.group : num}</span>
+                          </button>
+                        ) : <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary">{num}</span>}
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium leading-tight">{itemLabel(it)}</p>
+                          <p className="text-xs text-foreground/75">{itemDetail(it)}{sm === "side" ? ` · ${t("je Seite")}` : sm === "alt" ? ` · ${t("abwechselnd")}` : ""}</p>
+                          {it.kind === "sets" && it.group && <span className="mt-0.5 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">{t("Supersatz {g}", { g: it.group[0] })}</span>}
+                        </div>
+                        {(it.kind !== "timed" || movable(k)) && (
+                          <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-xl" aria-label={t("Optionen: {n}", { n: itemLabel(it) })} onClick={() => setMenu(k)}><MoreHorizontal aria-hidden="true" /></Button>
+                        )}
+                      </div>
+                      {it.kind === "timed" && it.exIds.length > 0 && (
+                        <ol className="space-y-1 border-t border-line px-2 pb-2 pt-1.5">
+                          {blockExercises(it).map((b, j) => (
+                            <li key={b.id}>
+                              <button type="button" disabled={!b.ex} onClick={() => b.ex && setDetail(b.ex)} className="mv-press flex w-full items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:bg-sunken focus-visible:outline-2 focus-visible:outline-ring">
+                                <span className="w-4 shrink-0 text-right text-xs font-semibold tabular-nums text-primary">{j + 1}</span>
+                                {b.ex && <ExercisePhoto ex={b.ex} compact className="aspect-[4/3] w-11 shrink-0 rounded-md" />}
+                                <span className="min-w-0 flex-1 text-[13px] leading-tight">{b.label}</span>
+                                {b.sides && !/\(/.test(b.label) && <span className="shrink-0 rounded-full border border-line px-1.5 text-[10px] text-foreground/75">{t("je Seite")}</span>}
+                              </button>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ))}
         </div>
       </div>
       <footer className="shrink-0 border-t border-line bg-background/95 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur">
@@ -564,6 +760,9 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
           <Button className="mv-cta h-14 flex-1 rounded-2xl text-lg" onClick={onStart}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{t("Los geht's")}</Button>
         </div>
       </footer>
+      <ItemActions it={menuIt} k={menu ?? -1} open={menu != null} onOpenChange={(v) => { if (!v) setMenu(null); }} alts={menuAlts}
+        canUp={menu != null && movable(menu) && movable(menu - 1)} canDown={menu != null && movable(menu) && movable(menu + 1)}
+        onMove={move} onSwap={swap} onRemove={remove} onShow={setDetail} />
       <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} />
     </div>,
     document.body,
@@ -582,7 +781,7 @@ function Confetti() {
   );
 }
 
-function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: Workout; startedAt: number; sessions: GymSession[]; onSave: (s: GymSession) => void; onClose: () => void; onFavorite: () => void }) {
+function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite, kg }: { w: Workout; startedAt: number; sessions: GymSession[]; onSave: (s: GymSession) => void; onClose: () => void; onFavorite: () => void; kg: ReturnType<typeof energyBase> }) {
   const [fav, setFav] = useState(false);
   const [rpe, setRpe] = useState(7);
   useEffect(() => { say(t("Training geschafft. Richtig stark!")); vibrate([100, 60, 100, 60, 200]); }, []);
@@ -592,6 +791,8 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: W
   const volume = Math.round(items.reduce((a, x) => a + x.sets.filter((s) => !s.warm).reduce((b, s) => b + (s.kg ?? 0) * (s.reps ?? 0), 0), 0));
   const splits = w.items.flatMap((x) => (x.kind === "station" && x.splitSec ? [x.splitSec] : []));
   const mobMin = Math.round(w.items.reduce((a, x) => a + (x.kind === "timed" && x.mob ? x.workSec * x.rounds : 0), 0) / 60);
+  /* Energie: tatsächliche Dauer × MET des Trainingsziels, mit deiner Anstrengung (RPE) gewichtet */
+  const kcal = Math.round(kcalSession({ at: "", title: w.title, goal: w.goal, focus: w.focus, minutes, items: [], variant: w.variant }, kg.k) * (0.8 + (rpe - 3) * 0.06));
   const prs = items.flatMap((x) => {
     const best = Math.max(0, ...x.sets.filter((s) => !s.warm && s.kg && s.reps).map((s) => e1rm(s.kg!, s.reps!)));
     const prev = Math.max(0, ...sessions.flatMap((s) => s.items.filter((y) => y.exId === x.exId).flatMap((y) => y.sets.filter((q) => !q.warm && q.done && q.kg && q.reps).map((q) => e1rm(q.kg!, q.reps!)))));
@@ -602,11 +803,13 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: W
       <DialogContent className="mv-train overflow-hidden">
         <Confetti />
         <DialogHeader><DialogTitle>{t("Stark trainiert!")}</DialogTitle><DialogDescription>{w.title}</DialogDescription></DialogHeader>
-        <dl className="grid grid-cols-3 gap-2 text-center">
+        <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Energie")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">≈ {kcal} kcal</dd></div>
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Dauer")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{minutes} {t("Min")}</dd></div>
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Arbeitssätze")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{sets}</dd></div>
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{volume || !mobMin ? t("Volumen") : t("Mobility")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{volume || !mobMin ? `${volume.toLocaleString(locale())} kg` : `${mobMin} ${t("Min")}`}</dd></div>
         </dl>
+        <p className="text-[11px] leading-snug text-foreground/65">{kg.corrected ? t("Energie geschätzt aus Dauer, Trainingsart, Anstrengung und deinem Grundumsatz laut Profil (korrigierte MET-Methode, ±15 %). Genauer geht es nur mit Pulsmessung.") : t("Energie geschätzt aus Dauer, Trainingsart, Anstrengung und {kg} kg Körpergewicht (MET-Methode, ±20 %). Mit vollständigem Profil wird es genauer.", { kg: String(kg.kg).replace(".", ",") })}</p>
         {splits.length > 0 && <p className="text-sm">{t("Abschnitte")}: {splits.map(mmss).join(" · ")} ({t("gesamt")} {mmss(splits.reduce((a, b) => a + b, 0))})</p>}
         {prs.length > 0 && (
           <ul className="space-y-1 rounded-xl border border-primary/50 bg-primary/10 p-3 text-sm">
@@ -617,14 +820,14 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite }: { w: W
         <DialogFooter className="gap-2 sm:gap-2">
           <Button variant="ghost" onClick={onClose}>{t("Nicht speichern")}</Button>
           <Button variant="outline" disabled={fav} onClick={() => { onFavorite(); setFav(true); }}><Star aria-hidden="true" />{fav ? t("Als Favorit gespeichert") : t("Als Favorit speichern")}</Button>
-          <Button onClick={() => onSave({ at: new Date().toISOString(), title: w.title, goal: w.goal, focus: w.focus, minutes, items, splits: splits.length ? splits : undefined, rpe, variant: w.variant })}><Check aria-hidden="true" />{t("Speichern")}</Button>
+          <Button onClick={() => onSave({ at: new Date().toISOString(), title: w.title, goal: w.goal, focus: w.focus, minutes, items, splits: splits.length ? splits : undefined, rpe, variant: w.variant, kcal })}><Check aria-hidden="true" />{t("Speichern")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-function HistoryPanel({ sessions, onDelete }: { sessions: GymSession[]; onDelete: (at: string) => void }) {
+function HistoryPanel({ sessions, onDelete, kgNow }: { sessions: GymSession[]; onDelete: (at: string) => void; kgNow: number }) {
   const recent = [...sessions].reverse().slice(0, 8);
   const prs = useMemo(() => {
     const best = new Map<string, number>();
@@ -644,7 +847,7 @@ function HistoryPanel({ sessions, onDelete }: { sessions: GymSession[]; onDelete
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Dumbbell className="size-4" /></span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{s.title}</p>
-                    <p className="text-xs text-foreground/75">{new Date(s.at).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" })} · {s.minutes} {t("Min")} · {t("{n} Sätze", { n: sets })}{s.rpe ? ` · ${t("Anstrengung")} ${s.rpe}/10` : ""}</p>
+                    <p className="text-xs text-foreground/75">{new Date(s.at).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" })} · {s.minutes} {t("Min")} · ≈ {s.kcal ?? kcalSession(s, kgNow)} kcal · {t("{n} Sätze", { n: sets })}{s.rpe ? ` · ${t("Anstrengung")} ${s.rpe}/10` : ""}</p>
                   </div>
                   <Button variant="ghost" size="icon" aria-label={t("Training löschen")} onClick={() => onDelete(s.at)}><Trash2 aria-hidden="true" /></Button>
                 </li>

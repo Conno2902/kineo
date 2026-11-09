@@ -232,6 +232,13 @@ export const CORE_FN: Record<string, CoreFn> = {
 export const MAT_TOOLS: GEquip[] = ["kurzhantel", "kettlebell", "medizinball", "sandsack"];
 const NOT_MAT = new Set(["G-125", "G-128", "G-131", "G-135", "G-139", "G-154", "G-172"]);
 export const matOk = (ex: GymEx) => ex.unit !== "m" && !NOT_MAT.has(ex.id) && ex.equip.every((q) => q === "koerper" || MAT_TOOLS.includes(q));
+/** Einseitige Übungen: erst eine Seite komplett, dann die andere (Wiederholungen bzw. Sekunden gelten je Seite). */
+const SIDED = new Set(["G-14", "G-16", "G-33", "G-42", "G-45", "G-46", "G-52", "G-69", "G-70", "G-97", "G-121", "G-146", "G-151", "G-152", "G-158", "G-162", "G-170", "G-172"]);
+/** Wechselseitig: links und rechts im Wechsel innerhalb eines Satzes. */
+const ALTERNATING = new Set(["G-15", "G-17", "G-60", "G-96", "G-114", "G-118", "G-123", "G-141", "G-147", "G-165"]);
+/** „side“ = je Seite nacheinander, „alt“ = abwechselnd, null = beidseitig. */
+export const sideMode = (id?: string): "side" | "alt" | null => (!id ? null : SIDED.has(id) || MOB[id]?.side ? "side" : ALTERNATING.has(id) ? "alt" : null);
+
 /** Mobility: dynamisch (vor dem Training) oder statisch (danach / eigene Tage), Körperregion, einseitig? */
 export type MobRegion = "huefte" | "wirbelsaeule" | "schulter" | "beine";
 export const MOB: Record<string, { type: "dyn" | "stat"; region: MobRegion[]; side: boolean }> = {

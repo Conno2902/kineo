@@ -140,7 +140,8 @@ function Wizard({ profile, sessions, restricted, onClose, onSave }: { profile: P
         {step === 0 && (
           <div className="space-y-3">
             <Segmented label={t("Geschlecht (für Normwerte)")} value={p.sex ?? "x"} onChange={(v) => setP({ ...p, sex: v === "x" ? undefined : (v as Sex) })}
-              options={[{ value: "m", label: t("Männlich") }, { value: "w", label: t("Weiblich") }, { value: "x", label: t("Keine Angabe") }]} />
+              options={[{ value: "w", label: t("Frau") }, { value: "m", label: t("Mann") }, { value: "x", label: t("Keine Angabe") }]} />
+            {(profile.sex || profile.age || profile.weight) && <p className="text-xs text-foreground/70">{t("Aus Profil › Über dich übernommen. Änderst du hier etwas, wird das Profil mit aktualisiert.")}</p>}
             <div className="grid grid-cols-2 gap-2">
               <div><Label htmlFor="as-age" className="text-xs">{t("Alter")}</Label><Input id="as-age" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value)} placeholder="35" /></div>
               <div><Label htmlFor="as-wt" className="text-xs">{t("Körpergewicht (kg)")}</Label><Input id="as-wt" inputMode="decimal" value={wt} onChange={(e) => setWt(e.target.value)} placeholder="80" /></div>
@@ -207,7 +208,7 @@ function StrengthInput({ sessions, lift, setLift, value, onChange }: { sessions:
     <div className="space-y-2">
       <Segmented label={t("Übung")} value={lift} onChange={(l) => { setLift(l); onChange(undefined); }} options={LIFTS.map((l) => ({ value: l.id, label: t(l.name) }))} />
       <div className="grid grid-cols-2 gap-2">
-        <div><Label htmlFor="as-kg" className="text-xs">{t("Gewicht (kg)")}</Label><Input id="as-kg" inputMode="decimal" value={kg} onChange={(e) => { setKg(e.target.value); calc(e.target.value, reps); }} /></div>
+        <div><Label htmlFor="as-kg" className="text-xs">{t("Last (kg)")}</Label><Input id="as-kg" inputMode="decimal" value={kg} onChange={(e) => { setKg(e.target.value); calc(e.target.value, reps); }} /></div>
         <div><Label htmlFor="as-reps" className="text-xs">{t("Wiederholungen (1–10)")}</Label><Input id="as-reps" inputMode="numeric" value={reps} onChange={(e) => { setReps(e.target.value); calc(kg, e.target.value); }} /></div>
       </div>
       {fromTraining > 0 && <Button variant="outline" size="sm" onClick={() => onChange(fromTraining)}>{t("Aus deinem Training übernehmen: {v} kg", { v: String(fromTraining).replace(".", ",") })}</Button>}

@@ -1,5 +1,5 @@
 // Sixpack-Check: Phase, Wochenziel, Bauch-Sätze und Taillenumfang über die Zeit – mit ehrlicher Einordnung.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Ruler, Shield, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +34,8 @@ export function SixpackPanel({ sessions, body, heightCm, onBody, onHeight, onSta
   const [waist, setWaist] = useState(today?.waist ? String(today.waist).replace(".", ",") : "");
   const [weight, setWeight] = useState(today?.weight ? String(today.weight).replace(".", ",") : "");
   const [h, setH] = useState(heightCm ? String(heightCm) : "");
+  // Größe ist dieselbe wie in Profil › Über dich – Änderungen dort hier übernehmen
+  useEffect(() => { setH(heightCm ? String(heightCm) : ""); }, [heightCm]);
   const save = () => {
     const e: BodyEntry = { d: dayKey(), waist: num(waist), weight: num(weight) };
     if (e.waist == null && e.weight == null) return;
@@ -85,7 +87,7 @@ export function SixpackPanel({ sessions, body, heightCm, onBody, onHeight, onSta
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
           <div><Label htmlFor="sp-waist" className="text-xs">{t("Taille (cm)")}</Label><Input id="sp-waist" inputMode="decimal" value={waist} onChange={(e) => setWaist(e.target.value)} placeholder="84,5" /></div>
           <div><Label htmlFor="sp-weight" className="text-xs">{t("Gewicht (kg, optional)")}</Label><Input id="sp-weight" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="78" /></div>
-          <div><Label htmlFor="sp-height" className="text-xs">{t("Größe (cm, optional)")}</Label><Input id="sp-height" inputMode="numeric" value={h} onChange={(e) => setH(e.target.value)} onBlur={() => { const n = num(h); onHeight(n && n > 120 && n < 230 ? n : undefined); }} placeholder="180" /></div>
+          <div><Label htmlFor="sp-height" className="text-xs">{t("Größe (cm, wie im Profil)")}</Label><Input id="sp-height" inputMode="numeric" value={h} onChange={(e) => setH(e.target.value)} onBlur={() => { const n = num(h); onHeight(n && n > 120 && n < 230 ? n : undefined); }} placeholder="180" /></div>
           <Button className="col-span-2 sm:col-span-1" onClick={save} disabled={num(waist) == null && num(weight) == null}>{today ? t("Aktualisieren") : t("Eintragen")}</Button>
         </div>
         {whtr != null && (
@@ -98,7 +100,7 @@ export function SixpackPanel({ sessions, body, heightCm, onBody, onHeight, onSta
             {body.slice(-6).reverse().map((b) => (
               <li key={b.d} className="flex items-center gap-1 rounded-full border border-line bg-sunken py-0.5 pl-2.5 pr-0.5 text-xs tabular-nums">
                 {new Date(b.d).toLocaleDateString(locale(), { day: "numeric", month: "short" })}: {b.waist != null ? `${f1(b.waist)} cm` : ""}{b.waist != null && b.weight != null ? " · " : ""}{b.weight != null ? `${f1(b.weight)} kg` : ""}
-                <Button variant="ghost" size="icon" className="size-6" aria-label={t("Messung löschen")} onClick={() => onBody(body.filter((x) => x.d !== b.d))}><Trash2 className="size-3" aria-hidden="true" /></Button>
+                <Button variant="ghost" size="icon" className="size-9" aria-label={t("Messung löschen")} onClick={() => onBody(body.filter((x) => x.d !== b.d))}><Trash2 className="size-3" aria-hidden="true" /></Button>
               </li>
             ))}
           </ul>

@@ -53,7 +53,7 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <ModalShortcutBoundary active={open} name="story">
-        <DialogContent className="dark max-w-[420px] overflow-hidden border-line-strong bg-[#070a12] p-0 text-foreground">
+        <DialogContent className="dark max-h-[92dvh] max-w-[420px] overflow-y-auto overflow-x-hidden border-line-strong bg-[#070a12] p-0 text-foreground">
           <StoryKeys onNext={() => setI((k) => Math.min(last, k + 1))} onPrev={() => setI((k) => Math.max(0, k - 1))} />
           <DialogTitle className="sr-only">{t("Wochenrückblick")}</DialogTitle>
           <DialogDescription className="sr-only">{t("Folien zu deiner Bewegungswoche. Pfeiltasten zum Blättern.")}</DialogDescription>

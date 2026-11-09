@@ -17,7 +17,7 @@ export type WItem = SetsItem | TimedItem | StationItem;
 export interface Workout { id: string; title: string; goal: GGoal; focus: GFocus; minutes: number; intensity: GIntensity; items: WItem[]; why: string[]; variant?: string }
 
 export interface LoggedEx { exId: string; sets: GymSet[] }
-export interface GymSession { at: string; title: string; goal: GGoal; focus: GFocus; minutes: number; items: LoggedEx[]; splits?: number[]; rpe?: number; variant?: string }
+export interface GymSession { at: string; title: string; goal: GGoal; focus: GFocus; minutes: number; items: LoggedEx[]; splits?: number[]; rpe?: number; variant?: string; kcal?: number }
 
 export interface GymInput {
   goal: GGoal; focus: GFocus; minutes: number; intensity: GIntensity; level: 1 | 2 | 3;
@@ -115,10 +115,17 @@ const estSets = (it: SetsItem) => {
 };
 export const estItem = (it: WItem) => it.kind === "sets" ? estSets(it) : it.kind === "timed" ? it.rounds * (it.workSec + it.restSec) : it.estSec;
 
-function warmup(i: GymInput, pick: () => GymEx | undefined): TimedItem {
+function warmup(pick: () => GymEx | undefined, ok: (g: GymEx) => boolean): TimedItem {
   const erg = pick();
-  return { kind: "timed", title: t("Aufwärmen"), exIds: erg ? [erg.id] : [], workSec: 300, restSec: 0, rounds: 1, phase: "warm",
-    note: erg ? t("5 Min locker auf dem Gerät, die letzte Minute etwas zügiger. Danach kurz Schultern und Hüfte mobilisieren.") : t("5 Min locker einlaufen oder auf der Stelle marschieren, dann Schultern und Hüfte mobilisieren.") };
+  if (erg) return { kind: "timed", title: t("Aufwärmen · Puls"), exIds: [erg.id], workSec: 300, restSec: 0, rounds: 1, phase: "warm",
+    note: t("Min 1–2 locker (du kannst dich noch unterhalten), Min 3–4 zügiger, die letzte Minute kurz knackig – danach bist du warm.") };
+  // Kein Cardio-Gerät frei: konkrete Übungen am Platz statt „irgendwie warm machen“
+  const pool = ["G-107", "G-130", "G-125", "G-150", "G-124", "G-126"].filter((x) => { const g = gById(x); return !!g && ok(g); });
+  const ids = pool.slice(0, 4);
+  const list = ids.map((x) => gById(x)!).map((g) => (MOB[g.id]?.side ? `${getName(g)} (${t("je Seite")})` : getName(g)));
+  const exIds = ids.flatMap((x) => (MOB[x]?.side ? [x, x] : [x]));
+  return { kind: "timed", title: t("Aufwärmen · Puls"), exIds, workSec: 40, restSec: 10, rounds: exIds.length, phase: "warm", mob: true, list,
+    note: t("Jede Übung 40 s, ruhig steigern – Puls hoch, Gelenke warm.") };
 }
 const cooldown = (): TimedItem => ({ kind: "timed", title: t("Ausklang"), exIds: [], workSec: 180, restSec: 0, rounds: 1, phase: "cool",
   note: t("3 Min locker gehen oder radeln, ruhig atmen, die trainierten Muskeln sanft dehnen.") });
@@ -166,9 +173,9 @@ export function generateWorkout(i: GymInput): Workout {
   const id = `W-${Date.now().toString(36)}`;
   const why: string[] = [];
   let variant = "";
-  const items: WItem[] = i.mat ? [] : [warmup(i, () => ergs()[0])];
+  const items: WItem[] = i.mat ? [] : [warmup(() => ergs()[0], ok)];
   const mobPrep = i.mobPrep !== false && i.goal !== "mobil" && !i.mat;
-  const mainBudget = Math.max(6 * 60, Math.max(8, i.minutes - 8) * 60 - (mobPrep && i.minutes >= 30 ? 240 : 0));
+  const mainBudget = Math.max(6 * 60, Math.max(8, i.minutes - 8) * 60 - (mobPrep ? (i.minutes >= 30 ? 240 : 150) : 0));
   /** Mobility-Übungen nach Art und Region; bevorzugt Muskeln aus `prefer`. */
   const mobPick = (type: "dyn" | "stat", regions: MobRegion[], n: number, prefer?: Set<Muscle>) =>
     GYM.filter((g) => MOB[g.id]?.type === type && ok(g) && MOB[g.id].region.some((x) => regions.includes(x)))
@@ -185,10 +192,10 @@ export function generateWorkout(i: GymInput): Workout {
     if (wu.length) items.push(mobBlock(t("Aufwärmen auf der Matte"), wu, i.minutes <= 12 ? 20 : 30, 5, 1, "warm", t("Wirbelsäule und Hüfte mobilisieren, Puls leicht anheben – alles am Platz.")));
   }
   const focusRegions: MobRegion[] = i.focus === "unter" ? ["huefte", "beine"] : i.focus === "ganz" ? ["huefte", "wirbelsaeule", "schulter", "beine"] : ["schulter", "wirbelsaeule"];
-  if (mobPrep && i.minutes >= 30) {
+  if (mobPrep) {
     const regs: MobRegion[] = i.goal === "hiit" || i.goal === "hyrox" ? ["huefte", "beine", "wirbelsaeule"] : i.goal === "core" ? ["huefte", "wirbelsaeule"] : focusRegions;
-    const dyn = mobPick("dyn", regs, 3);
-    if (dyn.length) items.push(mobBlock(t("Mobilisieren"), dyn, 30, 5, 1, "warm", t("Dynamisch, ohne lange zu halten – macht Gelenke und Muskeln bereit, ohne Kraft zu kosten.")));
+    const dyn = mobPick("dyn", regs, i.minutes >= 30 ? 3 : 2);
+    if (dyn.length) items.push(mobBlock(t("Aufwärmen · Mobilisieren"), dyn, 30, 5, 1, "warm", t("Dynamisch, ohne lange zu halten – macht genau die Gelenke und Muskeln bereit, die heute arbeiten, ohne Kraft zu kosten.")));
   }
   const hard = i.intensity === "hart" ? t("sehr hart (9/10)") : i.intensity === "normal" ? t("hart (8/10)") : t("zügig (7/10)");
   const amountText = (ex: GymEx, scale = 1) => ex.unit === "m" ? `${Math.round((ex.pattern === "tragen" ? 50 : ex.equip[0] === "schlitten" ? 25 : 250) * scale)} m` : ex.unit === "sek" ? `${Math.round(30 * scale)} s` : t("{n} Wdh.", { n: Math.round((ex.compound ? 10 : 12) * scale) });
@@ -549,7 +556,7 @@ export function muscleWorkout(muscle: Muscle, i: GymInput): Workout {
   const rir = RIR[i.intensity];
   const cands = GYM.filter((g) => available(g, i) && g.pattern !== "mobil" && g.muscles.includes(muscle) && (g.unit === "kg" || g.unit === "bw" || g.unit === "sek"))
     .map((g) => ({ g, s: (g.muscles[0] === muscle ? 1 : 0.4) + (g.compound ? 0.3 : 0) + r() * 0.6 })).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.g);
-  const items: WItem[] = [warmup(i, () => GYM.find((g) => g.id === "G-53" && available(g, i)))];
+  const items: WItem[] = [warmup(() => GYM.find((g) => g.id === "G-53" && available(g, i)), (g) => available(g, i))];
   cands.forEach((ex) => {
     const lo = ex.unit === "sek" ? 30 : 8, hi = ex.unit === "sek" ? 45 : 12;
     const sug = suggestKg(ex, lo, hi, rir, i.sessions);

@@ -32,6 +32,9 @@ import { MottoLayers } from "@/components/motto-layers";
 import { shouldShowSplash, Splash } from "@/components/splash";
 import { phoneDirect } from "@/lib/phone-mode";
 import officeBg from "@/assets/splash/office-bg.webp";
+import { energyBase, kcalBreak, kcalBreakNet, kcalSession } from "@/lib/energy";
+import { PersonProfile } from "@/components/person-profile";
+import { rememberProfileSex } from "@/lib/figure";
 import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
@@ -587,7 +590,7 @@ function Player({
   };
   const complain = () => { setRunning(false); setComplaintOpen(true); };
 
-  useAppShortcut("space", () => setRunning((v) => !v), { scope, description: tr("Pause / Weiter") });
+  useAppShortcut("space", () => setRunning((v) => !v), { scope, description: tr("Anhalten / Weiter") });
   useAppShortcut("arrowright", () => goto(idx + 1), { scope, description: tr("Nächste Übung") });
   useAppShortcut("arrowleft", () => goto(idx - 1), { scope, description: tr("Vorige Übung") });
   useAppShortcut("l", () => replace(true), { scope, description: tr("Leichter") });
@@ -609,7 +612,7 @@ function Player({
   const seated = seatedFor(item.ex, posMode, item.pos);
   const phaseTotal = phase === "work" ? item.secs : item.transition;
   return (
-    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex h-[100dvh] flex-col outline-none md:h-auto md:min-h-screen" aria-label={tr("Routine-Player")}>
+    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex h-[100dvh] flex-col outline-none lg:h-auto lg:min-h-dvh" aria-label={tr("Routine-Player")}>
       {/* Kopfleiste */}
       <header className="flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:gap-4 md:px-6 md:pt-4">
         <Button variant="ghost" className="h-11 px-2.5 md:px-4" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape" aria-label={tr("Beenden")}><X aria-hidden="true" /><span className="hidden md:inline">{tr("Beenden")}</span></Button>
@@ -647,7 +650,7 @@ function Player({
           <p className="line-clamp-2 text-sm">{exCue(item.ex)}</p>
           <div className="flex items-center justify-center gap-2">
             <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
-            <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
+            <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
             <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
             <Button variant="outline" className="h-11 border-danger-fg/70 text-danger-fg" onClick={() => { pipWin.close(); complain(); }}><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
           </div>
@@ -660,7 +663,7 @@ function Player({
           {fs && (
             <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line-strong bg-black/50 px-3 py-2 backdrop-blur">
               <span className="px-2 text-2xl font-semibold tabular-nums">{fmt(Math.max(0, left))}</span>
-              <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
+              <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
               <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
               <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={toggleFs} aria-label={tr("Vollbild beenden")}><Minimize2 aria-hidden="true" /></Button>
             </div>
@@ -726,7 +729,7 @@ function Player({
           <div className="mt-auto space-y-3 pt-6">
             <div className="hidden items-center justify-center gap-3 md:flex">
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")} aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" /></Button>
-              <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")} aria-keyshortcuts="Space">
+              <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")} aria-keyshortcuts="Space">
                 {running ? <Pause className="size-6" aria-hidden="true" /> : <Play className="size-6" aria-hidden="true" />}
               </Button>
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" /></Button>
@@ -759,7 +762,7 @@ function Player({
         <span className="w-14 text-center text-lg font-semibold tabular-nums" aria-hidden="true">{fmt(Math.max(0, left))}</span>
         <div className="flex flex-1 items-center justify-center gap-3">
           <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
-          <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Pause") : tr("Weiter")}>
+          <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")}>
             {running ? <Pause className="size-6" aria-hidden="true" /> : <Play className="size-6" aria-hidden="true" />}
           </Button>
           <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
@@ -915,7 +918,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const d = ex ? detailFor(ex.id) : undefined;
   return (
     <section aria-labelledby="lib-h" className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
-      <Panel className="flex max-h-[calc(100vh-7rem)] flex-col p-4">
+      <Panel className="flex max-h-[calc(100dvh-7rem)] flex-col p-4">
         <h1 id="lib-h" className="mv-page-title">{tr("Übungen")}</h1>
         <div className="relative mt-3">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/70" aria-hidden="true" />
@@ -1174,6 +1177,8 @@ export function HomePage() {
   // Am Smartphone (falls eingestellt): ohne Begrüßung direkt zum Studio-Start
   const phoneJump = useRef(false);
   useEffect(() => { if (!phoneJump.current && phoneDirect()) { phoneJump.current = true; go("tr-start"); } }, [go]);
+  /* Geschlecht aus „Über dich“ merken – bestimmt (auf „Wie im Profil“) die Person auf dem Begrüßungsbildschirm */
+  useEffect(() => { rememberProfileSex(store.gym?.profile?.sex); }, [store.gym?.profile?.sex]);
   /* Sichtbare Welten: Studio hat ein eigenes dunkles Design, Büro nutzt deinen Stil, das Profil zeigt beide Farben */
   const shared = tab === "profil";
   const studioLook = mode === "studio" && !shared;
@@ -1437,6 +1442,11 @@ export function HomePage() {
   const todayDone = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === new Date().toDateString());
   const gymToday = (store.gym?.sessions ?? []).filter((g) => new Date(g.at).toDateString() === new Date().toDateString());
   const activeMin = todayDone.reduce((a, h) => a + h.minutes, 0) + gymToday.reduce((a, g) => a + g.minutes, 0);
+  /* Energie heute: Pausen (MET nach Intensität) + Studio-Einheiten – Schätzung, siehe lib/energy */
+  const bodyW = energyBase(store.gym);
+  const avgInt = (ids: string[]) => { const v = ids.map((id) => byId(id)?.int ?? 1); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 1; };
+  const kcalToday = todayDone.reduce((a, h) => a + kcalBreak(h.minutes, avgInt(h.ids), bodyW.k), 0) + gymToday.reduce((a, g) => a + (g.kcal ?? kcalSession(g, bodyW.k)), 0);
+  const kcalWeekNet = week.reduce((a, h) => a + kcalBreakNet(h.minutes, avgInt(h.ids), bodyW.k), 0);
   const pulsToday = todayDone.filter((h) => h.ids.some((id) => (byId(id)?.int ?? 0) >= 3)).length;
   const nextSlot = todaySlots.find((sl) => sl.start > Date.now() - 60_000);
   const hour = new Date().getHours();
@@ -1664,6 +1674,10 @@ export function HomePage() {
                 { key: "min", label: tr("Aktive Minuten"), value: activeMin, goal: 30, unit: tr("Min"), color: "var(--mv-accent2)",
                   hint: tr("Minuten aus Pausen und Training zusammen – 30 am Tag entsprechen rund 150 pro Woche.") },
               ]} />
+              <p className="flex items-center gap-1.5 text-xs text-foreground/80" title={tr("Schätzung nach MET-Werten (Compendium of Physical Activities), ±20 %")}>
+                <Flame className="size-3.5 shrink-0 text-[#ff7a3d]" aria-hidden="true" />
+                <span><span className="text-base font-semibold tabular-nums text-foreground">≈ {kcalToday}</span> {tr("kcal heute in Bewegung")}</span>
+              </p>
               <div data-tour="week-cell" className="mt-auto space-y-1.5 border-t border-line pt-2.5">
                 <p className="flex items-baseline justify-between gap-2 text-xs text-foreground/80">
                   <span>{tr("Woche")} <span className="text-base font-semibold tabular-nums text-foreground">{week.length}</span> / {store.weeklyGoal}</span>
@@ -2018,6 +2032,7 @@ export function HomePage() {
                 <div className="space-y-3">
                   <Eyebrow>{tr("Pausen diese Woche")}</Eyebrow>
                   <p className="text-sm tabular-nums"><CountUp value={weekMin} /> {tr("Minuten Bewegung")}</p>
+                  <p className="text-xs text-foreground/75">{tr("≈ {k} kcal mehr als im Sitzen", { k: kcalWeekNet })}{bodyW.corrected ? "" : ` · ${tr("Profil › Über dich ergänzen macht es genauer")}`}</p>
                   <Segmented label={tr("Wochenziel")} value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15].map((g) => ({ value: g, label: String(g) }))} />
                 </div>
               </Panel>
@@ -2177,7 +2192,7 @@ export function HomePage() {
                 <p className="mt-1 text-sm text-foreground/75">{tr("Hier pflegst du, was beide Teile nutzen – und die Einstellungen für jeden Teil.")}</p>
               </div>
               <nav data-tour="pf-toc" aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
-                {([["prof-week", tr("Deine Woche")], ["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-studio", tr("Mein Studio")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
+                {([["prof-me", tr("Über dich")], ["prof-week", tr("Deine Woche")], ["prof-set", tr("Einstellungen")], ["prof-day", tr("Mein Arbeitstag")], ["prof-studio", tr("Mein Studio")], ["prof-data", tr("Daten & Datenschutz")], ["prof-mobile", tr("Smartphone & Verbindungen")]] as const).map(([id, l], i) => (
                   <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                     className="flex items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
                     <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{i + 1}</span>{l}
@@ -2185,6 +2200,13 @@ export function HomePage() {
                 ))}
               </nav>
             </div>
+            <header id="prof-me" className="flex scroll-mt-6 items-center gap-3 pt-1">
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-sm font-bold text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" aria-hidden="true"><UserRound className="size-4" /></span>
+              <div className="min-w-0"><h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">{tr("Über dich")}<ScopeChip k="both" /></h2><p className="text-sm text-foreground/75">{tr("Geschlecht, Alter, Größe, Gewicht und Alltag – Grundlage für Kalorien, Normwerte und Pulszonen")}</p></div>
+              <span className="ml-2 h-px flex-1 bg-gradient-to-r from-line-strong to-transparent" aria-hidden="true" />
+            </header>
+            <PersonProfile gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
+              setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))} />
             <section id="prof-week" aria-labelledby="pw-h" className="mv-scope-both scroll-mt-6 rounded-3xl border p-4 md:p-5">
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="mv-dual-ring size-8"><span className="grid place-items-center"><CalendarDays className="size-4" aria-hidden="true" /></span></span>

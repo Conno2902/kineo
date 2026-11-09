@@ -14,6 +14,11 @@ import officeImg from "@/assets/splash/office.webp";
 import gymImg from "@/assets/splash/gym.webp";
 import officeTiny from "@/assets/splash/office-tiny.webp";
 import gymTiny from "@/assets/splash/gym-tiny.webp";
+import officeImgW from "@/assets/splash/office-w.webp";
+import gymImgW from "@/assets/splash/gym-w.webp";
+import officeTinyW from "@/assets/splash/office-w-tiny.webp";
+import gymTinyW from "@/assets/splash/gym-w-tiny.webp";
+import { figure } from "@/lib/figure";
 import logo3d from "@/assets/splash/logo-3d.webp";
 
 const KEY = "movelet:splash";
@@ -100,9 +105,10 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   const embers = useMemo(() => Array.from({ length: few ? 12 : 30 }, (_, i) => ({ x: 8 + ((i * 41) % 86), s: 2 + ((i * 5) % 4), d: 4 + ((i * 7) % 5), dl: -((i * 0.9) % 8), dx: ((i % 7) - 3) * 14 })), [few]);
   const chalk = useMemo(() => Array.from({ length: 22 }, (_, i) => ({ a: (i / 22) * Math.PI * 2, r: 60 + ((i * 37) % 120), s: 3 + ((i * 3) % 6) })), []);
 
+  const fem = useMemo(() => figure() === "w", []);
   const sides: SideInfo[] = [
-    { id: "buero", img: officeImg, tiny: officeTiny, icon: Briefcase, eyebrow: t("Büro"), title: t("Bewegungspausen"), desc: t("Kurze Pausen für Nacken, Rücken und Kopf – passend zu deinem Arbeitstag."), stat: stats?.buero },
-    { id: "studio", img: gymImg, tiny: gymTiny, icon: Dumbbell, eyebrow: t("Studio"), title: t("Training"), desc: t("Workouts mit Coach, Satz-Logger und Analyse – gemacht fürs Fitnessstudio."), stat: stats?.studio },
+    { id: "buero", img: fem ? officeImgW : officeImg, tiny: fem ? officeTinyW : officeTiny, icon: Briefcase, eyebrow: t("Büro"), title: t("Bewegungspausen"), desc: t("Kurze Pausen für Nacken, Rücken und Kopf – passend zu deinem Arbeitstag."), stat: stats?.buero },
+    { id: "studio", img: fem ? gymImgW : gymImg, tiny: fem ? gymTinyW : gymTiny, icon: Dumbbell, eyebrow: t("Studio"), title: t("Training"), desc: t("Workouts mit Coach, Satz-Logger und Analyse – gemacht fürs Fitnessstudio."), stat: stats?.studio },
   ];
 
   return createPortal(
