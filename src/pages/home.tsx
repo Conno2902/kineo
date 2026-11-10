@@ -42,8 +42,10 @@ import { prefersReduced } from "@/lib/motion";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { usePauseCompanion } from "@/components/pause-companion";
-import { clearStartParams, pauseLink, readNudge, readStartParams, sendTeamsPing, snooze as writeSnooze, snoozedUntil, writeNudge, type NudgeCfg } from "@/lib/nudge";
-import { playNudge, unlockSound } from "@/lib/splash-sound";
+import { SoundSettings } from "@/components/sound-settings";
+import type { InvitePlan } from "@/lib/break-invite";
+import { buzz, clearStartParams, pauseLink, readNudge, readStartParams, sendTeamsPing, snooze as writeSnooze, snoozedUntil, writeNudge, type NudgeCfg } from "@/lib/nudge";
+import { playNudge, playSwitch, unlockSound } from "@/lib/splash-sound";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
@@ -78,7 +80,8 @@ import { PROGRAMS, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type
 import { RoutineBuilder } from "@/components/routine-builder";
 import { ShortcutHelp } from "@/components/onboarding-tour";
 import { SpotlightTour, tourForTab, type TourId } from "@/components/spotlight-tour";
-import { useBusyDay } from "@/lib/outlook-calendar";
+import { addBreakToOutlook, readEvents, useBusyDay, writeEvents } from "@/lib/outlook-calendar";
+import { inviteHtml, inviteLocation, inviteSubject } from "@/lib/break-invite";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
 import { deleteRemote, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
@@ -1280,7 +1283,8 @@ export function HomePage() {
   const showTab = useCallback((x: Tab) => go(x), [go]);
   const switchMode = (m: Mode) => { if (m === mode) return; if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); };
   const navItems = mode === "studio" ? NAV_STUDIO : NAV_BUERO;
-  const endSplash = useCallback((s?: Mode) => { setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
+  const splashEnd = useRef(0);
+  const endSplash = useCallback((s?: Mode) => { splashEnd.current = Date.now(); setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
   // Am Smartphone (falls eingestellt): ohne Begrüßung direkt zum Studio-Start
   const phoneJump = useRef(false);
   useEffect(() => { if (!phoneJump.current && phoneDirect()) { phoneJump.current = true; go("tr-start"); } }, [go]);
@@ -1302,6 +1306,8 @@ export function HomePage() {
   useEffect(() => {
     if (prevMode.current === mode) return;
     prevMode.current = mode;
+    // Wechselklang (nicht direkt nach dem Begrüßungsbildschirm – der hat seinen eigenen)
+    if (Date.now() - splashEnd.current > 1500) playSwitch(mode);
     if (prefersReduced()) return;
     setWipe((w) => ({ k: (w?.k ?? 0) + 1, m: mode }));
     const id = window.setTimeout(() => setWipe(null), 950);
@@ -1388,9 +1394,11 @@ export function HomePage() {
       : (["nacken", "schultern", "ruecken", "huefte", "beine"] as Region[]).find((g) => !weekRegions.includes(g)) ?? "ganzkoerper";
   })();
   /** Pause sofort starten – aus Begleiter, Teams-/Outlook-Link oder Hinweis. Diskret = nur unauffällige Übungen im Sitzen. */
-  const startNow = (min = 3, o?: { focus?: Region; discreet?: boolean }) => {
+  const startNow = (min = 3, o?: { focus?: Region; discreet?: boolean; seed?: number }) => {
     setDueAt(null); setSplash(false);
     const f = o?.focus && FOCI.includes(o.focus) ? o.focus : earlyFocus;
+    /* Aus der Einladung: genau die angekündigte Abfolge (gleicher Startwert) */
+    if (o?.seed && !o.discreet) { setView({ kind: "player", custom: generate({ ...input, minutes: min, focus: f, seed: o.seed }) }); return; }
     if (o?.discreet) { setView({ kind: "player", custom: generate({ ...input, minutes: min, focus: f, posMode: "sitzen", discreet: true, seed: Math.floor(Math.random() * 1e6) }) }); return; }
     setMinutes(min); setFocus(f); setEnergy("normal"); setView({ kind: "player" });
   };
@@ -1400,7 +1408,7 @@ export function HomePage() {
     if (!store.onboarded) return;
     const p = readStartParams(); if (!p) return;
     clearStartParams();
-    startNowRef.current(p.min, { focus: p.focus as Region | undefined, discreet: p.discreet });
+    startNowRef.current(p.min, { focus: p.focus as Region | undefined, discreet: p.discreet, seed: p.seed });
   }, [store.onboarded]);
   const snoozeFor = (min: number) => {
     const until = Date.now() + min * 60_000; writeSnooze(until); setSnoozeAt(until); setDueAt(null);
@@ -1432,7 +1440,7 @@ export function HomePage() {
   };
   const companion = usePauseCompanion(companionState, () => startNowRef.current(3, { discreet: !!cMeeting }), snoozeFor);
   const openCompanion = async () => {
-    void unlockSound(true);
+    void unlockSound();
     const ok = await companion.open();
     if (!ok) toast.error(tr("Dein Browser erlaubt hier kein schwebendes Fenster. Am besten klappt es in Edge oder Chrome am Computer."));
     else toast.success(tr("Begleiter angeheftet. Zieh ihn in eine Bildschirmecke – er bleibt über allen Programmen."));
@@ -1446,17 +1454,76 @@ export function HomePage() {
       if (test) toast.error(tr("Teams-Hinweis konnte nicht gesendet werden. Evtl. ist der Workflows-Bot in Teams bei euch gesperrt."));
     }
   };
+  /** Inhalt eines Outlook-Terminblockers: passender Schwerpunkt je Tageszeit/Kalenderlage, konkrete Übungen, fester Startwert */
+  const planBreak = (sl: { start: number; end: number; afterMeetingMin: number }): InvitePlan => {
+    const min = Math.max(2, Math.min(10, Math.round((sl.end - sl.start) / 60_000)));
+    const d = new Date(sl.start); const hm = d.getHours() + d.getMinutes() / 60;
+    const [focus, title, why]: [Region, string, string] =
+      sl.afterMeetingMin >= 60 ? ["nacken", tr("Nacken & Schultern lösen"), tr("Du kommst aus {n} Minuten Terminen am Stück – kurz lösen, bevor es weitergeht.", { n: Math.round(sl.afterMeetingMin) })]
+        : hm < 10.5 ? ["ganzkoerper", tr("Wach in den Tag"), tr("Guter Start: Gelenke mobilisieren und den Kreislauf wecken.")]
+          : hm >= 12.5 && hm < 14.5 ? ["beine", tr("Kreislauf ankurbeln"), tr("Nach dem Mittag sinkt die Energie – aktive Beine helfen gegen das Tief.")]
+            : hm >= 16 ? ["ruecken", tr("Rücken entlasten"), tr("Später Nachmittag: Rücken und Hüfte nach langem Sitzen entlasten.")]
+              : sl.afterMeetingMin >= 30 ? ["schultern", tr("Schultern öffnen"), tr("Nach dem Termin kurz die Haltung wechseln – Schultern und Brustwirbelsäule freuen sich.")]
+                : ["huefte", tr("Hüfte & Haltung"), tr("Seit einer Weile im Sitzen – Hüfte öffnen und die Haltung neu sortieren.")];
+    const seed = (Math.floor(sl.start / 60_000) % 900_000) + 1;
+    const r = generate({ ...input, minutes: min, focus: FOCI.includes(focus) ? focus : "ganzkoerper", seed });
+    const seated = r.items.every((x) => (x.pos ?? x.ex.pos[0]) === "S"), standing = r.items.every((x) => (x.pos ?? x.ex.pos[0]) === "St");
+    const eq = [...new Set(r.items.flatMap((x) => x.ex.req))].filter((e) => e !== "stuhl" && e !== "tisch");
+    const setting = `${seated ? tr("im Sitzen") : standing ? tr("im Stehen") : tr("Sitzen & Stehen")} · ${eq.length ? eq.map((e) => equipLabel(e)).join(", ") : tr("ohne Hilfsmittel")}`;
+    return { min, focus, seed, title, why, setting, items: r.items.map((x) => ({ name: exName(x.ex), secs: x.secs, cue: exCue(x.ex) })) };
+  };
+  /** Hinweiston nur, wenn er etwas bringt: nicht im Begrüßungsbildschirm, nicht wenn du Kineo gerade ansiehst,
+      höchstens alle 15 Minuten – und nie beim bloßen Öffnen der App. */
+  const lastChime = useRef(0);
+  const chime = () => {
+    if (splashRef.current) return;
+    if (document.visibilityState === "visible" && document.hasFocus() && !companion.active) return;
+    if (Date.now() - lastChime.current < 15 * 60_000) return;
+    if (playNudge()) lastChime.current = Date.now();
+  };
+  const chimeRef = useRef(chime); chimeRef.current = chime;
+  const splashRef = useRef(splash); splashRef.current = splash;
   const teamsPingRef = useRef(teamsPing); teamsPingRef.current = teamsPing;
   const nudgeRef = useRef(nudgeCfg); nudgeRef.current = nudgeCfg;
   /* Auch ohne eingestellte Erinnerungen: nach 60 Min Sitzen einmal Ton bzw. Teams-Hinweis (Begleiter leuchtet ohnehin) */
-  const prevDue = useRef(false);
+  const prevDue = useRef<boolean | null>(null);
   useEffect(() => {
+    if (prevDue.current === null) { prevDue.current = cDue; return; } // beim Öffnen schon fällig: kein Ton, der Begleiter/Hinweis zeigt es
     if (cDue && !prevDue.current && !dueAt && view.kind !== "player") {
-      if (nudgeRef.current.sound) playNudge();
+      if (nudgeRef.current.sound) chimeRef.current();
+      if (nudgeRef.current.vibrate) buzz();
       if (nudgeRef.current.teams) void teamsPingRef.current(tr("Seit über einer Stunde ohne Bewegung – 3 Minuten reichen schon."));
     }
     prevDue.current = cDue;
   }, [cDue, dueAt, view.kind]);
+  /* Tagesplan automatisch in Outlook: einmal pro Arbeitstag die restlichen Pausen eintragen.
+     So erinnert die Outlook-App auf Handy, Tablet und Rechner – mit Ton/Vibration, auch wenn Kineo geschlossen ist. */
+  const autoBusy = useRef(false);
+  useEffect(() => {
+    const cal = calToday.calendar.data as string | undefined;
+    if (!nudgeCfg.autoBook || !calOn || !cal || calToday.isPending || calToday.isError || autoBusy.current) return;
+    const now = new Date(); if (!store.workdays.includes(now.getDay())) return;
+    const key = `kineo:autoBooked:${now.toDateString()}`;
+    if (localStorage.getItem(key)) return;
+    const ev = readEvents();
+    const list = todaySlots.filter((sl) => sl.start > Date.now() + 3 * 60_000 && !ev[sl.start]);
+    localStorage.setItem(key, "1");
+    if (!list.length) return;
+    autoBusy.current = true;
+    void (async () => {
+      let ok = 0;
+      for (const sl of list) {
+        try {
+          const plan = planBreak(sl);
+          const r = await addBreakToOutlook(cal, sl.start, sl.end, inviteSubject(plan, BRAND), inviteHtml(plan, BRAND), { reminder: 0, location: inviteLocation(), categories: [BRAND] });
+          const cur = readEvents(); cur[sl.start] = r?.id ?? "?"; writeEvents(cur); window.dispatchEvent(new Event("kineo-events")); ok++;
+        } catch { /* einzelne Pause übersprungen */ }
+      }
+      autoBusy.current = false;
+      if (ok) toast.success(tr("{n} Pausen für heute in Outlook eingetragen – die Erinnerung kommt auch aufs Handy.", { n: ok }));
+      else toast.error(tr("Die Pausen konnten nicht in Outlook eingetragen werden. Bitte später erneut versuchen."));
+    })();
+  }, [nudgeCfg.autoBook, calOn, calToday.calendar.data, calToday.isPending, calToday.isError, todaySlots, store.workdays, planBreak]);
 
   /* Erinnerungen, solange Movelet geöffnet ist */
   useEffect(() => {
@@ -1465,7 +1532,8 @@ export function HomePage() {
     if ((!rem.on && !anchors.length) || view.kind === "player" || view.kind === "feedback") return;
     const notify = (body: string) => {
       setDueAt(Date.now());
-      if (nudgeRef.current.sound) playNudge();
+      if (nudgeRef.current.sound) chimeRef.current();
+      if (nudgeRef.current.vibrate) buzz();
       if (nudgeRef.current.teams) void teamsPingRef.current(body);
       if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
         try { const n = new Notification(BRAND, { body, tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
@@ -1880,7 +1948,7 @@ export function HomePage() {
               <p className="text-xs text-foreground/75">{companion.active ? tr("Er bleibt über Outlook, Teams & Co. sichtbar und leuchtet, wenn es Zeit ist.") : tr("Ein kleines Fenster bleibt über allen Programmen sichtbar und meldet sich im richtigen Moment – du musst an nichts denken.")}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" aria-pressed={nudgeCfg.sound} onClick={() => { void unlockSound(true); setNudgeCfg({ sound: !nudgeCfg.sound }); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.sound ? "bg-fill text-foreground" : "text-foreground/70")}>{nudgeCfg.sound ? <Volume2 className="size-3.5" aria-hidden="true" /> : <VolumeX className="size-3.5" aria-hidden="true" />}{tr("Ton")}</button>
+              <button type="button" aria-pressed={nudgeCfg.sound} onClick={() => { void unlockSound(); setNudgeCfg({ sound: !nudgeCfg.sound }); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.sound ? "bg-fill text-foreground" : "text-foreground/70")}>{nudgeCfg.sound ? <Volume2 className="size-3.5" aria-hidden="true" /> : <VolumeX className="size-3.5" aria-hidden="true" />}{tr("Ton")}</button>
               <button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>
               {companion.active
                 ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
@@ -2227,8 +2295,8 @@ export function HomePage() {
                 <li className="flex flex-wrap items-center gap-3 py-3">
                   <Volume2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-snd" className="font-medium">{tr("Hinweiston")}</Label><p className="text-xs text-foreground/75">{tr("Zwei weiche Klaviertöne, wenn eine Pause fällig ist – auch wenn Kineo im Hintergrund liegt.")}</p></div>
-                  <Button variant="ghost" className="h-10" onClick={() => { void unlockSound(true).then(() => playNudge()); }}>{tr("Anhören")}</Button>
-                  <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(true); setNudgeCfg({ sound: v }); }} />
+                  <Button variant="ghost" className="h-10" onClick={() => { void unlockSound().then(() => playNudge(true)); }}>{tr("Anhören")}</Button>
+                  <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(); setNudgeCfg({ sound: v }); }} />
                 </li>
                 <li className="flex flex-wrap items-center gap-3 py-3">
                   <Send className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
@@ -2240,6 +2308,28 @@ export function HomePage() {
                   <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Outlook-Termine mit Startknopf")}</p><p className="text-xs text-foreground/75">{tr("Kineo legt Pausen in deine Kalenderlücken – direkt nach langen Terminen. Die Erinnerung kommt auch, wenn Kineo geschlossen ist; ein Klick auf „▶ Jetzt starten“ im Termin startet die Pause.")}</p></div>
                   <Button variant="outline" className="h-10" onClick={() => document.getElementById("planer")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{tr("Zum Wochenplaner")}</Button>
+                  <div className="flex w-full items-center justify-between gap-3 rounded-xl bg-sunken/60 px-3 py-2 sm:ml-8">
+                    <div><Label htmlFor="nd-auto" className="text-sm font-medium">{tr("Jeden Arbeitstag automatisch eintragen")}</Label>
+                      <p className="text-xs text-foreground/75">{tr("Beim ersten Öffnen am Tag trägt Kineo die restlichen Pausen ein – passend zu deinen Terminen, mit Übungen und Startknopf.")}</p></div>
+                    <Switch id="nd-auto" checked={nudgeCfg.autoBook} onCheckedChange={(v) => { setNudgeCfg({ autoBook: v }); if (v && !calOn) setCalOn(true); if (v) try { localStorage.removeItem(`kineo:autoBooked:${new Date().toDateString()}`); } catch { /* egal */ } }} />
+                  </div>
+                </li>
+                <li className="flex flex-wrap items-start gap-3 py-3">
+                  <Smartphone className="mt-0.5 size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1">
+                    <p className="font-medium">{tr("Auf Smartphone und Tablet")}</p>
+                    <p className="text-xs text-foreground/75">{tr("Ein Browser lässt Kineo im Microsoft-Player nicht von selbst aufs Handy melden. Zuverlässig klappt es über die Apps, die du ohnehin hast:")}</p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-foreground/85">
+                      <li>{tr("Outlook-App: Mit „Automatisch eintragen“ kommen die Pausen-Erinnerungen mit Ton und Vibration aufs Handy – auch wenn Kineo geschlossen ist. Ein Tipp auf „▶ Jetzt starten“ im Termin öffnet die Pause.")}</li>
+                      <li>{tr("Teams-App: Der Teams-Hinweis erscheint als Push-Nachricht auf dem Handy, solange Kineo am Rechner offen ist.")}</li>
+                      <li>{tr("Ist Kineo auf dem Handy geöffnet, vibriert es zusätzlich (Android) und spielt den Hinweiston.")}</li>
+                    </ul>
+                    <p className="mt-1.5 text-xs text-foreground/70">{tr("Tipp: In der Outlook-App unter Einstellungen › Benachrichtigungen › Kalender Ton und Vibration für Erinnerungen einschalten.")}</p>
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    <Button variant="outline" className="h-10" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link aufs Handy")}</Button>
+                    <div className="flex items-center gap-2"><Label htmlFor="nd-vib" className="text-xs">{tr("Vibration")}</Label><Switch id="nd-vib" checked={nudgeCfg.vibrate} onCheckedChange={(v) => { setNudgeCfg({ vibrate: v }); if (v) buzz(); }} /></div>
+                  </div>
                 </li>
                 <li className="flex flex-wrap items-start gap-3 py-3">
                   <Smartphone className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
@@ -2251,7 +2341,7 @@ export function HomePage() {
             </Panel>
             <div id="planer" className="scroll-mt-4">
             <CalendarPlanner enabled={calOn} onEnable={setCalOn} from={store.reminders.from} to={store.reminders.to} max={store.reminders.max}
-              smart={!!store.reminders.calendar} onSmart={(v) => setRem({ calendar: v, on: v ? true : store.reminders.on })} brand={BRAND} onOwnChange={() => setOwnVersion((v) => v + 1)} workdays={store.workdays} lunch={store.lunch} />
+              smart={!!store.reminders.calendar} onSmart={(v) => setRem({ calendar: v, on: v ? true : store.reminders.on })} brand={BRAND} onOwnChange={() => setOwnVersion((v) => v + 1)} workdays={store.workdays} lunch={store.lunch} planBreak={planBreak} />
             </div>
             <div className="grid gap-5 lg:grid-cols-2">
               <Panel className="space-y-5 p-5">
@@ -2538,9 +2628,10 @@ export function HomePage() {
               </div>
             </Panel>
             </ProfSection>
-            <ProfSection id="prof-coach" title={tr("Coach & Ansagen")} sub={tr("Stimme, wie viel sie spricht, Signaltöne und Vibration – für Büro und Studio")} scope="both" icon={Volume2} status={coachStatus} open={profOpen.includes("prof-coach")} onToggle={toggleProf}>
+            <ProfSection id="prof-coach" title={tr("Coach & Ansagen")} sub={tr("Stimme, wie viel sie spricht, Klänge und Vibration – für Büro und Studio")} scope="both" icon={Volume2} status={coachStatus} open={profOpen.includes("prof-coach")} onToggle={toggleProf}>
             <Panel className="space-y-5 p-5">
               <VoiceSettings everywhere onChange={() => setCoachTick((n) => n + 1)} />
+              <SoundSettings />
               <div className="grid gap-3 border-t border-line pt-5 sm:grid-cols-2">
                 {([["movelet:countdown", tr("Start-Countdown"), tr("3 · 2 · 1 vor dem Start einer Bewegungspause.")], ["movelet:haptics", tr("Vibration"), tr("Kurzes Vibrieren bei Countdown und Seitenwechsel (Smartphone).")]] as const).map(([k, label, desc]) => (
                   <div key={k} className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">

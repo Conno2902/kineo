@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Briefcase, Dumbbell, Volume2, VolumeX } from "lucide-react";
-import { playFigure, playHover, playPick, playWelcome, setSplashSound, soundRunning, splashSoundOn, trySoundNow, unlockSound } from "@/lib/splash-sound";
+import { focusAmbience, playFigure, playPick, playWelcome, preloadAmbience, setSplashSound, soundRunning, splashSoundOn, stopAmbience, trySoundNow, unlockSound } from "@/lib/splash-sound";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -77,14 +77,16 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   const [live, setLive] = useState(false);
   const welcomed = useRef(false);
   const welcome = () => { if (welcomed.current) return; welcomed.current = true; playWelcome(); };
+  useEffect(() => () => stopAmbience(1.4), []);
   useEffect(() => {
     if (!splashSoundOn()) return;
+    preloadAmbience();
     const id = window.setTimeout(() => { if (trySoundNow()) { setLive(true); welcome(); } }, 450);
     return () => window.clearTimeout(id);
   }, []);
   const wake = () => { if (!snd || soundRunning()) return Promise.resolve(soundRunning()); return unlockSound().then((ok) => { setLive(ok); return ok; }); };
   const toggleSound = () => {
-    if (snd && live) { setSnd(false); setSplashSound(false); setLive(false); return; }
+    if (snd && live) { setSnd(false); setSplashSound(false); setLive(false); stopAmbience(0.2); return; }
     setSnd(true); setSplashSound(true);
     void unlockSound().then((ok) => { setLive(ok); if (ok) { welcomed.current = false; welcome(); } });
   };
@@ -96,9 +98,9 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   };
   const move = (s: SplashSide) => {
     user.current = true; setHover(s); btn.current[s]?.focus();
-    void wake().then((ok) => { if (!ok) return; if (!welcomed.current) welcome(); else playHover(s); });
+    void wake().then((ok) => { if (!ok) return; if (!welcomed.current) welcome(); focusAmbience(s); });
   };
-  const hoverIn = (s: SplashSide) => { user.current = true; setHover(s); if (soundRunning()) playHover(s); };
+  const hoverIn = (s: SplashSide) => { user.current = true; setHover(s); if (soundRunning()) focusAmbience(s); };
 
   // Funken, Staub und Kreide: feste Zufallsmuster, damit nichts beim Neu-Rendern springt
   const few = touch || (typeof window !== "undefined" && window.innerWidth < 768);
@@ -129,7 +131,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
         {sides.map((s) => (
           <button key={s.id} ref={(el) => { btn.current[s.id] = el; }} type="button" data-side={s.id} data-state={pick ? (pick === s.id ? "on" : "gone") : hover === s.id ? "on" : hover ? "off" : "idle"}
             onPointerEnter={(e) => { if (e.pointerType === "mouse") hoverIn(s.id); }}
-            onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pick) setHover(null); }}
+            onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pick) { setHover(null); focusAmbience(null); } }}
             onFocus={() => setHover(s.id)} onClick={() => choose(s.id)}
             aria-label={`${s.eyebrow}: ${s.title}. ${s.desc}`}
             className={cn("mv-sp-half group relative min-h-0 min-w-0 overflow-hidden text-left outline-none", `mv-sp-${s.id}`)}>

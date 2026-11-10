@@ -9,7 +9,7 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { setSplashMode, splashMode, type SplashMode } from "@/components/splash";
 import { phoneStudio, setPhoneStudio } from "@/lib/phone-mode";
-import { setSplashSound, splashSoundOn } from "@/lib/splash-sound";
+import { setSoundPrefs, soundPrefs } from "@/lib/splash-sound";
 import { figurePref, setFigurePref, type FigurePref } from "@/lib/figure";
 import { ACCENTS, B_MOTTOS, S_MOTTOS, ST_ACCENTS, studioSwatch, type Appearance, type Font, type Radius } from "@/lib/appearance";
 import type { ThemePref } from "@/lib/theme";
@@ -19,7 +19,7 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
   const [world, setWorld] = useState<"buero" | "studio">(initialWorld);
   const [splash, setSplash] = useState<SplashMode>(splashMode);
   const [phone, setPhone] = useState(phoneStudio);
-  const [splashSnd, setSplashSnd] = useState(splashSoundOn);
+  const [splashSnd, setSplashSnd] = useState(() => soundPrefs().welcome);
   const [fig, setFig] = useState<FigurePref>(figurePref);
   const bLabel = `${t(B_MOTTOS.find((m) => m.id === value.bMotto)?.label ?? "")} · ${t(ACCENTS.find((a) => a.id === value.accent)?.label ?? "")}`;
   const sLabel = `${t(S_MOTTOS.find((m) => m.id === value.sMotto)?.label ?? "")} · ${t(ST_ACCENTS.find((a) => a.id === value.stAccent)?.label ?? "")}`;
@@ -71,8 +71,8 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
           <p className="mt-1 text-xs text-foreground/70">{t("„Wie im Profil“ nutzt dein Geschlecht aus Profil › Über dich (ohne Angabe: Mann).")}</p>
         </div>
         <div className="flex items-start justify-between gap-3 pt-2">
-          <div><Label htmlFor="look-splash-snd">{t("Klänge beim Begrüßungsbildschirm")}</Label><p className="text-xs text-foreground/75">{t("Begrüßungsklang, leise Klänge beim Wechsel zwischen Büro und Studio und bei der Wahl. Browser spielen Ton erst nach dem ersten Tippen ab – am Handy auch nicht im Lautlos-Modus.")}</p></div>
-          <Switch id="look-splash-snd" checked={splashSnd} onCheckedChange={(v) => { setSplashSnd(v); setSplashSound(v); }} />
+          <div><Label htmlFor="look-splash-snd">{t("Klang beim Begrüßungsbildschirm")}</Label><p className="text-xs text-foreground/75">{t("Kurzes Kineo-Motiv beim Start. Alle weiteren Klänge: Profil › Coach & Ansagen.")}</p></div>
+          <Switch id="look-splash-snd" checked={splashSnd} onCheckedChange={(v) => { setSplashSnd(v); setSoundPrefs({ welcome: v }); }} />
         </div>
         <div className="flex items-start justify-between gap-3 pt-2">
           <div><Label htmlFor="look-phone">{t("Am Smartphone direkt ins Studio")}</Label><p className="text-xs text-foreground/75">{t("Ohne Begrüßung: Kineo öffnet am Handy sofort den Studio-Start – ideal, wenn du die App als Symbol auf dem Startbildschirm hast.")}</p></div>

@@ -5,22 +5,24 @@
 import { MicrosoftTeamsService } from "../../generated";
 import { APP_URL } from "@/lib/brand";
 
-export interface NudgeCfg { sound: boolean; teams: boolean; companionHint: boolean }
+export interface NudgeCfg { sound: boolean; teams: boolean; companionHint: boolean; vibrate: boolean; autoBook: boolean }
 const CFG = "kineo:nudge";
 const SNOOZE = "kineo:snoozeUntil";
 export const readNudge = (): NudgeCfg => {
-  try { return { sound: true, teams: false, companionHint: true, ...JSON.parse(localStorage.getItem(CFG) ?? "{}") }; } catch { return { sound: true, teams: false, companionHint: true }; }
+  const d: NudgeCfg = { sound: true, teams: false, companionHint: true, vibrate: true, autoBook: false };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(CFG) ?? "{}") }; } catch { return d; }
 };
 export const writeNudge = (c: NudgeCfg) => { try { localStorage.setItem(CFG, JSON.stringify(c)); } catch { /* voll */ } };
 export const snoozedUntil = (): number => { try { return Number(localStorage.getItem(SNOOZE)) || 0; } catch { return 0; } };
 export const snooze = (ms: number) => { try { localStorage.setItem(SNOOZE, String(ms)); } catch { /* voll */ } };
 
-export interface StartParams { min: number; focus?: string; discreet?: boolean }
+export interface StartParams { min: number; focus?: string; discreet?: boolean; seed?: number }
 /** Link, der Kineo öffnet und sofort eine Pause startet. */
 export function pauseLink(p: StartParams = { min: 3 }): string {
   const q = new URLSearchParams({ pause: String(p.min) });
   if (p.focus) q.set("fokus", p.focus);
   if (p.discreet) q.set("diskret", "1");
+  if (p.seed != null) q.set("v", String(p.seed));
   return `${APP_URL}?${q.toString()}`;
 }
 /** Liest einen Direktstart aus Adresse oder Anker (#pause=3) – je nachdem, was der Host durchreicht. */
@@ -31,13 +33,14 @@ export function readStartParams(): StartParams | null {
     const v = src.get("pause") ?? h.get("pause");
     if (v == null) return null;
     const min = Math.min(15, Math.max(1, Number(v) || 3));
-    return { min, focus: src.get("fokus") ?? h.get("fokus") ?? undefined, discreet: (src.get("diskret") ?? h.get("diskret")) === "1" };
+    const seed = Number(src.get("v") ?? h.get("v"));
+    return { min, focus: src.get("fokus") ?? h.get("fokus") ?? undefined, discreet: (src.get("diskret") ?? h.get("diskret")) === "1", seed: Number.isFinite(seed) && seed > 0 ? seed : undefined };
   } catch { return null; }
 }
 export function clearStartParams() {
   try {
     const u = new URL(window.location.href);
-    ["pause", "fokus", "diskret"].forEach((k) => u.searchParams.delete(k));
+    ["pause", "fokus", "diskret", "v"].forEach((k) => u.searchParams.delete(k));
     if (/pause=/.test(u.hash)) u.hash = "";
     window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
   } catch { /* nicht änderbar */ }
@@ -50,3 +53,6 @@ export async function sendTeamsPing(to: string, title: string, text: string, lin
   const r = await MicrosoftTeamsService.PostMessageToConversation({ recipient: to, messageBody: html }, "Flow bot", "Chat with Flow bot");
   if (!r.success) { console.warn("teams ping failed"); throw new Error("teams"); }
 }
+
+/** Kurzes Vibrationsmuster (Android; iPhone-Browser unterstützen keine Vibration). */
+export const buzz = () => { try { navigator.vibrate?.([180, 90, 180, 90, 320]); } catch { /* nicht unterstützt */ } };

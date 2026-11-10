@@ -85,10 +85,11 @@ export function useBusyDay(enabled: boolean, day: Date) {
 }
 
 /** Eine Bewegungspause als freien Termin eintragen (nur auf ausdrücklichen Klick). */
-export async function addBreakToOutlook(calendarId: string, startMs: number, endMs: number, subject: string, body?: string, opts?: { showAs?: "free" | "busy"; reminder?: number }) {
+export async function addBreakToOutlook(calendarId: string, startMs: number, endMs: number, subject: string, body?: string, opts?: { showAs?: "free" | "busy"; reminder?: number; location?: string; categories?: string[] }) {
   const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 19);
   const r = await Office365OutlookService.V4CalendarPostItem(calendarId, {
     subject, body, start: fmt(startMs), end: fmt(endMs), timeZone: "(UTC) Coordinated Universal Time",
+    location: opts?.location, categories: opts?.categories,
     showAs: opts?.showAs ?? "free", isReminderOn: true, reminderMinutesBeforeStart: opts?.reminder ?? 1, importance: "low", sensitivity: "private",
   });
   if (!r.success) { console.error("connector error", r.error); throw r.error; }

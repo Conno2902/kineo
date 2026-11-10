@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { toast } from "sonner";
 import { CalendarPlus, CalendarCheck2, ChevronLeft, ChevronRight, RefreshCw, ShieldCheck, X, MousePointerClick, Send } from "lucide-react";
 import { sendTeamsSelfNote } from "@/lib/m365";
@@ -9,6 +9,7 @@ import { ConnectorErrorState } from "@/components/states";
 import { Panel, Segmented, Eyebrow } from "@/components/movelet-ui";
 import { addBreakToOutlook, readEvents, removeBreakFromOutlook, useBusyRange, writeEvents } from "@/lib/outlook-calendar";
 import { pauseLink } from "@/lib/nudge";
+import { inviteHtml, inviteLocation, inviteSubject, type InvitePlan } from "@/lib/break-invite";
 import { freeGaps, suggestBreaks, type Busy } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn, writeLen, writeMode, writeOwn, type OwnSlot, type SlotMode } from "@/lib/own-slots";
 import { t, locale } from "@/i18n";
@@ -24,7 +25,8 @@ const at = (dayMs: number, hhmm: string) => { const [h, m] = hhmm.split(":").map
 const HOUR_PX = 96;
 const mondayOf = (ms: number) => { const d = new Date(midnight(ms)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 
-export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSmart, brand, onOwnChange, workdays: workdaysIn, lunch }: {
+export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSmart, brand, onOwnChange, workdays: workdaysIn, lunch, planBreak }: {
+  planBreak?: (sl: { start: number; end: number; afterMeetingMin: number }) => InvitePlan;
   enabled: boolean; onEnable: (v: boolean) => void; from: string; to: string; max: number;
   smart: boolean; onSmart: (v: boolean) => void; brand: string; onOwnChange?: () => void;
   workdays: number[]; lunch: { on: boolean; from: string; to: string };
@@ -48,6 +50,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
   const setMode = (m: SlotMode) => { writeMode(m); setModeState(m); onOwnChange?.(); };
   const updateOwn = (k: string, arr: OwnSlot[]) => { const next = { ...own, [k]: arr.sort((a, b) => a.start - b.start) }; setOwn(next); writeOwn(next); onOwnChange?.(); };
   const [events, setEvents] = useState<Record<string, string>>(readEvents);
+  useEffect(() => { const h = () => setEvents(readEvents()); window.addEventListener("kineo-events", h); return () => window.removeEventListener("kineo-events", h); }, []);
   const added = useMemo(() => Object.fromEntries(Object.keys(events).map((k) => [Number(k), true])) as Record<number, boolean>, [events]);
   const [adding, setAdding] = useState<number | null>(null);
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
@@ -90,10 +93,13 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
   const y = (ms: number) => ((ms - day.w0) / 3_600_000) * HOUR_PX;
   const hours: number[] = []; for (let h = new Date(day.w0).setMinutes(0, 0, 0); h <= day.w1; h += 3_600_000) if (h >= day.w0 - 1) hours.push(h);
 
-  const addToOutlook = async (startMs: number, endMs: number, quiet = false) => {
+  const addToOutlook = async (startMs: number, endMs: number, quiet = false, afterMeetingMin = 0) => {
     setAdding(startMs);
     try {
-      const ev = await addBreakToOutlook(range.calendar.data as string, startMs, endMs, t("▶ Bewegungspause ({brand})", { brand }), bodyText(Math.max(2, Math.round((endMs - startMs) / 60_000))), { reminder: 0 });
+      const plan = planBreak?.({ start: startMs, end: endMs, afterMeetingMin });
+      const ev = plan
+        ? await addBreakToOutlook(range.calendar.data as string, startMs, endMs, inviteSubject(plan, brand), inviteHtml(plan, brand), { reminder: 0, location: inviteLocation(), categories: [brand] })
+        : await addBreakToOutlook(range.calendar.data as string, startMs, endMs, t("▶ Bewegungspause ({brand})", { brand }), bodyText(Math.max(2, Math.round((endMs - startMs) / 60_000))), { reminder: 0 });
       saveEvent(startMs, ev?.id ?? "?");
       if (!quiet) toast.success(t("Pause um {time} in Outlook eingetragen", { time: hm(startMs) }));
       return true;
@@ -120,7 +126,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
     if (!list.length) { toast(t("Alle Pausen dieser Woche sind bereits in Outlook.")); return; }
     setBulk({ done: 0, total: list.length });
     let ok = 0;
-    for (const [i, s] of list.entries()) { if (await addToOutlook(s.start, s.end, true)) ok++; setBulk({ done: i + 1, total: list.length }); }
+    for (const [i, s] of list.entries()) { if (await addToOutlook(s.start, s.end, true, s.afterMeetingMin)) ok++; setBulk({ done: i + 1, total: list.length }); }
     setBulk(null);
     if (ok === list.length) toast.success(t("{n} Pausen in Outlook eingetragen – mit Erinnerung auf allen Geräten.", { n: ok }));
     else toast.error(t("{ok} von {n} Pausen eingetragen. Bitte die übrigen später erneut versuchen.", { ok, n: list.length }));
@@ -284,7 +290,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
                       <button type="button" disabled={adding === s.start || !range.calendar.data}
                         aria-label={added[s.start] ? t("Pause um {time} aus Outlook entfernen", { time: hm(s.start) }) : t("Pause um {time} in Outlook eintragen", { time: hm(s.start) })}
                         className={cn("flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold hover:bg-glass-strong focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60", added[s.start] ? "border-emerald-500/60 text-emerald-600 dark:text-emerald-300" : "border-line")}
-                        onClick={() => void (added[s.start] ? removeFromOutlook(s.start) : addToOutlook(s.start, s.end))}>
+                        onClick={() => void (added[s.start] ? removeFromOutlook(s.start) : addToOutlook(s.start, s.end, false, s.afterMeetingMin))}>
                         {added[s.start] ? <CalendarCheck2 className="size-3" aria-hidden="true" /> : <CalendarPlus className="size-3" aria-hidden="true" />}<span className="hidden sm:inline">{added[s.start] ? t("In Outlook") : t("Outlook")}</span>
                       </button>
                       {s.own && (

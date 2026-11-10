@@ -1,40 +1,11 @@
 import { getLang } from "@/i18n";
 
-// Sprachansagen (Web Speech API) und Signaltöne (Web Audio) für den Player. Alles lokal im Browser.
+// Sprachansagen (Web Speech API) und Signaltöne (über die zentrale Klangwelt) für den Player. Alles lokal im Browser.
 
-let ctx: AudioContext | null = null;
-/** Signaltöne mischen sich mit laufender Musik (z. B. Spotify), statt sie anzuhalten – wo der Browser das unterstützt (Safari ab iOS 17). */
-function mixWithMusic() {
-  try { const n = navigator as unknown as { audioSession?: { type: string } }; if (n.audioSession && n.audioSession.type !== "ambient") n.audioSession.type = "ambient"; } catch { /* nicht unterstützt */ }
-}
-/** Signalton mit Charakter: Grundton + Oktave + leiser Glockenoberton; „Los“-Töne (hoch, lang) bekommen eine Quinte dazu. */
-export function beep(freq = 880, ms = 140, vol = 0.08) {
-  try {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    if (!ctx) mixWithMusic();
-    ctx ??= new AC();
-    if (ctx.state === "suspended") void ctx.resume();
-    const c = ctx, t = c.currentTime, end = t + ms / 1000;
-    const big = freq >= 950 && ms >= 200;
-    const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 6000;
-    lp.connect(c.destination);
-    const part = (f: number, v: number, type: OscillatorType, len: number) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = type; o.frequency.value = f;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(v, t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      o.connect(g).connect(lp);
-      o.start(t); o.stop(t + len + 0.02);
-    };
-    const tail = Math.max(ms / 1000, big ? 0.55 : 0.18);
-    part(freq, vol, "sine", tail);
-    part(freq * 2, vol * 0.28, "triangle", Math.min(tail, end - t + 0.06));
-    part(freq * 2.76, vol * 0.08, "sine", 0.09);
-    if (big) { part(freq * 1.5, vol * 0.45, "sine", tail * 0.9); part(freq / 2, vol * 0.5, "triangle", tail * 0.7); }
-  } catch { /* Audio nicht verfügbar */ }
-}
+import { playSignal, signalFor } from "@/lib/splash-sound";
+
+/** Signalton im Player – jetzt aus der zentralen Kineo-Klangwelt (warm, leise, Hauptschalter gilt). */
+export function beep(freq = 880, ms = 140, _vol = 0.08) { void _vol; playSignal(signalFor(freq, ms)); }
 
 export const speechSupported = () => typeof window !== "undefined" && "speechSynthesis" in window;
 
