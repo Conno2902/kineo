@@ -1116,3 +1116,10 @@ html[data-bm="graphit"]:not(.mv-studio) .tabular-nums { font-family: ui-monospac
 .mv-mt-photo .mv-mt-title { text-transform: none; }
 .mv-mt-studio .mv-mt-title { text-transform: uppercase; font-style: italic; }
 .mv-sp-studio .mv-sp-photo.mv-sp-fade { animation-delay: 0s, -9s; }
+
+/* Büro-Übungsfotos: Start ↔ Ende weich überblenden; gehaltene Dehnungen bleiben länger in der Zielposition */
+.mv-ph-cycle { animation: mv-ph-cycle 3.2s ease-in-out infinite alternate; }
+@keyframes mv-ph-cycle { 0%, 12% { opacity: 0; } 88%, 100% { opacity: 1; } }
+.mv-ph-hold { animation: mv-ph-hold 6s ease-in-out infinite alternate; }
+@keyframes mv-ph-hold { 0%, 8% { opacity: 0; } 35%, 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mv-ph-cycle, .mv-ph-hold { animation: none; opacity: 1; } }

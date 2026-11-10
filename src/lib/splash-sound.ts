@@ -13,8 +13,8 @@ let ctx: Ctx | null = null;
 let bus: { out: GainNode; room: GainNode } | null = null;
 const cache = new Map<string, AudioBuffer>();
 
-function get(): Ctx | null {
-  if (!splashSoundOn()) return null;
+function get(force = false): Ctx | null {
+  if (!force && !splashSoundOn()) return null;
   if (!ctx) {
     try {
       const C = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -39,8 +39,8 @@ function warm(c: Ctx) {
 let warmed = false;
 const warmOnce = (c: Ctx) => { if (warmed) return; warmed = true; warm(c); };
 /** In einem Klick/Tipp aufrufen: schaltet den Ton frei. */
-export function unlockSound(): Promise<boolean> {
-  const c = get(); if (!c) return Promise.resolve(false);
+export function unlockSound(force = false): Promise<boolean> {
+  const c = get(force); if (!c) return Promise.resolve(false);
   if (c.state === "running") return Promise.resolve(true);
   return c.resume().then(() => c.state === "running").catch(() => false);
 }
@@ -264,4 +264,15 @@ export function playFigure(v: "w" | "m") {
   const t = c.currentTime + 0.01;
   play(c, () => wood(c, v === "w" ? B4 * 2 : E5), t, { gain: 0.12, room: 0.2 });
   play(c, () => pluck(c, v === "w" ? Cs5 : A4, 0.5), t + 0.05, { gain: 0.12, room: 0.35 });
+}
+
+/** Pausen-Hinweis im Arbeitsalltag: zwei weiche Klaviertöne und ein heller Saitenton – hörbar, aber nicht aufdringlich.
+ *  Unabhängig vom Begrüßungsklang (eigene Einstellung); klappt nur, wenn der Ton in dieser Sitzung schon freigeschaltet wurde. */
+export function playNudge(): boolean {
+  const c = get(true); if (!c || c.state !== "running") return false;
+  const t = c.currentTime + 0.03;
+  play(c, () => felt(c, A4), t, { gain: 0.2, p: -0.15, room: 0.35 });
+  play(c, () => felt(c, E5), t + 0.16, { gain: 0.18, p: 0.15, room: 0.35 });
+  play(c, () => pluck(c, A5, 0.4), t + 0.42, { gain: 0.1, room: 0.5 });
+  return true;
 }

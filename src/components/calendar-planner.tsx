@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ConnectorErrorState } from "@/components/states";
 import { Panel, Segmented, Eyebrow } from "@/components/movelet-ui";
 import { addBreakToOutlook, readEvents, removeBreakFromOutlook, useBusyRange, writeEvents } from "@/lib/outlook-calendar";
-import { APP_URL } from "@/lib/brand";
+import { pauseLink } from "@/lib/nudge";
 import { freeGaps, suggestBreaks, type Busy } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn, writeLen, writeMode, writeOwn, type OwnSlot, type SlotMode } from "@/lib/own-slots";
 import { t, locale } from "@/i18n";
@@ -59,13 +59,20 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
     try {
       const title = t("{brand} – Bewegungspausen am {day}", { brand, day: new Date(day.d0).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" }) });
       const lines = day.slots.length ? day.slots.map((s) => t("{time} Uhr · {n} Min Bewegungspause", { time: hm(s.start), n: s.len })) : [t("Keine Pausen geplant.")];
-      await sendTeamsSelfNote(title, lines, { href: APP_URL, label: t("{brand} öffnen", { brand }) });
+      await sendTeamsSelfNote(title, lines, { href: pauseLink({ min: 3 }), label: t("Jetzt 3 Min starten") });
       toast.success(t("Tagesplan in deinem Teams-Chat „Notizen“ gespeichert."));
     } catch {
       toast.error(t("Teams-Nachricht konnte nicht gesendet werden. Bitte Verbindung prüfen."));
     } finally { setSending(false); }
   };
-  const bodyText = () => t("Kurze Bewegungspause mit {brand}. App öffnen: {url}", { brand, url: APP_URL });
+  /** Termintext mit Direktstart: ein Klick im Termin bzw. in der Outlook-Erinnerung öffnet Kineo und startet die Pause sofort. */
+  const bodyText = (min: number) => {
+    const go = pauseLink({ min }), quiet = pauseLink({ min: 2, discreet: true });
+    return `<p><b>${t("Kurze Bewegungspause mit {brand}", { brand })}</b></p>`
+      + `<p><a href="${go}">▶ ${t("Jetzt {n} Min starten", { n: min })}</a></p>`
+      + `<p><a href="${quiet}">${t("Im Meeting? 2 Min diskret im Sitzen")}</a></p>`
+      + `<p style="color:#666">${t("Der Link öffnet {brand} und startet die Pause direkt. Keine Zeit? Termin einfach verschieben.", { brand })}</p>`;
+  };
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(first, i)).filter((d0) => workdays.includes(new Date(d0).getDay())).map((d0) => {
     const w0 = at(d0, from), w1 = at(d0, to);
@@ -86,7 +93,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
   const addToOutlook = async (startMs: number, endMs: number, quiet = false) => {
     setAdding(startMs);
     try {
-      const ev = await addBreakToOutlook(range.calendar.data as string, startMs, endMs, t("Bewegungspause ({brand})", { brand }), bodyText());
+      const ev = await addBreakToOutlook(range.calendar.data as string, startMs, endMs, t("▶ Bewegungspause ({brand})", { brand }), bodyText(Math.max(2, Math.round((endMs - startMs) / 60_000))), { reminder: 0 });
       saveEvent(startMs, ev?.id ?? "?");
       if (!quiet) toast.success(t("Pause um {time} in Outlook eingetragen", { time: hm(startMs) }));
       return true;

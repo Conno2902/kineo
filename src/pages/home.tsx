@@ -41,6 +41,9 @@ import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
+import { usePauseCompanion } from "@/components/pause-companion";
+import { clearStartParams, pauseLink, readNudge, readStartParams, sendTeamsPing, snooze as writeSnooze, snoozedUntil, writeNudge, type NudgeCfg } from "@/lib/nudge";
+import { playNudge, unlockSound } from "@/lib/splash-sound";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
@@ -253,42 +256,93 @@ function regionSecs(items: { ex: Exercise; secs: number }[]) {
 }
 
 /** 3D-Bühne mit Ansichtswahl */
+/** Fotorealistische Übungsfotos fürs Büro: <id>.webp = Ausgangsposition, <id>-b.webp = Endposition. */
+const OFFICE_PHOTOS = import.meta.glob("../assets/office/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const officePhoto = (id: string, b = false) => OFFICE_PHOTOS[`../assets/office/${id.toLowerCase().replace("ex-", "ox-")}${b ? "-b" : ""}.webp`];
+const STAGE_KEY = "kineo:stageMode";
+type StageMode = "foto" | "3d";
+const readStageMode = (): StageMode => { try { return localStorage.getItem(STAGE_KEY) === "3d" ? "3d" : "foto"; } catch { return "foto"; } };
+
+/** Foto-Bühne: Start- und Endposition gleiten im Takt der Übung ineinander (gehaltene Dehnungen bleiben länger am Ziel). */
+function PhotoStage({ ex, speed, playing, still, show, onCycle }: { ex: Exercise; speed: number; playing: boolean; still: boolean; show: "ablauf" | "start" | "ende"; onCycle?: (n: number) => void }) {
+  const a = officePhoto(ex.id), b = officePhoto(ex.id, true);
+  const hold = ex.motion === "stretch" || ex.motion === "breathe" || ex.cat === "Dehnung";
+  const dur = (hold ? 6 : 3.2) / Math.max(0.25, speed);
+  const n = useRef(0);
+  useEffect(() => { n.current = 0; }, [ex.id]);
+  const anim = show === "ablauf" && playing && !still && !prefersReduced();
+  const bOpacity = show === "ende" ? 1 : show === "start" ? 0 : anim ? undefined : still ? 1 : 0;
+  return (
+    <div className="absolute inset-0 bg-black" role="img" aria-label={`${tr("Foto")}: ${exName(ex)}. ${exSteps(ex).join(" ")}`}>
+      {a && <img src={a} alt="" aria-hidden="true" decoding="async" draggable={false} className="absolute inset-0 size-full scale-110 select-none object-cover opacity-60 blur-2xl" />}
+      {a && <img src={a} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full select-none object-contain" />}
+      {b && <img key={`${ex.id}-${anim}`} src={b} alt="" decoding="async" draggable={false}
+        onAnimationIteration={() => { n.current += 1; if (n.current % 2 === 0) onCycle?.(n.current / 2); }}
+        className={cn("absolute inset-0 size-full select-none object-contain", anim && (hold ? "mv-ph-hold" : "mv-ph-cycle"))}
+        style={anim ? { animationDuration: `${dur}s` } : { opacity: bOpacity, transition: "opacity .5s ease" }} />}
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/40 to-transparent" aria-hidden="true" />
+    </div>
+  );
+}
+
 function Stage({ ex, seated, className, speed = 1, playing = true, still = false, compact, onCycle }: {
   ex: Exercise; seated: boolean; className?: string; speed?: number; playing?: boolean; still?: boolean; compact?: boolean; onCycle?: (n: number) => void;
 }) {
   const [view, setView] = useState<CamView | undefined>(undefined);
   const [ghost, setGhost] = useState(true);
   useEffect(() => { setView(undefined); }, [ex.id]);
+  const [smode, setSmodeState] = useState<StageMode>(readStageMode);
+  useEffect(() => { const h = () => setSmodeState(readStageMode()); window.addEventListener("kineo-stage", h); return () => window.removeEventListener("kineo-stage", h); }, []);
+  const setSmode = (m: StageMode) => { try { localStorage.setItem(STAGE_KEY, m); } catch { /* voll */ } window.dispatchEvent(new Event("kineo-stage")); };
+  const [show, setShow] = useState<"ablauf" | "start" | "ende">("ablauf");
+  useEffect(() => { setShow("ablauf"); }, [ex.id]);
+  const photo = smode === "foto" && !!officePhoto(ex.id);
   const ENVS = ["studio", "buero", "futur"] as const;
   const ENV_LABEL = { studio: "Studio", buero: "Homeoffice", futur: "Futuristisch" } as const;
   const readEnv = () => { const v = localStorage.getItem("movelet:env"); return (v === "buero" || v === "futur" ? v : "studio") as (typeof ENVS)[number]; };
   const [env, setEnvState] = useState(readEnv);
   useEffect(() => { const h = () => setEnvState(readEnv()); window.addEventListener("kineo-env", h); return () => window.removeEventListener("kineo-env", h); }, []);
   const cycleEnv = () => { const next = ENVS[(ENVS.indexOf(env) + 1) % ENVS.length]; localStorage.setItem("movelet:env", next); window.dispatchEvent(new Event("kineo-env")); };
+  const chip = (on: boolean) => cn("h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", on ? "bg-fill text-foreground" : "text-foreground/80 hover:text-foreground");
   return (
     <div className={cn("mv-stage dark relative overflow-hidden rounded-2xl border border-line text-foreground", className)}>
-      <Suspense fallback={<StageFallback />}>
-        <Mannequin3D exerciseId={ex.id} regions={ex.regions} seated={seated} view={view} speed={speed} playing={playing} still={still} ghost={ghost} onCycle={onCycle}
-          label={`Animation: ${exName(ex)}. ${exSteps(ex).join(" ")}`} className="absolute inset-0" />
-      </Suspense>
+      {photo ? <PhotoStage ex={ex} speed={speed} playing={playing} still={still} show={show} onCycle={onCycle} /> : (
+        <Suspense fallback={<StageFallback />}>
+          <Mannequin3D exerciseId={ex.id} regions={ex.regions} seated={seated} view={view} speed={speed} playing={playing} still={still} ghost={ghost} onCycle={onCycle}
+            label={`Animation: ${exName(ex)}. ${exSteps(ex).join(" ")}`} className="absolute inset-0" />
+        </Suspense>
+      )}
       <div className={cn("absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2", compact && "inset-x-2 bottom-2")}>
-        <div className="flex gap-1 rounded-xl border border-line bg-black/45 p-1 backdrop-blur" role="group" aria-label={tr("Kameraansicht")}>
-          {(["three", "front", "side", "high"] as CamView[]).map((v) => (
-            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(view === v ? undefined : v)}
-              className={cn("h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", view === v ? "bg-fill text-foreground" : "text-foreground/80 hover:text-foreground")}>
-              {tr(VIEW_LABEL[v])}
-            </button>
-          ))}
-        </div>
+        {photo ? (
+          <div className="flex gap-1 rounded-xl border border-line bg-black/45 p-1 backdrop-blur" role="group" aria-label={tr("Position")}>
+            {(["ablauf", "start", "ende"] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={show === v} onClick={() => setShow(v)} className={chip(show === v)}>{tr({ ablauf: "Ablauf", start: "Start", ende: "Ende" }[v])}</button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex gap-1 rounded-xl border border-line bg-black/45 p-1 backdrop-blur" role="group" aria-label={tr("Kameraansicht")}>
+            {(["three", "front", "side", "high"] as CamView[]).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(view === v ? undefined : v)} className={chip(view === v)}>{tr(VIEW_LABEL[v])}</button>
+            ))}
+          </div>
+        )}
         <div className="flex gap-2">
-        <button type="button" aria-pressed={ghost} onClick={() => setGhost((g) => !g)}
-          className={cn("flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium backdrop-blur focus-visible:outline-2 focus-visible:outline-ring", ghost ? "text-foreground" : "text-foreground/80")}>
-          <Eye className="size-3.5" aria-hidden="true" />{tr("Zielposition")}
-        </button>
-        <button type="button" onClick={cycleEnv} aria-label={tr("Umgebung wechseln, aktuell: {env}", { env: tr(ENV_LABEL[env]) })}
-          className="flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium text-foreground/90 backdrop-blur focus-visible:outline-2 focus-visible:outline-ring">
-          <Sparkles className="size-3.5" aria-hidden="true" />{tr(ENV_LABEL[env])}
-        </button>
+          {!!officePhoto(ex.id) && (
+            <div className="flex gap-1 rounded-xl border border-line bg-black/45 p-1 backdrop-blur" role="group" aria-label={tr("Darstellung")}>
+              <button type="button" aria-pressed={photo} onClick={() => setSmode("foto")} className={chip(photo)}>{tr("Foto")}</button>
+              <button type="button" aria-pressed={!photo} onClick={() => setSmode("3d")} className={chip(!photo)}>3D</button>
+            </div>
+          )}
+          {!photo && !compact && (<>
+            <button type="button" aria-pressed={ghost} onClick={() => setGhost((g) => !g)}
+              className={cn("flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium backdrop-blur focus-visible:outline-2 focus-visible:outline-ring", ghost ? "text-foreground" : "text-foreground/80")}>
+              <Eye className="size-3.5" aria-hidden="true" />{tr("Zielposition")}
+            </button>
+            <button type="button" onClick={cycleEnv} aria-label={tr("Umgebung wechseln, aktuell: {env}", { env: tr(ENV_LABEL[env]) })}
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-line bg-black/45 px-3 text-xs font-medium text-foreground/90 backdrop-blur focus-visible:outline-2 focus-visible:outline-ring">
+              <Sparkles className="size-3.5" aria-hidden="true" />{tr(ENV_LABEL[env])}
+            </button>
+          </>)}
         </div>
       </div>
     </div>
@@ -957,7 +1011,9 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                 <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id)}
                   className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
                     ex?.id === e.id ? "bg-primary/15 shadow-[inset_0_0_0_1px_var(--primary)]" : "hover:bg-glass")}>
-                  <span className={cn("size-2 shrink-0 rounded-full", blocked ? "bg-fill" : "bg-primary")} aria-hidden="true" />
+                  {officePhoto(e.id)
+                    ? <img src={officePhoto(e.id)} alt="" loading="lazy" decoding="async" className={cn("aspect-[4/3] w-14 shrink-0 rounded-md object-cover", blocked && "opacity-40 grayscale")} />
+                    : <span className={cn("size-2 shrink-0 rounded-full", blocked ? "bg-fill" : "bg-primary")} aria-hidden="true" />}
                   <span className="min-w-0 flex-1"><span className="block truncate font-medium">{exName(e)}</span><span className="block truncate text-xs text-foreground/75">{catLabel(e.cat)} · {e.regions.map((r) => regionLabel(r)).join(", ")}</span></span>
                   {favorites.includes(e.id) && <Heart className="size-3.5 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-label={tr("Favorit")} />}
                   <span className="sr-only">{blocked ? tr("passt gerade nicht") : tr("passt")}</span>
@@ -1320,26 +1376,117 @@ export function HomePage() {
   const today = new Date().toDateString();
   const blockedToday = stopToday === today;
 
+  /* ───────── Alltagsintegration: Pausen-Begleiter, Hinweiston, Teams-Hinweis, Direktstart-Link ───────── */
+  const [nudgeCfg, setNudgeCfgState] = useState<NudgeCfg>(readNudge);
+  const setNudgeCfg = (p: Partial<NudgeCfg>) => setNudgeCfgState((c) => { const n = { ...c, ...p }; writeNudge(n); return n; });
+  /** Seit wann eine Pause fällig ist (Erinnerung ausgelöst, noch nicht erledigt) */
+  const [dueAt, setDueAt] = useState<number | null>(null);
+  const [snoozeAt, setSnoozeAt] = useState(snoozedUntil);
+  const earlyFocus: Region = (() => {
+    const gb = afterGymBreak(store.gym?.sessions ?? []);
+    return gb && FOCI.includes(gb.region as Region) ? (gb.region as Region)
+      : (["nacken", "schultern", "ruecken", "huefte", "beine"] as Region[]).find((g) => !weekRegions.includes(g)) ?? "ganzkoerper";
+  })();
+  /** Pause sofort starten – aus Begleiter, Teams-/Outlook-Link oder Hinweis. Diskret = nur unauffällige Übungen im Sitzen. */
+  const startNow = (min = 3, o?: { focus?: Region; discreet?: boolean }) => {
+    setDueAt(null); setSplash(false);
+    const f = o?.focus && FOCI.includes(o.focus) ? o.focus : earlyFocus;
+    if (o?.discreet) { setView({ kind: "player", custom: generate({ ...input, minutes: min, focus: f, posMode: "sitzen", discreet: true, seed: Math.floor(Math.random() * 1e6) }) }); return; }
+    setMinutes(min); setFocus(f); setEnergy("normal"); setView({ kind: "player" });
+  };
+  const startNowRef = useRef(startNow); startNowRef.current = startNow;
+  /* Direktstart über Link (?pause=3&fokus=nacken&diskret=1) – z. B. aus dem Outlook-Termin oder dem Teams-Hinweis */
+  useEffect(() => {
+    if (!store.onboarded) return;
+    const p = readStartParams(); if (!p) return;
+    clearStartParams();
+    startNowRef.current(p.min, { focus: p.focus as Region | undefined, discreet: p.discreet });
+  }, [store.onboarded]);
+  const snoozeFor = (min: number) => {
+    const until = Date.now() + min * 60_000; writeSnooze(until); setSnoozeAt(until); setDueAt(null);
+    toast(tr("Alles klar – ich melde mich in {n} Minuten wieder.", { n: min }));
+  };
+  /* Sitzzeit und nächster Termin für den Begleiter (eigene, frühe Berechnung – vor den Bildschirm-Weichen) */
+  const cAt = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); const d = new Date(minuteTick); d.setHours(h, m, 0, 0); return d.getTime(); };
+  const cDone = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === new Date(minuteTick).toDateString()).map((h) => new Date(h.at).getTime());
+  const cStart = cAt(store.reminders.from), cEnd = cAt(store.reminders.to);
+  const cInWork = store.workdays.includes(new Date(minuteTick).getDay()) && minuteTick >= cStart && minuteTick <= cEnd;
+  const cLast = Math.max(cStart, ...cDone);
+  const cSit = Math.max(0, Math.round((minuteTick - cLast) / 60_000));
+  const cMeeting = calOn ? calToday.busy.find((b) => b.start <= minuteTick && minuteTick < b.end) : undefined;
+  const cNext = (() => {
+    if (calOn && store.reminders.calendar) return todaySlots.find((sl) => sl.start > minuteTick)?.start ?? null;
+    if (store.reminders.on && store.reminders.mode === "zeiten") { const n = store.reminders.times.map(cAt).find((x) => x > minuteTick); return n ?? null; }
+    if (store.reminders.on) return cLast + store.reminders.interval * 60_000;
+    return cLast + 60 * 60_000;
+  })();
+  const cSnoozed = minuteTick < snoozeAt;
+  const cDue = !cSnoozed && !cMeeting && cInWork && !(stopToday === new Date().toDateString()) && (!!dueAt || cSit >= 60);
+  const cHm = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  const companionState = {
+    due: cDue,
+    busy: view.kind === "player",
+    title: view.kind === "player" ? tr("Pause läuft") : !cInWork ? tr("Feierabend") : cDue ? tr("Zeit für 3 Min Bewegung") : cMeeting ? tr("Im Termin bis {t}", { t: cHm(cMeeting.end) }) : cSnoozed ? tr("Pause um {t}", { t: cHm(snoozeAt) }) : cNext ? tr("Nächste Pause {t}", { t: cHm(cNext) }) : tr("Heute alles geschafft"),
+    sub: cInWork ? tr("{n} Min ohne Bewegung", { n: cSit }) : tr("Kineo hält sich zurück"),
+    progress: cInWork ? cSit / 60 : 0,
+  };
+  const companion = usePauseCompanion(companionState, () => startNowRef.current(3, { discreet: !!cMeeting }), snoozeFor);
+  const openCompanion = async () => {
+    void unlockSound(true);
+    const ok = await companion.open();
+    if (!ok) toast.error(tr("Dein Browser erlaubt hier kein schwebendes Fenster. Am besten klappt es in Edge oder Chrome am Computer."));
+    else toast.success(tr("Begleiter angeheftet. Zieh ihn in eine Bildschirmecke – er bleibt über allen Programmen."));
+  };
+  const teamsPing = async (text: string, test = false) => {
+    const to = me.data?.mail; if (!to) { if (test) toast.error(tr("Deine Teams-Adresse ist noch nicht geladen.")); return; }
+    try {
+      await sendTeamsPing(to, test ? tr("{brand}: So sieht dein Pausen-Hinweis aus", { brand: BRAND }) : tr("{brand}: Zeit für Bewegung", { brand: BRAND }), text, { href: pauseLink({ min: 3, discreet: !!cMeeting }), label: tr("Jetzt 3 Min starten") });
+      if (test) toast.success(tr("Test gesendet – schau in Teams nach dem Chat mit „Workflows“."));
+    } catch {
+      if (test) toast.error(tr("Teams-Hinweis konnte nicht gesendet werden. Evtl. ist der Workflows-Bot in Teams bei euch gesperrt."));
+    }
+  };
+  const teamsPingRef = useRef(teamsPing); teamsPingRef.current = teamsPing;
+  const nudgeRef = useRef(nudgeCfg); nudgeRef.current = nudgeCfg;
+  /* Auch ohne eingestellte Erinnerungen: nach 60 Min Sitzen einmal Ton bzw. Teams-Hinweis (Begleiter leuchtet ohnehin) */
+  const prevDue = useRef(false);
+  useEffect(() => {
+    if (cDue && !prevDue.current && !dueAt && view.kind !== "player") {
+      if (nudgeRef.current.sound) playNudge();
+      if (nudgeRef.current.teams) void teamsPingRef.current(tr("Seit über einer Stunde ohne Bewegung – 3 Minuten reichen schon."));
+    }
+    prevDue.current = cDue;
+  }, [cDue, dueAt, view.kind]);
+
   /* Erinnerungen, solange Movelet geöffnet ist */
   useEffect(() => {
     const rem = store.reminders;
     const anchors = store.anchors ?? [];
-    if ((!rem.on && !anchors.length) || view.kind !== "home") return;
+    if ((!rem.on && !anchors.length) || view.kind === "player" || view.kind === "feedback") return;
     const notify = (body: string) => {
+      setDueAt(Date.now());
+      if (nudgeRef.current.sound) playNudge();
+      if (nudgeRef.current.teams) void teamsPingRef.current(body);
       if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
         try { const n = new Notification(BRAND, { body, tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
       }
-      toast(body, { action: { label: tr("3 Min starten"), onClick: () => { setMinutes(3); setView({ kind: "player" }); } }, duration: 30000 });
+      toast(body, { action: { label: tr("3 Min starten"), onClick: () => startNowRef.current(3) }, cancel: { label: tr("15 Min später"), onClick: () => snoozeFor(15) }, duration: 60000 });
     };
     const tick = () => {
       const now = new Date(); const hm = now.toTimeString().slice(0, 5); const t = now.getTime();
       const at0 = (x: string) => { const [h, m] = x.split(":").map(Number); const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime(); };
       if (hm < rem.from || hm > rem.to) return;
       if (!store.workdays.includes(now.getDay())) return;
+      /* „Später“: bis dahin still, danach genau einmal erneut erinnern */
+      const sz = snoozedUntil();
+      if (t < sz) return;
       const shownKey = `movelet:shown:${now.toDateString()}`;
       let shown: string[] = [];
       try { const raw = JSON.parse(localStorage.getItem(shownKey) ?? "[]"); if (Array.isArray(raw)) shown = raw; } catch { /* beschädigter Eintrag: neu beginnen */ }
       const inMeeting = calOn && calToday.busy.some((b) => b.start <= t && t < b.end);
+      if (sz && t - sz < 30 * 60_000 && !shown.includes(`s@${sz}`) && !inMeeting) {
+        localStorage.setItem(shownKey, JSON.stringify([...shown, `s@${sz}`])); notify(tr("Wie versprochen: Zeit für deine Bewegungspause.")); return;
+      }
       /* Wenn-Dann-Pläne: feste Auslöser im Tagesablauf (zählen nicht gegen das Tageslimit) */
       if (!inMeeting) {
         const at = (x: string, plus = 0) => { const [h, m] = x.split(":").map(Number); const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime() + plus * 60_000; };
@@ -1385,7 +1532,7 @@ export function HomePage() {
     };
     const iv = setInterval(tick, 30000); tick();
     return () => clearInterval(iv);
-  }, [store.reminders, store.workdays, store.lunch, store.anchors, store.history, view.kind, calOn, calToday.busy, todaySlots]);
+  }, [store.reminders, store.workdays, store.lunch, store.anchors, store.history, view.kind, calOn, calToday.busy, todaySlots, snoozeAt]);
 
   if (!store.onboarded) {
     return (
@@ -1402,6 +1549,7 @@ export function HomePage() {
   if (view.kind === "player") {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="outline-none">
+        {companion.portal}
         <Player routine={view.custom ?? routine} input={input} posMode={posMode}
           onBlock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.includes(id) ? s.blocked : [...s.blocked, id] }))}
           onFinish={(r, completed, complaint) => {
@@ -1431,6 +1579,7 @@ export function HomePage() {
   if (view.kind === "feedback") {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
+        {companion.portal}
         <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} onSave={(e, less) => {
           if (e.completed) {
             const before = new Set(milestones(store.history, store.weeklyGoal).filter((m) => m.done).map((m) => m.id));
@@ -1443,7 +1592,8 @@ export function HomePage() {
             blocked: [...new Set([...s.blocked, ...less])],
           }));
           if (e.intensity === "zu viel") setIntensity(Math.max(1, intensity - 1) as 1 | 2 | 3);
-          setSeed((x) => x + 1); setView({ kind: "home" }); setTab("fortschritt");
+          setSeed((x) => x + 1); setDueAt(null); setView({ kind: "home" }); setTab("heute");
+          if (!companion.active && nudgeCfg.companionHint && companion.supported) toast(tr("Gut gemacht! Soll der Begleiter dich weiter erinnern?"), { action: { label: tr("Begleiter anheften"), onClick: () => void openCompanion() }, duration: 12000 });
         }} />
       </div>
     );
@@ -1606,11 +1756,10 @@ export function HomePage() {
   })();
   const setRem = (p: Partial<Reminders>) => setStore((s) => ({ ...s, reminders: { ...s.reminders, ...p } }));
 
-  const startNow = (m: number, f: Region = "ganzkoerper") => { setMinutes(m); setFocus(f); setView({ kind: "player" }); };
   const paletteItems: PaletteItem[] = [
     { id: "go-now", group: tr("Aktionen"), label: tr("Jetzt 3 Minuten bewegen"), icon: <Zap className="size-4" />, run: quickStart },
-    ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Pause starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m) })),
-    ...(["nacken", "schultern", "ruecken", "handgelenke"] as Region[]).map((r) => ({ id: `focus-${r}`, group: tr("Aktionen"), label: tr("3 Minuten für {region}", { region: regionLabel(r) }), icon: <Activity className="size-4" />, run: () => startNow(3, r) })),
+    ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Pause starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m, { focus: "ganzkoerper" }) })),
+    ...(["nacken", "schultern", "ruecken", "handgelenke"] as Region[]).map((r) => ({ id: `focus-${r}`, group: tr("Aktionen"), label: tr("3 Minuten für {region}", { region: regionLabel(r) }), icon: <Activity className="size-4" />, run: () => startNow(3, { focus: r }) })),
     ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: `${tr(n.id.startsWith("tr-") ? "Studio" : "Büro")} › ${tr(n.label)}`, icon: <n.icon className="size-4" />, run: () => go(n.id) })),
     { id: "nav-profil", group: tr("Bereiche"), label: tr("Profil"), icon: <UserRound className="size-4" />, run: () => go("profil") },
     { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
@@ -1630,6 +1779,7 @@ export function HomePage() {
   return (
     <div className="flex min-h-screen">
       {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} />}
+      {companion.portal}
       {/* Hintergrund der jeweiligen Welt, Doppel-Band im gemeinsamen Bereich, Wischer beim Wechsel */}
       <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} data-m={studioLook ? look.sMotto : look.bMotto} aria-hidden="true">
         {(() => { const src = WORLD_BG[studioLook ? look.sMotto : look.bMotto]; return src ? <img key={src} src={src} alt="" decoding="async" /> : null; })()}
@@ -1709,10 +1859,10 @@ export function HomePage() {
                     : { title: tr("Pause in etwa {n} Min", { n: Math.max(5, 60 - sitMin) }), sub: tr("Spätestens nach 60 Minuten Sitzen") };
             return (
               <section aria-label={tr("Als Nächstes")} className="grid gap-2 sm:grid-cols-2">
-                <button type="button" onClick={() => (now ? quickStart() : setTab("planen"))} className="mv-scope-buero mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                <button type="button" onClick={() => startNow(3, { discreet: !!cMeeting })} disabled={blockedToday} className="mv-scope-buero mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)] text-white" aria-hidden="true"><Briefcase className="size-5" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Büro")} · {tr("Als Nächstes")}</span><span className="block truncate font-semibold text-foreground">{bu.title}</span><span className="block truncate text-xs text-foreground/75">{bu.sub}</span></span>
-                  {now ? <Play className="size-5 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden="true" />}
+                  <span className="hidden shrink-0 text-xs font-semibold sm:inline">{cMeeting ? tr("Diskret starten") : tr("Jetzt starten")}</span><Play className="size-5 shrink-0" aria-hidden="true" />
                 </button>
                 <button type="button" onClick={() => go("tr-start")} className="mv-scope-studio mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)] text-white" aria-hidden="true"><Dumbbell className="size-5" /></span>
@@ -1722,6 +1872,21 @@ export function HomePage() {
               </section>
             );
           })()}
+          {/* Damit Kineo dich erreicht, während du in der Arbeit versunken bist */}
+          <section aria-label={tr("Pausen-Begleiter")} className={cn("mv-scope-buero flex flex-wrap items-center gap-3 rounded-2xl border px-3 py-2.5", companion.active ? "border-line bg-glass" : "border-[var(--mv-buero)]/50 bg-[color-mix(in_oklab,var(--mv-buero)_12%,transparent)]")}>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)]/15 text-[var(--mv-buero)]" aria-hidden="true"><PictureInPicture2 className="size-5" /></span>
+            <div className="min-w-[12rem] flex-1">
+              <p className="font-semibold leading-tight">{companion.active ? tr("Begleiter ist angeheftet") : tr("Pausen-Begleiter anheften")}</p>
+              <p className="text-xs text-foreground/75">{companion.active ? tr("Er bleibt über Outlook, Teams & Co. sichtbar und leuchtet, wenn es Zeit ist.") : tr("Ein kleines Fenster bleibt über allen Programmen sichtbar und meldet sich im richtigen Moment – du musst an nichts denken.")}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" aria-pressed={nudgeCfg.sound} onClick={() => { void unlockSound(true); setNudgeCfg({ sound: !nudgeCfg.sound }); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.sound ? "bg-fill text-foreground" : "text-foreground/70")}>{nudgeCfg.sound ? <Volume2 className="size-3.5" aria-hidden="true" /> : <VolumeX className="size-3.5" aria-hidden="true" />}{tr("Ton")}</button>
+              <button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>
+              {companion.active
+                ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
+                : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
+            </div>
+          </section>
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
             <div data-tour="hero" className="mv-glow-card relative col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
@@ -1749,7 +1914,8 @@ export function HomePage() {
                   {gymBridge && inWork && <p className="text-xs text-foreground/75">{gymBridge.text}</p>}
                   <div className="flex flex-wrap gap-2">
                     <Button className="mv-cta h-11 rounded-xl" disabled={blockedToday} onClick={quickStart}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Jetzt 3 Min bewegen")}</Button>
-                    <Button variant="outline" className="h-11 rounded-xl" disabled={blockedToday} onClick={startPuls}><Zap aria-hidden="true" />{tr("Puls-Snack · 3 Min")}</Button>
+                    <Button variant="outline" className="h-11 rounded-xl" disabled={blockedToday} onClick={() => startNow(2, { discreet: true })}><Eye aria-hidden="true" />{tr("Im Meeting · 2 Min diskret")}</Button>
+                    <Button variant="ghost" className="h-11 rounded-xl" disabled={blockedToday} onClick={startPuls}><Zap aria-hidden="true" />{tr("Kreislauf-Kick · 3 Min")}</Button>
                   </div>
                 </div>
               </div>
@@ -2045,8 +2211,48 @@ export function HomePage() {
           <KeepAlive mode={tab === "planen" ? "visible" : "hidden"}>
           <section aria-labelledby="pl-h" className="mx-auto max-w-5xl space-y-5">
             <h1 id="pl-h" className="mv-page-title">{tr("Planen")}</h1>
+            {/* So erreicht dich Kineo – alle Wege an einem Ort, nach Wirkung sortiert */}
+            <Panel className="space-y-4 p-5">
+              <div>
+                <h2 className="text-lg font-semibold">{tr("So erreicht dich Kineo")}</h2>
+                <p className="text-sm text-foreground/75">{tr("Wenn du in der Arbeit versunken bist, denkst du nicht an Pausen. Darum kommt Kineo zu dir – kombiniere am besten mehrere Wege.")}</p>
+              </div>
+              <ul className="divide-y divide-line">
+                <li className="flex flex-wrap items-center gap-3 py-3">
+                  <PictureInPicture2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Pausen-Begleiter")} <span className="ml-1 rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--mv-buero)]">{tr("empfohlen")}</span></p>
+                    <p className="text-xs text-foreground/75">{tr("Kleines Fenster, das über allen Programmen bleibt und aufleuchtet, wenn es Zeit ist. Läuft, solange Kineo in einem Browser-Tab offen ist.")}</p></div>
+                  {companion.active ? <Button variant="outline" className="h-10" onClick={companion.close}>{tr("Lösen")}</Button> : <Button className="h-10" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
+                </li>
+                <li className="flex flex-wrap items-center gap-3 py-3">
+                  <Volume2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-snd" className="font-medium">{tr("Hinweiston")}</Label><p className="text-xs text-foreground/75">{tr("Zwei weiche Klaviertöne, wenn eine Pause fällig ist – auch wenn Kineo im Hintergrund liegt.")}</p></div>
+                  <Button variant="ghost" className="h-10" onClick={() => { void unlockSound(true).then(() => playNudge()); }}>{tr("Anhören")}</Button>
+                  <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(true); setNudgeCfg({ sound: v }); }} />
+                </li>
+                <li className="flex flex-wrap items-center gap-3 py-3">
+                  <Send className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-teams" className="font-medium">{tr("Teams-Hinweis")}</Label><p className="text-xs text-foreground/75">{tr("Eine kurze Nachricht vom „Workflows“-Bot mit Startlink. Teams zeigt sie als Benachrichtigung – auch wenn der Browser minimiert ist.")}</p></div>
+                  <Button variant="ghost" className="h-10" onClick={() => void teamsPing(tr("So sieht dein Hinweis aus, wenn eine Pause fällig ist."), true)}>{tr("Test senden")}</Button>
+                  <Switch id="nd-teams" checked={nudgeCfg.teams} onCheckedChange={(v) => setNudgeCfg({ teams: v })} />
+                </li>
+                <li className="flex flex-wrap items-center gap-3 py-3">
+                  <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Outlook-Termine mit Startknopf")}</p><p className="text-xs text-foreground/75">{tr("Kineo legt Pausen in deine Kalenderlücken – direkt nach langen Terminen. Die Erinnerung kommt auch, wenn Kineo geschlossen ist; ein Klick auf „▶ Jetzt starten“ im Termin startet die Pause.")}</p></div>
+                  <Button variant="outline" className="h-10" onClick={() => document.getElementById("planer")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{tr("Zum Wochenplaner")}</Button>
+                </li>
+                <li className="flex flex-wrap items-start gap-3 py-3">
+                  <Smartphone className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Kineo mit dem Arbeitstag starten")}</p>
+                    <p className="text-xs text-foreground/75">{tr("In Edge: Menü ⋯ › Apps › „Diese Website als App installieren“ (falls angeboten), dann in edge://apps bei Kineo „Beim Anmelden starten“ aktivieren. Sonst: Kineo-Tab anheften (Rechtsklick auf den Tab › „Tab anheften“).")}</p></div>
+                </li>
+              </ul>
+              <p className="flex gap-2 rounded-xl bg-sunken/70 p-3 text-xs text-foreground/80"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{tr("Kineo erinnert nie mitten in einem Termin. Läuft gerade einer, startet der Begleiter eine diskrete Sitz-Variante, die man in der Kamera nicht sieht.")}</p>
+            </Panel>
+            <div id="planer" className="scroll-mt-4">
             <CalendarPlanner enabled={calOn} onEnable={setCalOn} from={store.reminders.from} to={store.reminders.to} max={store.reminders.max}
               smart={!!store.reminders.calendar} onSmart={(v) => setRem({ calendar: v, on: v ? true : store.reminders.on })} brand={BRAND} onOwnChange={() => setOwnVersion((v) => v + 1)} workdays={store.workdays} lunch={store.lunch} />
+            </div>
             <div className="grid gap-5 lg:grid-cols-2">
               <Panel className="space-y-5 p-5">
                 <div className="flex items-center justify-between gap-3">
@@ -2080,11 +2286,13 @@ export function HomePage() {
                   <p>{tr("Lädt die festen Uhrzeiten als wiederkehrende Termine (Mo–Fr, 5 Minuten, als „frei“). Kineo liest dabei nichts aus deinem Kalender.")}</p>
                   <Button variant="outline" disabled={store.reminders.times.length === 0} onClick={() => {
                     const dd = new Date(); const ymd = `${dd.getFullYear()}${String(dd.getMonth() + 1).padStart(2, "0")}${String(dd.getDate()).padStart(2, "0")}`;
-                    const ev = store.reminders.times.map((t, k) => {
+                    const days = (store.workdays.length ? store.workdays : [1, 2, 3, 4, 5]).map((d) => ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][d]).join(",");
+                    const ev = store.reminders.times.map((t) => {
                       const [hh, mm] = t.split(":").map(Number); const end = new Date(2000, 0, 1, hh, mm + 5);
                       const e = `${String(end.getHours()).padStart(2, "0")}${String(end.getMinutes()).padStart(2, "0")}00`;
-                      return ["BEGIN:VEVENT", `UID:movelet-${ymd}-${k}@movelet.local`, `DTSTAMP:${ymd}T000000Z`, `DTSTART:${ymd}T${t.replace(":", "")}00`, `DTEND:${ymd}T${e}`,
-                        "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", `SUMMARY:${tr("Bewegungspause (Kineo)")}`, "TRANSP:TRANSPARENT", "END:VEVENT"].join("\r\n");
+                      return ["BEGIN:VEVENT", `UID:kineo-pause-${t.replace(":", "")}@kineo.app`, `DTSTAMP:${ymd}T000000Z`, `DTSTART:${ymd}T${t.replace(":", "")}00`, `DTEND:${ymd}T${e}`,
+                        `RRULE:FREQ=WEEKLY;BYDAY=${days}`, `SUMMARY:${tr("▶ Bewegungspause (Kineo)")}`, `DESCRIPTION:${tr("Jetzt starten")}: ${pauseLink({ min: 3 })}`, `URL:${pauseLink({ min: 3 })}`, "TRANSP:TRANSPARENT",
+                        "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${tr("Zeit für Bewegung")}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"].join("\r\n");
                     });
                     const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Kineo//DE", ...ev, "END:VCALENDAR"].join("\r\n");
                     const a = document.createElement("a"); a.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`; a.download = "kineo-pausen.ics"; a.click();
