@@ -4,7 +4,7 @@ import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
-  Activity, AlertTriangle, Award, BellRing, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
+  Activity, AlertTriangle, Award, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
   PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,8 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import type { View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
-import { coachOn, talkLevel } from "@/components/training/training-shared";
+import { coachOn, setSoundOn as setSignalPref, soundOn as signalsOn, talkLevel } from "@/components/training/training-shared";
+import { AudioToggles } from "@/components/audio-toggles";
 import { VoiceSettings } from "@/components/training/voice-settings";
 import { personOf } from "@/lib/person";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -45,7 +46,7 @@ import { usePauseCompanion } from "@/components/pause-companion";
 import { SoundSettings } from "@/components/sound-settings";
 import type { InvitePlan } from "@/lib/break-invite";
 import { buzz, clearStartParams, pauseLink, readNudge, readStartParams, sendTeamsPing, snooze as writeSnooze, snoozedUntil, writeNudge, type NudgeCfg } from "@/lib/nudge";
-import { playNudge, playSwitch, unlockSound } from "@/lib/splash-sound";
+import { playNudge, playSignal, playSwitch, unlockSound } from "@/lib/splash-sound";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
@@ -92,7 +93,7 @@ import { activityGrid, goalWeekStreak, milestones, weekStart, workdayStreak } fr
 import { Eyebrow, Panel, RingTimer, Segmented, Stat, Toggle, ToggleGroupField } from "@/components/movelet-ui";
 import { cn } from "@/lib/utils";
 import {
-  AREA_GROUPS, EXERCISES, buildCustomRoutine, itemSecs, type Pos, REGION_LABEL, TAG_LABEL, alternative, fmt, generate, hardExclusion,
+  AREA_GROUPS, EXERCISES, buildCustomRoutine, itemSecs, type Pos, REGION_LABEL, TAG_LABEL, alternative, shiftItem, fmt, generate, hardExclusion,
   type Equip, type Exercise, type GenInput, type Item, type PosMode, type Region, type Routine, type Tag,
 } from "@/data/movelet";
 
@@ -504,7 +505,8 @@ function Player({
   const [complaintOpen, setComplaintOpen] = useState(false);
   const [afterComplaint, setAfterComplaint] = useState<Symptom | null>(null);
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem("movelet:voice") !== "0" && speechSupported());
-  const [soundOn, setSoundOn] = useState(() => localStorage.getItem("movelet:sound") !== "0");
+  const [soundOn, setSoundOn] = useState(signalsOn);
+  const [sheetAudio, setSheetAudio] = useState(false);
   const [reps, setReps] = useState(0);
   const mobile = useIsMobile();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -529,7 +531,9 @@ function Player({
     else if (el.requestFullscreen) void el.requestFullscreen().catch(() => toast.error(tr("Vollbild wird hier nicht unterstützt.")));
   };
   useEffect(() => { localStorage.setItem("movelet:voice", voiceOn ? "1" : "0"); if (!voiceOn) stopSpeaking(); }, [voiceOn]);
-  useEffect(() => { localStorage.setItem("movelet:sound", soundOn ? "1" : "0"); }, [soundOn]);
+  /* Schalter mit hörbarer Bestätigung – so merkt man sofort, dass er gewirkt hat */
+  const toggleVoice = (v: boolean) => { setVoiceOn(v); if (v) { localStorage.setItem("movelet:voice", "1"); speak(tr("Stimme an."), { prio: 2 }); } };
+  const toggleSound = (v: boolean) => { setSignalPref(v); setSoundOn(signalsOn()); if (v) playSignal("tick"); };
   const scope = useShortcutScope("player");
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [pipWin, setPipWin] = useState<Window | null>(null);
@@ -589,11 +593,24 @@ function Player({
   const posText = seatedFor(item.ex, posMode, item.pos) ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen");
   const equipText = item.ex.req.length ? item.ex.req.map((q) => equipLabel(q)).join(", ") : "";
   /* Ansagen: im Übergang, was kommt und wie (Position, Hilfsmittel) – ohne aufs Handy schauen zu müssen; beim Start Name und Anleitung */
+  /* Wurde die Übung schon im Übergang angesagt, kommt beim Start nur noch „Los“ + Anleitung – kürzer, nichts wird abgeschnitten. */
+  const announced = useRef<string>("");
+  /** Nach „leichter/schwerer“ hat der Coach schon gesprochen – diese Änderung nicht noch einmal ansagen. */
+  const quietKey = useRef<string>("");
   useEffect(() => {
     if (!voiceOn || intro) return;
-    if (phase === "transition") speak(`${lastItem ? tr("Letzte Übung.") + " " : ""}${tr("Als Nächstes: {name}.", { name: exName(item.ex) })} ${posText}${equipText ? `, ${equipText}` : ""}.`);
-    else speak(`${idx === 0 ? "" : lastItem && item.transition === 0 ? tr("Letzte Übung.") + " " : ""}${exName(item.ex)}. ${exCue(item.ex)}`);
-  }, [phase, idx, item.ex, item.transition, voiceOn, intro, lastItem, posText, equipText]);
+    const key = `${idx}:${item.ex.id}`;
+    if (quietKey.current === `${key}:${phase}:${item.adjCue ?? ""}`) { quietKey.current = ""; announced.current = key; return; }
+    if (phase === "transition") {
+      announced.current = key;
+      speak(`${lastItem ? tr("Letzte Übung.") + " " : ""}${tr("Als Nächstes: {name}.", { name: exName(item.ex) })} ${posText}${equipText ? `, ${equipText}` : ""}.`, { mode: "interrupt", prio: 1, maxSec: Math.max(3, item.transition - 1) });
+    } else if (announced.current === key) {
+      speak(`${tr("Los.")} ${exCue(item.ex)}${item.adjCue ? ` ${tr(item.adjCue)}` : ""}`, { mode: "interrupt", prio: 2 });
+    } else {
+      announced.current = key;
+      speak(`${idx === 0 ? "" : lastItem && item.transition === 0 ? tr("Letzte Übung.") + " " : ""}${exName(item.ex)}. ${exCue(item.ex)}${item.adjCue ? ` ${tr(item.adjCue)}` : ""}`, { mode: "interrupt", prio: 2 });
+    }
+  }, [phase, idx, item.ex, item.transition, item.adjCue, voiceOn, intro, lastItem, posText, equipText]);
   useEffect(() => { if (!running) stopSpeaking(); }, [running]);
   const fixText = detailFor(item.ex.id)?.fix ?? "";
   const coach = useRef({ running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs, fix: fixText, last: lastItem });
@@ -605,7 +622,7 @@ function Player({
     if (left >= 1 && left <= 3) haptic(left === 1 ? 60 : 25);
     if (c.phase === "work" && c.bilateral && !c.mirror && c.secs >= 20 && left === Math.floor(c.secs / 2)) {
       if (c.soundOn) beep(620, 220);
-      if (c.voiceOn) speak(tr("Seite wechseln."));
+      if (c.voiceOn) speak(tr("Seite wechseln."), { mode: "interrupt", prio: 2 });
       haptic([80, 60, 80]);
     }
     /* Zusätzliche Begleitung je nach Gesprächigkeit (Profil › Ton bzw. Mein Studio › Coach-Stimme) */
@@ -614,8 +631,10 @@ function Player({
       const half = Math.floor(c.secs / 2);
       const sideSwitch = c.bilateral && !c.mirror;
       const tipAt = sideSwitch ? Math.floor(c.secs * 0.75) : half;
-      if (c.secs >= 25 && left === tipAt && c.fix) speak(tr("Achte auf: {fix}", { fix: c.fix }), "ifIdle");
-      if (talk === "viel" && c.secs >= 30 && left === 10) speak(c.last ? tr("Noch zehn Sekunden – die letzte Übung, gleich geschafft.") : tr(BUERO_PUSH[Math.floor(Math.random() * BUERO_PUSH.length)]), "ifIdle");
+      /* Tipp nur, wenn er vor der nächsten festen Ansage (Seitenwechsel, „noch zehn“, 3-2-1) zu Ende ist */
+      const nextFixed = sideSwitch ? half : talk === "viel" && c.secs >= 30 ? 10 : 3;
+      if (c.secs >= 25 && left === tipAt && c.fix) speak(tr("Achte auf: {fix}", { fix: c.fix }), { mode: "ifIdle", maxSec: tipAt - nextFixed - 1 });
+      if (talk === "viel" && c.secs >= 30 && left === 10) speak(c.last ? tr("Noch zehn Sekunden – die letzte Übung, gleich geschafft.") : tr(BUERO_PUSH[Math.floor(Math.random() * BUERO_PUSH.length)]), { mode: "ifIdle", maxSec: 6.5 });
     }
   }, [left]);
 
@@ -649,16 +668,51 @@ function Player({
   };
   const complain = () => { setRunning(false); setComplaintOpen(true); };
 
+  /* Ad-hoc leichter / schwerer: passt die laufende Übung UND den Rest der Pause sofort an, ohne anzuhalten.
+     Die Gegenrichtung macht den letzten Schritt exakt rückgängig (gleiche Übungen wie vorher). */
+  const level = item.level ?? 0;
+  const hist = useRef<{ dir: -1 | 1; items: Routine["items"] }[]>([]);
+  const shift = (dir: -1 | 1) => {
+    if ((dir > 0 && level >= 2) || (dir < 0 && level <= -2)) { toast(dir > 0 ? tr("Das ist schon die schwerste Stufe für diese Pause.") : tr("Das ist schon die leichteste Stufe für diese Pause.")); return; }
+    const top = hist.current[hist.current.length - 1];
+    let items: Routine["items"];
+    if (top && top.dir === -dir) {
+      hist.current.pop();
+      items = r.items.map((x, k) => (k >= idx ? top.items[k] ?? x : x));
+    } else {
+      hist.current.push({ dir, items: r.items });
+      const taken = new Set(r.items.map((x) => x.ex.id));
+      items = r.items.map((x, k) => {
+        if (k < idx) return x;
+        const n = shiftItem(x, { ...input, blocked: [...input.blocked] }, dir, taken, input.seed + k);
+        taken.add(n.ex.id);
+        return n;
+      });
+    }
+    const now = items[idx];
+    quietKey.current = `${idx}:${now.ex.id}:${phase}:${now.adjCue ?? ""}`;
+    setR({ ...r, items, totalSecs: items.reduce((a, b) => a + b.total, 0) });
+    if (phase === "work") setLeft(Math.max(Math.min(10, now.secs), Math.round((now.secs * Math.max(0, left)) / Math.max(1, item.secs))));
+    haptic(dir > 0 ? [40, 40, 40] : 40);
+    if (soundOn) playSignal(dir > 0 ? "switch" : "tick");
+    const changed = now.ex.id !== item.ex.id;
+    const head = dir > 0 ? tr("Etwas schwerer.") : tr("Etwas leichter.");
+    if (voiceOn) speak(changed ? `${head} ${exName(now.ex)}. ${exCue(now.ex)}` : `${head} ${now.adjCue ? tr(now.adjCue) : ""}`.trim(), { mode: "interrupt", prio: 2 });
+    const rest = items.slice(idx + 1).filter((x, k) => x !== r.items[idx + 1 + k]).length;
+    toast(changed ? `${head} ${tr("Jetzt: {name}", { name: exName(now.ex) })}` : head, { description: rest ? tn(rest, "Auch die nächste Übung ist angepasst.", "Auch die nächsten {n} Übungen sind angepasst.") : undefined, duration: 2500 });
+  };
+
   useAppShortcut("space", () => setRunning((v) => !v), { scope, description: tr("Anhalten / Weiter") });
   useAppShortcut("arrowright", () => goto(idx + 1), { scope, description: tr("Nächste Übung") });
   useAppShortcut("arrowleft", () => goto(idx - 1), { scope, description: tr("Vorige Übung") });
-  useAppShortcut("l", () => replace(true), { scope, description: tr("Leichter") });
+  useAppShortcut("l", () => shift(-1), { scope, description: tr("Leichter") });
+  useAppShortcut("h", () => shift(1), { scope, description: tr("Schwerer") });
   useAppShortcut("t", () => replace(false), { scope, description: tr("Tauschen") });
   useAppShortcut("b", complain, { scope, description: tr("Beschwerde") });
   useAppShortcut("escape", () => onFinish(r, false), { scope, description: tr("Beenden"), enabled: !complaintOpen });
   useAppShortcut("s", () => setStill((v) => !v), { scope, description: tr("Standbild") });
-  useAppShortcut("v", () => setVoiceOn((v) => !v), { scope, description: tr("Sprachansage an/aus") });
-  useAppShortcut("m", () => setSoundOn((v) => !v), { scope, description: tr("Töne an/aus") });
+  useAppShortcut("v", () => toggleVoice(!voiceOn), { scope, description: tr("Sprachansage an/aus") });
+  useAppShortcut("m", () => toggleSound(!soundOn), { scope, description: tr("Töne an/aus") });
   useAppShortcut("p", () => (pipWin ? pipWin.close() : void openPip()), { scope, description: tr("Schwebendes Fenster") });
 
   const pickSymptom = (s: Symptom) => {
@@ -666,6 +720,26 @@ function Player({
     onBlock(item.ex.id);
     setAfterComplaint(s);
   };
+
+  const LEVEL_LABEL: Record<number, string> = { [-2]: "Viel leichter", [-1]: "Leichter", 0: "Normal", 1: "Schwerer", 2: "Viel schwerer" };
+  const intensity = (compact: boolean) => (
+    <div role="group" aria-label={tr("Intensität anpassen")} className="flex items-stretch gap-2">
+      <Button variant="outline" className={cn("flex-1 rounded-xl", compact ? "h-11 px-2 text-sm" : "h-12")} onClick={() => shift(-1)} disabled={level <= -2} aria-keyshortcuts="L">
+        <Feather aria-hidden="true" />{tr("Leichter")}
+      </Button>
+      <div className={cn("grid shrink-0 place-items-center rounded-xl border border-line bg-sunken px-2.5", compact ? "min-w-[5.5rem]" : "min-w-[6.5rem]")} role="status" aria-live="polite" aria-label={tr("Intensität: {l}", { l: tr(LEVEL_LABEL[level]) })}>
+        <span className="flex items-center gap-1" aria-hidden="true">
+          {[-2, -1, 0, 1, 2].map((k) => (
+            <span key={k} className={cn("h-1.5 rounded-full transition-all", k === 0 ? "w-2.5" : "w-1.5", k === level ? "w-4 bg-primary" : k === 0 ? "bg-foreground/45" : "bg-foreground/20")} />
+          ))}
+        </span>
+        <span className={cn("mt-1 whitespace-nowrap font-semibold", compact ? "text-[11px]" : "text-xs", level !== 0 && "text-primary")} aria-hidden="true">{tr(LEVEL_LABEL[level])}</span>
+      </div>
+      <Button variant="outline" className={cn("flex-1 rounded-xl", compact ? "h-11 px-2 text-sm" : "h-12")} onClick={() => shift(1)} disabled={level >= 2} aria-keyshortcuts="H">
+        <Flame aria-hidden="true" />{tr("Schwerer")}
+      </Button>
+    </div>
+  );
 
   const total = r.totalSecs;
   const seated = seatedFor(item.ex, posMode, item.pos);
@@ -687,7 +761,8 @@ function Player({
             })}
           </div>
         </div>
-        <span className="text-sm tabular-nums text-foreground/85">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
+        <span className="hidden text-sm tabular-nums text-foreground/85 sm:inline">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
+        <AudioToggles voice={voiceOn} onVoice={toggleVoice} voiceDisabled={!speechSupported()} sound={soundOn} onSound={toggleSound} compact={mobile} onMore={mobile ? undefined : () => setSheetAudio(true)} />
         <Button variant="outline" size="icon-lg" className="hidden size-11 md:inline-flex" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
           {fs ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
         </Button>
@@ -776,6 +851,7 @@ function Player({
             </p>
           )}
           <p className="mt-4 text-lg font-medium leading-snug" aria-live="polite">{exCue(item.ex)}</p>
+          {item.adjCue && <p className="mt-2 flex gap-2 text-sm font-medium"><span className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">{tr(LEVEL_LABEL[level])}</span><span>{tr(item.adjCue)}</span></p>}
           {detailFor(item.ex.id) && phase === "work" && <p className="mt-3 text-sm"><span className="font-semibold text-primary">{tr("Achte auf")} </span>{detailFor(item.ex.id)?.fix}</p>}
           {exSafety(item.ex) && <p className="mt-3 flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(item.ex)}</p>}
           {next && (
@@ -793,31 +869,25 @@ function Player({
               </Button>
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" /></Button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <Button variant="outline" className="flex-col gap-1 px-1 text-xs min-h-12 h-auto py-1.5 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" onClick={() => replace(true)} aria-keyshortcuts="L"><Feather aria-hidden="true" />{tr("Leichter")}</Button>
-              <Button variant="outline" className="flex-col gap-1 px-1 text-xs min-h-12 h-auto py-1.5 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
-              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="flex-col gap-1 px-1 text-xs min-h-12 h-auto py-1.5 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
+            <div className="hidden md:block">{intensity(false)}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
+              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
             </div>
             <div className="grid grid-cols-[1fr_auto] items-end gap-2">
               <Segmented label={tr("Tempo der Animation")} hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
               <Button variant="outline" className="h-11" aria-pressed={still} onClick={() => setStill((v) => !v)} aria-keyshortcuts="S">{tr("Standbild")}</Button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" className={cn("h-11", voiceOn && "border-primary/70 bg-primary/10")} aria-pressed={voiceOn} disabled={!speechSupported()} onClick={() => setVoiceOn((v) => !v)} aria-keyshortcuts="V">
-                {voiceOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}{tr("Sprachansage")}
-              </Button>
-              <Button variant="outline" className={cn("h-11", soundOn && "border-primary/70 bg-primary/10")} aria-pressed={soundOn} onClick={() => setSoundOn((v) => !v)} aria-keyshortcuts="M">
-                <BellRing aria-hidden="true" />{tr("Signaltöne")}
-              </Button>
-            </div>
-            <p className="hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · T tauschen · S Standbild · V Sprache · M Töne · P Fenster · Esc beenden")}</p>
+            <p className="hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · H schwerer · T tauschen · S Standbild · V Stimme · M Töne · P Fenster · Esc beenden")}</p>
             <p className="text-center text-xs text-foreground/70 md:hidden">{tr("Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.")}</p>
           </div>
         </Panel>
       </div>
 
       {/* Mobil: Steuerung immer am unteren Rand – mit dem Daumen erreichbar, ohne zu scrollen */}
-      <div className="flex items-center gap-2 border-t border-line bg-background/95 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+      <div className="space-y-2 border-t border-line bg-background/95 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+      {intensity(true)}
+      <div className="flex items-center gap-2">
         <span className="w-14 text-center text-lg font-semibold tabular-nums" aria-hidden="true">{fmt(Math.max(0, left))}</span>
         <div className="flex flex-1 items-center justify-center gap-3">
           <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
@@ -826,10 +896,16 @@ function Player({
           </Button>
           <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
         </div>
-        <Button variant="outline" size="icon-lg" className={cn("size-12 rounded-full", voiceOn && "border-primary/70 bg-primary/10")} aria-pressed={voiceOn} disabled={!speechSupported()} onClick={() => setVoiceOn((v) => !v)} aria-label={tr("Sprachansage")}>
-          {voiceOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-        </Button>
+        <Button variant="ghost" size="icon-lg" className="size-12 rounded-full" onClick={() => setSheetAudio(true)} aria-label={tr("Ton, Stimme und Sprachsteuerung")}><SlidersHorizontal aria-hidden="true" /></Button>
       </div>
+      </div>
+
+      <Dialog open={sheetAudio} onOpenChange={(o) => { setSheetAudio(o); if (!o) { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && speechSupported()); setSoundOn(signalsOn()); } }}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{tr("Ton & Stimme")}</DialogTitle><DialogDescription className="sr-only">{tr("Ton, Stimme und Sprachsteuerung")}</DialogDescription></DialogHeader>
+          <VoiceSettings everywhere onSound={(v) => setSoundOn(v && signalsOn())} onChange={() => { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && speechSupported()); setSoundOn(signalsOn()); }} />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={complaintOpen} onOpenChange={(o) => { if (!o) { setComplaintOpen(false); setAfterComplaint(null); } }}>
         <DialogContent>

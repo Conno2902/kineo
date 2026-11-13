@@ -179,7 +179,9 @@ export interface GenInput {
   /** Schwerpunkt: „kraft“ bevorzugt Kräftigungsübungen in kleinen Dosen */
   goal?: "kraft" | "puls";
 }
-export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[]; pos?: Pos }
+export interface Item { ex: Exercise; role: Role; secs: number; total: number; transition: number; why: string[]; pos?: Pos;
+  /** Ad-hoc im Player angepasst: Stufe (−2 … +2) und wie man die Übung jetzt ausführt */
+  level?: number; adjCue?: string }
 export interface Routine { items: Item[]; totalSecs: number; targetSecs: number; notes: string[]; excludedCount: number }
 
 const ENERGY_CAP = { erschoepft: 1, normal: 3, munter: 3 } as const;
@@ -439,6 +441,46 @@ export function alternative(r: Routine, idx: number, i: GenInput, easier: boolea
   const ex = pickFrom[(i.seed + idx) % pickFrom.length];
   const secs = itemSecs(ex);
   return { ex, role: cur.role, secs, total: secs + cur.transition, transition: cur.transition, why: [easier ? "leichtere Alternative" : "Alternative gleicher Phase"] };
+}
+
+/* ───────── Ad-hoc leichter / schwerer im laufenden Player ─────────
+   Reihenfolge: 1) kuratierte Variante (DETAILS.easier/harder), 2) passende Übung derselben Phase und Region eine
+   Stufe leichter/schwerer, 3) gleiche Übung mit angepasster Dauer und Ausführungs-Hinweis.
+   „Schwerer“ ist eine bewusste Entscheidung im Moment: erlaubt eine Stufe über Profil-Intensität/Erfahrung,
+   aber nie über Ausschlüsse, Hilfsmittel, Position, Sperren und Beschwerde-Grenzen (regionCap) hinaus. */
+export type Shift = -1 | 1;
+const HARDER_CUE: Record<string, string> = {
+  "leichte Kräftigung": "Etwas tiefer und langsamer, oben kurz halten.",
+  Dehnung: "Etwas weiter in die Dehnung gehen und länger ausatmen.",
+  Mobilisation: "Bewegung größer machen, Endposition kurz halten.",
+  Aktivierung: "Tempo etwas erhöhen, Bewegung größer.",
+  Haltungswechsel: "Jede Position zwei Sekunden länger halten.",
+  Entspannung: "Langsamer ausatmen, länger lösen.",
+};
+const EASIER_CUE = "Kleiner und ruhiger bewegen, nur im angenehmen Bereich.";
+export function shiftItem(cur: Item, i: GenInput, dir: Shift, taken: Set<string>, seed = 0): Item {
+  const level = Math.max(-2, Math.min(2, (cur.level ?? 0) + dir));
+  const ii: GenInput = dir > 0 ? { ...i, intensity: Math.min(3, i.intensity + 1) as 1 | 2 | 3, experience: Math.min(3, i.experience + 1) as 1 | 2 | 3, energy: i.energy === "erschoepft" ? "normal" : i.energy } : i;
+  const ok = (e: Exercise) => e.id !== cur.ex.id && !taken.has(e.id) && !hardExclusion(e, ii) && e.roles.includes(cur.role);
+  const step = (e: Exercise) => (e.int - cur.ex.int) * 2 + (e.lvl - cur.ex.lvl);
+  const curated = DETAILS[cur.ex.id]?.[dir > 0 ? "harder" : "easier"];
+  let ex = curated ? EXERCISES.find((e) => e.id === curated && ok(e)) : undefined;
+  if (!ex) {
+    const cands = EXERCISES.filter((e) => ok(e) && e.regions.some((g) => cur.ex.regions.includes(g)) && (dir > 0 ? step(e) > 0 : step(e) < 0 || (step(e) === 0 && e.risk < cur.ex.risk)))
+      .map((e) => ({ e, d: Math.abs(step(e)), r: e.regions.filter((g) => cur.ex.regions.includes(g)).length, c: e.cat === cur.ex.cat ? 1 : 0 }))
+      .sort((a, b) => a.d - b.d || b.c - a.c || b.r - a.r);
+    const best = cands.filter((x) => x.d === cands[0]?.d && x.c === cands[0]?.c);
+    ex = best.length ? best[(seed >>> 0) % best.length].e : undefined;
+  }
+  if (ex) {
+    const secs = itemSecs(ex);
+    const pos = cur.pos && ex.pos.includes(cur.pos) ? cur.pos : posOf(ex, i.posMode);
+    return { ex, role: cur.role, secs, total: secs + cur.transition, transition: cur.transition, why: [dir > 0 ? "schwerere Variante" : "leichtere Variante"], pos, level };
+  }
+  const raw = dir > 0 ? Math.min(cur.secs + 20, cur.secs * 1.25) : Math.max(15, cur.secs * 0.75);
+  const secs = Math.max(15, Math.round(raw / 5) * 5);
+  const adjCue = level === 0 ? undefined : level > 0 ? (HARDER_CUE[cur.ex.cat] ?? "Etwas langsamer und kontrollierter, mehr Spannung.") : EASIER_CUE;
+  return { ...cur, secs, total: secs + cur.transition, why: [dir > 0 ? "länger und intensiver" : "kürzer und sanfter"], level, adjCue };
 }
 
 export function fmt(secs: number) {

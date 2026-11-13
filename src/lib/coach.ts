@@ -65,16 +65,35 @@ function voiceFor(lang: "de" | "en") {
   return best ? vs.find((v) => v.voiceURI === best.uri) ?? null : null;
 }
 
-/* ── Sprechen ohne Hakeln ─────────────────────────────────────────────────
-   - Text wird in kurze Sätze geteilt: lange Ansagen brechen in Chrome nach ~15 s sonst ab.
-   - Eine Warteschlange statt „alles abbrechen“: Ansagen schneiden sich nicht mehr gegenseitig ab.
-   - Nach cancel() kurz warten: iOS verschluckt sonst die nächste Ansage.
-   - Laufende Äußerungen bleiben referenziert (sonst räumt der Browser sie weg und sie verstummen). */
+/* ── Sprechen ohne Abbrechen und ohne Hakeln (Sprach-Engine v2) ─────────────────────────────
+   Erkenntnisse aus dem Praxistest („Stimme bricht ab oder hakt, vor allem am Pausenende“):
+   1. Früher wurden alle Teilsätze auf einmal an den Browser übergeben und bei jeder neuen Ansage mit cancel()
+      mitten im Wort abgeschnitten. Jetzt führt Kineo eine EIGENE Warteschlange und gibt immer nur EINEN kurzen
+      Satz an den Browser. Eine wichtige neue Ansage (z. B. „Los!“) lässt den laufenden Satz zu Ende sprechen,
+      wenn er gleich fertig ist, und verwirft nur, was noch wartet. Plaudereien (Tipps) weichen sofort.
+   2. Jede Ansage hat ein Haltbarkeitsdatum: „Noch zehn Sekunden“ wird nicht mehr verspätet gesprochen.
+   3. Tipps werden vorher gemessen: Passt ein Text nicht mehr in die verbleibende Pause, wird er auf die ersten
+      Sätze gekürzt oder weggelassen – statt am Pausenende abgeschnitten zu werden.
+   4. Kein künstliches pause()/resume() mehr (das erzeugte hörbare Aussetzer). Stattdessen kurze Sätze
+      (< ~150 Zeichen, damit greift auch die 15-Sekunden-Grenze von Chrome nicht).
+   5. Wächter: Startet ein Satz nicht (bekannter Chrome-/iOS-Fehler nach cancel), wird er einmal neu
+      angestoßen; hängt die Ausgabe, geht es mit dem nächsten Satz weiter statt zu verstummen. */
 export type SpeakMode = "interrupt" | "queue" | "ifIdle";
-const live: SpeechSynthesisUtterance[] = [];
-let busyUntil = 0;
-let keepAlive: number | null = null;
-const isDesktopChrome = () => typeof navigator !== "undefined" && /Chrome\//.test(navigator.userAgent) && !/Android|Mobile|Edg\//.test(navigator.userAgent);
+/** 2 = Takt-Ansage (Los, Seitenwechsel, Pause), 1 = Information (Als Nächstes …), 0 = Plauderei (Tipps, Motivation) */
+export type SpeakPrio = 0 | 1 | 2;
+export interface SpeakOpts { mode?: SpeakMode; prio?: SpeakPrio; /** höchstens so viele Sekunden sprechen – sonst kürzen/weglassen */ maxSec?: number; /** verfällt nach … ms, wenn noch nicht begonnen */ ttl?: number }
+interface QItem { text: string; prio: SpeakPrio; expires: number; group: number }
+interface Cur { u: SpeechSynthesisUtterance; prio: SpeakPrio; queuedAt: number; startedAt: number; est: number; token: number; retried: boolean; text: string }
+const queue: QItem[] = [];
+let cur: Cur | null = null;
+let token = 0;
+let group = 0;
+let pumpTimer: number | null = null;
+let watch: number | null = null;
+let quietUntil = 0;
+/** Gruppe (= eine Ansage), deren erster Satz schon läuft: ihre Folgesätze verfallen nicht. */
+let liveGroup = -1;
+const MAX_CHUNK = 150;
 /** Teilt in Sätze (ohne Lookbehind – ältere iPhones kennen das nicht). */
 function splitAfter(text: string, re: RegExp) {
   const out: string[] = []; let from = 0; let m: RegExpExecArray | null;
@@ -83,48 +102,119 @@ function splitAfter(text: string, re: RegExp) {
   out.push(text.slice(from));
   return out.map((x) => x.trim()).filter(Boolean);
 }
-/* Sätze zu Blöcken bis ~220 Zeichen zusammenfassen: weniger Pausen zwischen Äußerungen = flüssiger, natürlicher Klang.
-   Gedankenstriche werden zu Kommas (manche Stimmen lesen sie sonst als „Strich“ oder machen harte Pausen). */
+const clean = (text: string) => text.replace(/\s+/g, " ").replace(/\s[–—]\s/g, ", ").replace(/…/g, ".").trim();
+const sentences = (text: string) => splitAfter(clean(text), /[.!?]\s+(?=[A-ZÄÖÜ0-9„"])/g);
+/* Kurze Sätze zusammenfassen (flüssiger), lange an Kommas teilen (sicher gegen Abbrüche). */
 function chunks(text: string) {
-  const clean = text.replace(/\s+/g, " ").replace(/\s[–—]\s/g, ", ").trim();
-  const sents = splitAfter(clean, /[.!?…]\s+(?=[A-ZÄÖÜ0-9„"])/g).flatMap((x) => (x.length > 220 ? splitAfter(x, /[,;:]\s+/g) : [x]));
+  const sents = sentences(text).flatMap((x) => (x.length > MAX_CHUNK ? splitAfter(x, /[,;:]\s+/g) : [x]));
   const out: string[] = [];
-  for (const x of sents) { if (out.length && out[out.length - 1].length + x.length < 220) out[out.length - 1] += " " + x; else out.push(x); }
+  for (const x of sents) { if (out.length && out[out.length - 1].length + x.length < 90) out[out.length - 1] += " " + x; else out.push(x); }
   return out;
 }
-/** Spricht gerade etwas (oder ist noch etwas in der Warteschlange)? */
-export const isSpeaking = () => speechSupported() && (window.speechSynthesis.speaking || window.speechSynthesis.pending || (live.length > 0 && Date.now() < busyUntil));
-export function speak(text: string, mode: SpeakMode = "interrupt") {
-  if (!speechSupported() || !text.trim()) return;
+/** Geschätzte Sprechdauer in Sekunden (deutsche Gerätestimmen: ~13–14 Zeichen pro Sekunde). */
+export function estimateSpeech(text: string, rate = getRatePref()) {
+  const parts = sentences(text);
+  return parts.reduce((a, p) => a + (p.length * 0.074) / rate + 0.35, 0);
+}
+/** Kürzt einen Text auf die ersten Sätze, die in maxSec passen ("" = passt gar nicht). */
+export function fitSpeech(text: string, maxSec: number) {
+  if (maxSec <= 0.8) return "";
+  if (estimateSpeech(text) <= maxSec) return text;
+  const out: string[] = [];
+  for (const s of sentences(text)) { if (estimateSpeech([...out, s].join(" ")) > maxSec) break; out.push(s); }
+  return out.join(" ");
+}
+/** Spricht gerade etwas (oder wartet noch etwas)? */
+export const isSpeaking = () => speechSupported() && (cur != null || queue.length > 0);
+const now = () => Date.now();
+function clearWatch() { if (watch != null) { window.clearTimeout(watch); watch = null; } }
+function hardCancel() {
   const s = window.speechSynthesis;
-  /* Hängt die Sprachausgabe (iOS/Android verlieren manchmal das Ende einer Äußerung)? Dann zurücksetzen statt zu schweigen. */
-  if ((s.speaking || s.pending) && busyUntil && Date.now() > busyUntil + 5000) { s.cancel(); live.length = 0; busyUntil = 0; }
-  if (mode === "ifIdle" && isSpeaking()) return;
-  const wasBusy = s.speaking || s.pending;
-  if (mode === "interrupt" && wasBusy) { s.cancel(); live.length = 0; }
+  token++; cur = null; clearWatch();
+  try { s.cancel(); } catch { /* egal */ }
+  // iOS/Chrome verschlucken eine Äußerung, die direkt nach cancel() kommt – kurz Luft lassen
+  quietUntil = now() + 90;
+}
+function schedule(ms = 0) {
+  if (pumpTimer != null) return;
+  pumpTimer = window.setTimeout(() => { pumpTimer = null; pump(); }, Math.max(ms, quietUntil - now(), 0));
+}
+function pump() {
+  if (!speechSupported() || cur) return;
+  if (now() < quietUntil) { schedule(); return; }
+  const s = window.speechSynthesis;
+  let q: QItem | undefined;
+  while ((q = queue.shift())) { if (q.group === liveGroup || q.expires >= now()) break; }
+  if (!q) return;
+  if (s.paused) { try { s.resume(); } catch { /* egal */ } }
+  liveGroup = q.group;
+  start(q.text, q.prio, false);
+}
+function start(text: string, prio: SpeakPrio, retried: boolean) {
+  const s = window.speechSynthesis;
   const lang = getLang();
   const v = voiceFor(lang);
   const rate = getRatePref();
-  const parts = chunks(text);
-  const run = () => {
-    if (s.paused) s.resume();
-    parts.forEach((p, k) => {
-      const u = new SpeechSynthesisUtterance(p);
-      u.lang = v?.lang ?? (lang === "de" ? "de-DE" : "en-GB");
-      if (v) u.voice = v;
-      // Tonhöhe bleibt neutral: künstliche Variation klingt bei Gerätestimmen schnell blechern
-      u.rate = rate; u.pitch = 1; u.volume = 1;
-      const done = () => { const i = live.indexOf(u); if (i >= 0) live.splice(i, 1); if (!live.length) { stopKeepAlive(); busyUntil = 0; } };
-      u.onend = done; u.onerror = done;
-      live.push(u);
-      s.speak(u);
-      busyUntil = Math.max(busyUntil, Date.now()) + (p.length * 65) / rate + (k ? 120 : 0);
-    });
-    if (isDesktopChrome() && keepAlive == null) keepAlive = window.setInterval(() => { if (!s.speaking) { stopKeepAlive(); return; } s.pause(); s.resume(); }, 9000);
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = v?.lang ?? (lang === "de" ? "de-DE" : "en-GB");
+  if (v) u.voice = v;
+  // Tonhöhe bleibt neutral: künstliche Variation klingt bei Gerätestimmen schnell blechern
+  u.rate = rate; u.pitch = 1; u.volume = 1;
+  const my = ++token;
+  const est = estimateSpeech(text, rate);
+  cur = { u, prio, queuedAt: now(), startedAt: 0, est, token: my, retried, text };
+  const finish = () => { if (!cur || cur.token !== my) return; cur = null; clearWatch(); schedule(40); };
+  u.onstart = () => {
+    if (!cur || cur.token !== my) return;
+    cur.startedAt = now(); clearWatch();
+    // Hängt die Ausgabe (onend kommt nie), geht es nach großzügiger Zeit weiter
+    watch = window.setTimeout(() => { if (cur?.token === my) { hardCancel(); schedule(); } }, est * 2200 + 4000);
   };
-  if (mode === "interrupt" && wasBusy) { busyUntil = 0; window.setTimeout(run, 70); } else run();
+  u.onend = finish;
+  u.onerror = (e) => { if ((e as SpeechSynthesisErrorEvent).error === "interrupted" || (e as SpeechSynthesisErrorEvent).error === "canceled") { if (cur?.token === my) finish(); return; } finish(); };
+  try { s.speak(u); } catch { cur = null; return; }
+  // Startet der Satz nicht (bekannter Fehler nach cancel/Hintergrund), einmal neu anstoßen.
+  // Online-Stimmen (Edge „Natural“) brauchen manchmal 1–3 s bis zum Start: solange der Browser die Äußerung
+  // noch als „wartend“ meldet, geduldig bleiben.
+  const t0 = now();
+  const check = () => {
+    if (!cur || cur.token !== my || cur.startedAt) return;
+    if (s.speaking && !s.pending) { // manche Browser senden kein onstart
+      cur.startedAt = now();
+      watch = window.setTimeout(() => { if (cur?.token === my) { hardCancel(); schedule(); } }, est * 2200 + 4000);
+      return;
+    }
+    if ((s.pending || s.speaking) && now() - t0 < 6500) { watch = window.setTimeout(check, 700); return; }
+    hardCancel();
+    if (!retried) window.setTimeout(() => { if (!cur) start(text, prio, true); }, 120); else schedule();
+  };
+  watch = window.setTimeout(check, 2200);
 }
-function stopKeepAlive() { if (keepAlive != null) { window.clearInterval(keepAlive); keepAlive = null; } }
+/** Ansage. mode: interrupt = wichtig und sofort, queue = hinten anstellen, ifIdle = nur wenn gerade Ruhe ist.
+ *  Optional maxSec: Text wird auf die Sätze gekürzt, die in diese Zeit passen (oder entfällt). */
+export function speak(text: string, modeOrOpts: SpeakMode | SpeakOpts = "interrupt") {
+  if (!speechSupported() || !text.trim()) return;
+  const o: SpeakOpts = typeof modeOrOpts === "string" ? { mode: modeOrOpts } : modeOrOpts;
+  const mode = o.mode ?? "interrupt";
+  const prio: SpeakPrio = o.prio ?? (mode === "interrupt" ? 2 : mode === "queue" ? 1 : 0);
+  if (mode === "ifIdle" && isSpeaking()) return;
+  let body = text;
+  if (o.maxSec != null) { body = fitSpeech(text, o.maxSec); if (!body) return; }
+  const ttl = o.ttl ?? (prio === 2 ? 5000 : prio === 1 ? 15000 : 3000);
+  const g = ++group;
+  if (mode === "interrupt") {
+    // Alles Wartende ist überholt
+    queue.length = 0;
+    if (cur) {
+      const left = cur.startedAt ? cur.est - (now() - cur.startedAt) / 1000 : cur.est;
+      // Plauderei sofort beenden; einen wichtigen Satz zu Ende sprechen lassen, wenn er gleich fertig ist
+      if (cur.prio === 0 || left > (prio === 2 ? 2.2 : 3.5)) hardCancel();
+    }
+  }
+  const exp = now() + ttl + (mode === "queue" && cur ? Math.max(0, cur.est * 1000) : 0);
+  chunks(body).forEach((p, k) => queue.push({ text: p, prio, expires: exp + k * 12000, group: g }));
+  schedule();
+}
 /* ── Freischalten ───────────────────────────────────────────────────────
    iOS und manche Android-Browser sprechen nur, wenn die allererste Äußerung aus einem Tippen heraus kommt.
    Ansagen im Training kommen aber aus Timern. Deshalb beim ersten Tippen (und nach jeder Rückkehr aus dem
@@ -134,7 +224,7 @@ export function unlockSpeech() {
   if (!speechSupported()) return;
   const s = window.speechSynthesis;
   if (s.paused) s.resume();
-  if (unlocked || s.speaking || s.pending) return;
+  if (unlocked || s.speaking || s.pending || cur || queue.length) return;
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.rate = 1.5; u.lang = getLang() === "de" ? "de-DE" : "en-GB"; s.speak(u); unlocked = true; } catch { /* egal */ }
 }
 if (typeof document !== "undefined" && speechSupported()) {
@@ -142,4 +232,4 @@ if (typeof document !== "undefined" && speechSupported()) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { unlocked = false; if (window.speechSynthesis.paused) window.speechSynthesis.resume(); } });
 }
 
-export function stopSpeaking() { if (!speechSupported()) return; window.speechSynthesis.cancel(); live.length = 0; busyUntil = 0; stopKeepAlive(); }
+export function stopSpeaking() { if (!speechSupported()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); }

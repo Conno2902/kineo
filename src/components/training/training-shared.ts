@@ -1,6 +1,7 @@
 // Gemeinsame Helfer für Trainingsbereich und Fokus-Player.
-import { beep, speak, type SpeakMode } from "@/lib/coach";
+import { beep, speak, type SpeakMode, type SpeakOpts } from "@/lib/coach";
 import { t, getLang } from "@/i18n";
+import { setSoundPrefs, soundPrefs } from "@/lib/splash-sound";
 import { gById, type GymEx } from "@/data/gym";
 import type { WItem, Workout } from "@/lib/gym-gen";
 
@@ -14,12 +15,15 @@ export const mmss = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${Str
 
 /* Rückmeldung: Vibration, Töne, Coach-Stimme – jeweils abschaltbar */
 const pref = (k: string, def: "1" | "0") => { try { return (localStorage.getItem(k) ?? def) !== "0"; } catch { return def === "1"; } };
-export const soundOn = () => pref("movelet:sound", "1");
+/** Signaltöne wirklich hörbar? Player-Schalter UND zentrale Klangwelt (Hauptschalter + „Timer-Signale“). */
+export const soundOn = () => { if (!pref("movelet:sound", "1")) return false; const p = soundPrefs(); return p.on && p.signals; };
+/** Töne im Player an/aus – beim Einschalten werden auch Hauptschalter und Timer-Signale freigegeben, damit „an“ immer hörbar ist. */
+export const setSoundOn = (v: boolean) => { setPref("movelet:sound", v); if (v) { const p = soundPrefs(); if (!p.on || !p.signals) setSoundPrefs({ on: true, signals: true }); } };
 export const coachOn = () => pref("movelet:gymCoach", "1");
 export const setPref = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* voll */ } };
 export const vibrate = (p: number | number[]) => { if (!pref("movelet:haptics", "1")) return; try { navigator.vibrate?.(p); } catch { /* nicht unterstützt */ } };
 export const sound = (f: number, ms: number) => { if (soundOn()) beep(f, ms); };
-export const say = (text: string, mode: SpeakMode = "interrupt") => { if (coachOn()) speak(text, mode); };
+export const say = (text: string, mode: SpeakMode | SpeakOpts = "interrupt") => { if (coachOn()) speak(text, mode); };
 /** Wie viel der Coach spricht: knapp = nur Ansagen, normal = plus Technik und Ausblick, viel = plus Motivation und Wissen. */
 export type Talk = "knapp" | "normal" | "viel";
 export const TALK_KEY = "kineo:coachTalk";

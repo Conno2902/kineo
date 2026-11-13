@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, Headphones, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, Volume2, VolumeX, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
   HeartPulse,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,9 @@ import { RingTimer } from "@/components/movelet-ui";
 import { ExercisePhoto, MuscleMap, StepGraphic, prefetchPhotos } from "@/components/training/exercise-visual";
 import { PlateCalc, useVoiceCommands, type VoiceCmd, type VoiceValues } from "@/components/training/gym-extras";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
-import { stopSpeaking } from "@/lib/coach";
+import { speak, speechSupported, stopSpeaking } from "@/lib/coach";
+import { playSignal } from "@/lib/splash-sound";
+import { AudioToggles } from "@/components/audio-toggles";
 import { safeUrl } from "@/lib/safe-url";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -24,7 +26,7 @@ import { zoneBpm, zoneSpan, type Zones } from "@/lib/person";
 import { getLang } from "@/i18n";
 import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
 import { estItem, lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
-import { coachOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, sound, soundOn, talkLevel, vibrate, type Active } from "@/components/training/training-shared";
+import { coachOn, setPref, setSoundOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, sound, soundOn, talkLevel, vibrate, type Active } from "@/components/training/training-shared";
 import { VoiceSettings } from "@/components/training/voice-settings";
 import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCue, pushCue, restStart, restTip, tenSeconds } from "@/lib/gym-voice";
 
@@ -295,19 +297,20 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     const el = rest.total - restLeft;
     if (!restSaid.current.startsWith(`${k}-`)) {
       restSaid.current = `${k}-s`;
-      if (rest.total >= 20 && (talk !== "knapp" || wechsel) && !rest.coach) say(restStart(rest.total, wechsel), "queue");
+      if (rest.total >= 20 && (talk !== "knapp" || wechsel) && !rest.coach) say(restStart(rest.total, wechsel), { mode: "queue", maxSec: rest.total - 12 });
       return;
     }
     if (restSaid.current === `${k}-s` && el >= Math.max(7, rest.total * 0.28) && restLeft > 15) {
       restSaid.current = `${k}-i`;
       if (wechsel && rest.then != null) {
         const target = w.items[rest.then]; const tex = target ? itemEx(target) : undefined;
-        if (target) { say(`${t("Als Nächstes:")} ${describeItem(target, { note: tex ? notes[tex.id] : undefined, withCue: talk !== "knapp" })}`, "queue"); preAnnounced.current.add(rest.then); }
+        // nur so viel, wie bis „noch zehn Sekunden“ sicher zu Ende gesprochen ist
+        if (target) { say(`${t("Als Nächstes:")} ${describeItem(target, { note: tex ? notes[tex.id] : undefined, withCue: talk !== "knapp" })}`, { mode: "queue", maxSec: restLeft - (rest.total > 25 ? 12 : 4) }); preAnnounced.current.add(rest.then); }
       } else if (talk !== "knapp" && sets) {
         const d = rest.done ? sets.sets[rest.done.si] : undefined;
         const askRir = !askedRir.current && !!d && !d.warm && d.rir == null;
         if (askRir) askedRir.current = true;
-        say(restTip({ ex, done: sets.sets.filter((q) => q.done && !q.warm).length, total: workTotal, lastKg: last?.sets[0]?.kg, lastReps: last?.sets[0]?.reps, askRir, talk }), "queue");
+        say(restTip({ ex, done: sets.sets.filter((q) => q.done && !q.warm).length, total: workTotal, lastKg: last?.sets[0]?.kg, lastReps: last?.sets[0]?.reps, askRir, talk }), { mode: "queue", prio: askRir ? 1 : 0, maxSec: restLeft - (rest.total > 25 ? 12 : 4) });
       }
     }
   }, [restLeft, rest, idx, w.items, notes, sets, ex, workTotal, last]);
@@ -652,7 +655,6 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     return isLast ? { label: t("Workout abschließen"), icon: Trophy } : { label: t("Weiter: {n}", { n: itemLabel(next!) }), icon: ChevronRight };
   })();
 
-  const talkNow = coach;
   const targetLine = sets ? [
     (unit === "sek" ? t("{s} × {lo}–{hi} s", { s: workTotal, lo: sets.lo, hi: sets.hi }) : t("{s} × {lo}–{hi} Wdh.", { s: workTotal, lo: sets.lo, hi: sets.hi })) + (exSide === "side" ? ` ${t("je Seite")}` : ""),
     t("{n} in Reserve", { n: sets.rir }), t("Pause {p}", { p: mmss(sets.rest) }),
@@ -720,13 +722,15 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <p className="text-sm font-semibold tabular-nums">{mmss(elapsed)} · {posLabel}</p>
             {!online && <p className="mx-auto mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" role="status"><WifiOff className="size-3" aria-hidden="true" />{t("Offline – dein Workout läuft weiter")}</p>}
           </div>
-          <span className="flex items-center" data-tour="tr-voice">
-            {mic && <Button variant="ghost" size="icon" className={cn("size-11 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
-            <Button variant="ghost" size="icon" className={cn("size-11", talkNow && "text-primary")} onClick={() => setSheet("audio")} aria-label={t("Ton, Stimme und Sprachsteuerung")}>
-              {talkNow ? <Headphones aria-hidden="true" /> : snd ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-            </Button>
-            <Button variant="ghost" size="icon" className="size-11" onClick={() => setSheet("list")} aria-label={t("Ablauf anzeigen")}><List aria-hidden="true" /></Button>
-          </span>
+          <Button variant="ghost" size="icon" className="size-11" onClick={() => setSheet("list")} aria-label={t("Ablauf anzeigen")}><List aria-hidden="true" /></Button>
+        </div>
+        {/* Ton im Training: Stimme und Töne immer sichtbar mit Zustand – ein Tipp schaltet */}
+        <div className="flex items-center justify-center gap-1.5 pb-1" data-tour="tr-voice">
+          <AudioToggles compact voice={coach} voiceDisabled={!speechSupported()} sound={snd}
+            onVoice={(v) => { setPref("movelet:gymCoach", v); setCoach(v); if (v) speak(t("Stimme an."), { prio: 2 }); else stopSpeaking(); }}
+            onSound={(v) => { setSoundOn(v); setSnd(soundOn()); if (v) playSignal("tick"); }}
+            onMore={() => setSheet("audio")} />
+          {mic && <Button variant="ghost" size="icon" className={cn("size-10 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
         </div>
       </header>
 

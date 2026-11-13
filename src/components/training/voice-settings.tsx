@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/movelet-ui";
 import { getRatePref, getVoicePref, listVoices, onVoicesReady, setRatePref, setVoicePref, speak, speechSupported, stopSpeaking, type VoiceOpt } from "@/lib/coach";
-import { coachOn, setPref, setTalkLevel, soundOn, talkLevel, type Talk } from "@/components/training/training-shared";
+import { coachOn, setPref, setSoundOn, setTalkLevel, soundOn, talkLevel, type Talk } from "@/components/training/training-shared";
 import { t } from "@/i18n";
 
 const AUTO = "__auto";
@@ -45,7 +45,7 @@ export function VoiceSettings({ onCoach, onSound, everywhere, onChange }: { onCo
       </div>
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor="vs-sound" className="text-sm">{t("Signaltöne")}{everywhere && <span className="block text-xs font-normal text-foreground/65">{t("3-2-1-Töne vor jedem Wechsel, in Büro und Studio.")}</span>}</Label>
-        <Switch id="vs-sound" checked={snd} onCheckedChange={(v) => { setSnd(v); setPref("movelet:sound", v); onSound?.(v); onChange?.(); }} />
+        <Switch id="vs-sound" checked={snd} onCheckedChange={(v) => { setSnd(v); setSoundOn(v); onSound?.(v); onChange?.(); }} />
       </div>
       {(coach || (everywhere && office)) && (
         <>
