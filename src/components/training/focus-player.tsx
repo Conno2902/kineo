@@ -464,10 +464,16 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
     vibrate(40); sound(880, 90); setFlash((f) => f + 1);
     const nextOpen = list.findIndex((x) => !x.done);
     const nextSet = nextOpen >= 0 ? list[nextOpen] : null;
-    // Supersatz: kurz rüber zur Partner-Übung
-    const pIdx = sets.group ? (sets.group.endsWith("1") ? idx + 1 : idx - 1) : -1;
-    const partner = pIdx >= 0 ? w.items[pIdx] : undefined;
-    const partnerOpen = partner && partner.kind === "sets" && partner.group?.[0] === sets.group?.[0] && partner.sets.some((x) => !x.done);
+    // Supersatz / Tri-Satz: kurz rüber zur nächsten Übung der Gruppe (A1 → A2 → A3 → A1 …), solange dort Sätze offen sind
+    const gl = sets.group?.[0];
+    const members = gl ? w.items.map((x, j) => (x.kind === "sets" && x.group?.[0] === gl ? j : -1)).filter((j) => j >= 0) : [];
+    let pIdx = -1;
+    for (let k = 1; k < members.length; k++) {
+      const j = members[(members.indexOf(idx) + k) % members.length];
+      const xj = w.items[j];
+      if (j !== idx && xj && xj.kind === "sets" && xj.sets.some((x) => !x.done)) { pIdx = j; break; }
+    }
+    const partnerOpen = pIdx >= 0;
     if (partnerOpen && !s.warm) {
       setW(nw);
       setRest({ id: Date.now(), until: Date.now() + sets.rest * 1000, total: sets.rest, then: pIdx, label: "", coach: coachNote || undefined, done });
@@ -667,7 +673,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const side: 0 | 1 | 2 = timed && ex
     ? (sideOfK(kShow) || (exSide === "side" ? (tm && tm.phase === "work" && tmLeft <= half ? 2 : 1) : 0))
     : sets && cur && exSide === "side" ? (sideR ? 2 : 1) : 0;
-  const stageKicker = sets?.group ? t("Supersatz {g}", { g: sets.group })
+  const groupSize = sets?.group ? w.items.filter((x) => x.kind === "sets" && x.group?.[0] === sets.group?.[0]).length : 0;
+  const stageKicker = sets?.group ? t(groupSize >= 4 ? "Riesensatz {g}" : groupSize === 3 ? "Tri-Satz {g}" : "Supersatz {g}", { g: sets.group })
     : timed ? (tm?.phase === "rest" ? `${t("Gleich")} · ${t("Übung {a}/{b}", { a: (kShow % nSt) + 1, b: nSt })}` : timed.exIds.length <= 1 ? timed.title : `${timed.title} · ${t("Übung {a}/{b}", { a: (kShow % nSt) + 1, b: nSt })}`) : "";
   const stageSub = [timed && timed.list && timed.list.length === nSt && amrap ? timed.list[kShow % nSt] : "", exSide === "side" ? t("Einseitig – erst links, dann rechts") : exSide === "alt" ? t("Abwechselnd links und rechts") : "", zone ? t("Puls {a}–{b}", { a: zone.lo, b: zone.hi }) : ""].filter(Boolean).join(" · ");
   const afterK = kShow + 1;
@@ -769,7 +776,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
           {/* Bühne: große Übungsdarstellung */}
           {ex ? (
             <div className={cn("relative w-full shrink-0", timed ? "h-[clamp(210px,42dvh,500px)]" : "h-[clamp(190px,34dvh,440px)]")} data-tour="tr-photo">
-              <ExercisePhoto ex={ex} compact className="size-full rounded-3xl" />
+              <ExercisePhoto ex={ex} compact motion className="size-full rounded-3xl" />
               {side > 0 && <SideBadge side={side as 1 | 2} className="absolute left-3 top-3" />}
               {zone && <span className="absolute right-16 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-sm font-semibold text-white backdrop-blur" aria-label={t("Ziel-Puls {a} bis {b} Schläge pro Minute", { a: zone.lo, b: zone.hi })}><HeartPulse className="size-4 text-[#ff7a3d]" aria-hidden="true" />{zone.lo}–{zone.hi}</span>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-3xl bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 pb-3 pt-12 text-white">
@@ -1097,7 +1104,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
       <Sheet open={sheet === "more"} onClose={() => setSheet(null)} title={gName(ex)}>
         {ex && (
           <div className="space-y-4">
-            <ExercisePhoto ex={ex} className="aspect-[16/10] w-full rounded-2xl" />
+            <ExercisePhoto ex={ex} motion className="aspect-[16/10] w-full rounded-2xl" />
             <p className="text-sm text-foreground/85">{gCue(ex)}</p>
             <StepGraphic ex={ex} />
             <MuscleMap muscles={ex.muscles} showLegend className="mx-auto max-w-[260px]" />

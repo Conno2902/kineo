@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import { prefersReduced } from "@/lib/motion";
 import type { Region } from "@/data/movelet";
 import { applyPose, arrToPose, buildRig, JOINT_INDEX, mirrorPose, poseToArr, type Joint, type Part, type Pose, type Rig, type Vec3 } from "./rig";
-import { CLIPS, clipFor, fullKeys, type Clip, type View } from "./clips";
+import { CLIPS, CLIP_ALIAS, clipFor, fullKeys, type Clip, type View } from "./clips";
 import { contactShadow, knitNormal, ribNormal, skinNormal, woodTexture } from "./textures";
 
 export type { View };
@@ -325,7 +325,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       hotMeshes = []; hotMats = [];
       if (!r) { clip = null; return; }
       clip = r.clip; base = r.clip.base;
-      keys = fullKeys(r.clip, r.base, sit && CLIPS[id]?.base === "stand" && r.clip.base === "sit");
+      keys = fullKeys(r.clip, r.base, sit && (CLIPS[id] ?? CLIPS[CLIP_ALIAS[id]])?.base === "stand" && r.clip.base === "sit");
       const n = keys.length;
       durs = Array.isArray(r.clip.dur) ? r.clip.dur : new Array(n).fill(r.clip.dur);
       total = durs.reduce((a, b) => a + b, 0);

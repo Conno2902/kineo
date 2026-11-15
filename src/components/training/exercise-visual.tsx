@@ -1,14 +1,21 @@
 // Visuelle Führung für jede Studio-Übung: 3D-Bewegung, Muskelkarte und Schritt-Grafik.
 import { HScroll } from "@/components/hscroll";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Wind, Gauge, Search, Pause, Play } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Eyebrow, Panel } from "@/components/movelet-ui";
 import { t, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { GEQUIP_LABEL, GYM, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
+import { GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
+import type { Region } from "@/data/movelet";
+
+/** 3D-Bewegungsmuster als Ersatz, solange es für eine Übung noch kein Foto gibt (nur für Übungen im Stand). */
+const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
+const REGION_OF: Record<Muscle, Region> = { brust: "schultern", ruecken: "ruecken", schultern: "schultern", bizeps: "schultern", trizeps: "schultern", quadrizeps: "beine", beinbeuger: "beine", gesaess: "huefte", waden: "sprunggelenke", rumpf: "ruecken", ausdauer: "ganzkoerper" };
+/** Übungen am Boden oder kniend zeigt die stehende 3D-Figur nicht sinnvoll – dort bleibt die Muskelkarte. */
+const standing = (ex: GymEx) => !ex.contra.includes("kein_boden") && !ex.contra.includes("nicht_knien") && ex.pattern !== "mobil";
 import { prefersReduced } from "@/lib/motion";
 
 /** Fotos je Übung: <id>.webp = Phase A, <id>-b.webp = Phase B (sofern vorhanden). */
@@ -109,8 +116,9 @@ export function StepGraphic({ ex }: { ex: GymEx }) {
 }
 
 /** Fotorealistische Bewegungsdarstellung: Start- und Endposition blenden weich ineinander über. */
-export function ExercisePhoto({ ex, className, compact }: { ex: GymEx; className?: string; compact?: boolean }) {
+export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; className?: string; compact?: boolean; motion?: boolean }) {
   const a = photo(ex.id), b = photo(ex.id, true);
+  const regions = useMemo(() => [...new Set(ex.muscles.map((m) => REGION_OF[m]))], [ex.muscles]);
   const [phase, setPhase] = useState<0 | 1>(0);
   const [playing, setPlaying] = useState(() => !prefersReduced());
   useEffect(() => { setPhase(0); }, [ex.id]);
@@ -119,6 +127,16 @@ export function ExercisePhoto({ ex, className, compact }: { ex: GymEx; className
     const id = window.setInterval(() => setPhase((p) => (p ? 0 : 1)), 1900);
     return () => window.clearInterval(id);
   }, [b, playing, ex.id]);
+  if (!a && motion && standing(ex)) {
+    return (
+      <div className={cn("mv-stage dark relative overflow-hidden rounded-3xl border border-line bg-black", className)}>
+        <Suspense fallback={<div className="absolute inset-0 grid place-items-center p-4"><MuscleMap muscles={ex.muscles} className="w-full max-w-[200px]" /></div>}>
+          <Mannequin3D exerciseId={visualClip(ex)} regions={regions} seated={false} label={t("Bewegungsmuster: {name}", { name: gName(ex) })} className="absolute inset-0" />
+        </Suspense>
+        <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white/85 backdrop-blur">{t("Bewegungsmuster in 3D")}</span>
+      </div>
+    );
+  }
   if (!a) {
     return (
       <div className={cn("relative grid place-items-center overflow-hidden rounded-3xl border border-line bg-gradient-to-br from-sunken to-glass p-4", className)}>
@@ -166,7 +184,7 @@ export function ExerciseDetail({ ex, open, onOpenChange }: { ex: GymEx | null; o
           <>
             <DialogHeader><DialogTitle>{gName(ex)}</DialogTitle><DialogDescription>{getLang() === "en" ? ex.cueEn : ex.cueDe}</DialogDescription></DialogHeader>
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_200px]">
-              <ExercisePhoto ex={ex} className="aspect-[4/3] w-full" />
+              <ExercisePhoto ex={ex} motion className="aspect-[4/3] w-full" />
               <MuscleMap muscles={ex.muscles} showLegend />
             </div>
             <StepGraphic ex={ex} />
@@ -180,16 +198,36 @@ export function ExerciseDetail({ ex, open, onOpenChange }: { ex: GymEx | null; o
 const PATTERNS: Pattern[] = ["knie", "huefte", "ausfall", "druck_h", "druck_v", "zug_v", "zug_h", "arm_bi", "arm_tri", "schulter", "wade", "core", "tragen", "kondition", "mobil"];
 
 /** Übungsbibliothek im Trainingsmodus. */
+/** Geräte-Filter der Bibliothek – bei über 300 Übungen die schnellste Abkürzung (z. B. „alles mit TRX“). */
+type EqFilter = "alle" | "mein" | "frei" | "kh" | "kb" | "trx" | "band" | "rolle" | "matte";
+const has = (g: GymEx, ...q: GEquip[]) => g.equip.some((x) => q.includes(x));
+const EQ_FILTER: { id: EqFilter; label: string; test: (g: GymEx, mine: GEquip[]) => boolean }[] = [
+  { id: "alle", label: "Alle Geräte", test: () => true },
+  { id: "mein", label: "In meinem Studio", test: (g, mine) => g.equip.every((x) => x === "koerper" || mine.includes(x)) },
+  { id: "frei", label: "Ohne Geräte", test: (g) => g.equip.every((x) => x === "koerper") },
+  { id: "kh", label: "Kurzhanteln", test: (g) => has(g, "kurzhantel") },
+  { id: "kb", label: "Kettlebell", test: (g) => has(g, "kettlebell") },
+  { id: "trx", label: "TRX", test: (g) => has(g, "schlinge") },
+  { id: "band", label: "Bänder", test: (g) => has(g, "band", "miniband") },
+  { id: "rolle", label: "Faszienrolle", test: (g) => has(g, "rolle") },
+  { id: "matte", label: "Bauch auf der Matte", test: (g) => g.pattern === "core" && matOk(g) },
+];
+
 export function GymLibrary({ equipment }: { equipment: GEquip[] }) {
   const [q, setQ] = useState("");
   const [pat, setPat] = useState<Pattern | "alle">("alle");
+  const [eqf, setEqf] = useState<EqFilter>("alle");
   const [limit, setLimit] = useState(12);
   const [sel, setSel] = useState<GymEx | null>(null);
-  const list = useMemo(() => GYM.filter((g) => (pat === "alle" || g.pattern === pat) && (!q || `${g.de} ${g.en}`.toLowerCase().includes(q.toLowerCase()))), [q, pat]);
+  const list = useMemo(() => {
+    const ef = EQ_FILTER.find((f) => f.id === eqf)!;
+    const needle = q.trim().toLowerCase();
+    return GYM.filter((g) => (pat === "alle" || g.pattern === pat) && ef.test(g, equipment) && (!needle || `${g.de} ${g.en}`.toLowerCase().includes(needle)));
+  }, [q, pat, eqf, equipment]);
   return (
     <Panel className="space-y-4 p-5" aria-label={t("Übungsbibliothek")}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><Eyebrow>{t("Übungsbibliothek")}</Eyebrow><p className="text-sm text-foreground/80">{t("{n} Studio-Übungen – mit Foto-Ablauf, Muskelkarte und Schritt-Anleitung.", { n: GYM.length })}</p></div>
+        <div><Eyebrow>{t("Übungsbibliothek")}</Eyebrow><p className="text-sm text-foreground/80">{t("{n} Studio-Übungen – mit Ablauf, Muskelkarte und Schritt-Anleitung.", { n: GYM.length })}</p></div>
         <label className="relative w-full max-w-xs">
           <span className="sr-only">{t("Übung suchen")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/50" aria-hidden="true" />
@@ -204,6 +242,15 @@ export function GymLibrary({ equipment }: { equipment: GEquip[] }) {
           </button>
         ))}
       </HScroll>
+      <HScroll className="-mx-1 -mt-2 gap-1.5 px-1 pb-1" role="group" label={t("Geräte")}>
+        {EQ_FILTER.map((f) => (
+          <button key={f.id} type="button" aria-pressed={eqf === f.id} onClick={() => { setEqf(f.id); setLimit(12); }}
+            className={cn("shrink-0 rounded-full border px-3 py-1 text-xs font-medium", eqf === f.id ? "border-primary bg-primary/15" : "border-dashed border-line bg-transparent")}>
+            {t(f.label)}
+          </button>
+        ))}
+      </HScroll>
+      {(pat !== "alle" || eqf !== "alle" || q) && <p className="-mt-2 text-xs text-foreground/70" aria-live="polite">{t("{n} Treffer", { n: list.length })}</p>}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {list.slice(0, limit).map((g) => {
           const avail = g.equip.every((x) => x === "koerper" || equipment.includes(x));

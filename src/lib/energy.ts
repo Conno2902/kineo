@@ -60,7 +60,7 @@ export function kcalWorkout(w: Workout, kg: number): KcalEst {
 const GOAL_MET: Record<string, number> = { kraft: 4.2, aufbau: 4.5, fitness: 5.0, hiit: 7.5, hyrox: 8.0, core: 3.8, mobil: 2.4 };
 /** Abgeschlossene Einheit: tatsächliche Dauer × typischer Wert des Trainingsziels (Zirkel höher). */
 export function kcalSession(s: GymSession, kg: number): number {
-  const met = s.variant === "zirkel" ? 6.5 : GOAL_MET[s.goal] ?? 4.5;
+  const met = s.variant === "zirkel" || s.variant === "trx" || s.variant === "kettlebell" ? 6.5 : s.variant === "karten" || s.variant === "bench" || s.variant === "koerper" ? 7.0 : GOAL_MET[s.goal] ?? 4.5;
   return Math.round(met * kg * (s.minutes / 60));
 }
 

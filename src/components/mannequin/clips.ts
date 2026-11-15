@@ -480,7 +480,12 @@ export const CLIPS: Record<string, Clip> = {
 /** Sitzend ausführbare Übungen, die als Steh-Clip definiert sind, im Sitz-Modus auf den Stuhl setzen. */
 export const SEATED_OK = new Set(["EX-102", "EX-089", "EX-070", "EX-071", "EX-072", "EX-080", "EX-081", "EX-082", "EX-084", "EX-045", "EX-046", "EX-048", "EX-049", "EX-050", "EX-006", "EX-009", "EX-010", "EX-011", "EX-012", "EX-013", "EX-014", "EX-016", "EX-020", "EX-024", "EX-025", "EX-026", "EX-038", "EX-039", "EX-040", "EX-042"]);
 
-export function clipFor(id: string, seated: boolean): { clip: Clip; base: Pose } | null {
+/** Neuere Übungen ohne eigenen Clip nutzen die Bewegung einer verwandten Übung (gleiches Grundmuster). */
+export const CLIP_ALIAS: Record<string, string> = { "EX-103": "EX-052", "EX-104": "EX-007", "EX-105": "EX-023", "EX-106": "EX-023", "EX-107": "EX-023", "EX-108": "EX-031", "EX-109": "EX-090", "EX-110": "EX-090", "EX-111": "EX-087", "EX-112": "EX-051", "EX-113": "EX-052", "EX-114": "EX-054", "EX-115": "EX-054", "EX-116": "EX-055", "EX-117": "EX-096", "EX-118": "EX-096", "EX-119": "EX-099", "EX-120": "EX-085", "EX-121": "EX-088", "EX-122": "EX-057", "EX-123": "EX-004", "EX-124": "EX-016", "EX-125": "EX-017", "EX-126": "EX-004", "EX-127": "EX-008", "EX-128": "EX-034", "EX-129": "EX-032", "EX-130": "EX-031", "EX-131": "EX-029", "EX-132": "EX-011", "EX-133": "EX-039", "EX-134": "EX-069", "EX-135": "EX-031", "EX-136": "EX-021", "EX-137": "EX-019", "EX-138": "EX-070" };
+const clipId = (id: string) => (CLIPS[id] ? id : CLIP_ALIAS[id] ?? id);
+
+export function clipFor(id0: string, seated: boolean): { clip: Clip; base: Pose } | null {
+  const id = clipId(id0);
   const clip = CLIPS[id];
   if (!clip) return null;
   if (seated && clip.base === "stand" && SEATED_OK.has(id)) {
@@ -504,6 +509,6 @@ export function fullKeys(clip: Clip, base: Pose, seatedFromStand: boolean): Pose
 
 /** Kurzinfo für den Player: zählbare Wiederholungen? Wechselt die Animation selbst die Seite? */
 export function clipInfo(id: string): { reps: boolean; mirror: boolean } {
-  const c = CLIPS[id];
+  const c = CLIPS[clipId(id)];
   return { reps: !!c && c.keys.length > 1, mirror: !!c?.mirror };
 }

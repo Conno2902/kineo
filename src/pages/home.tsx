@@ -227,13 +227,15 @@ function meetingRuns(busy: { start: number; end: number }[]) {
   return runs.filter((r) => r.end - r.start >= 120 * 60_000);
 }
 
-interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string; posMode?: PosMode; discreet?: boolean; goal?: "kraft" }
+interface Preset { id: string; title: string; desc: string; minutes: number; focus: Region; energy: GenInput["energy"]; icon: typeof Zap; glow: string; posMode?: PosMode; discreet?: boolean; goal?: GenInput["goal"] }
 /** Hintergrundfoto je Motto (Mottos ohne Foto haben eigene Muster). */
 const WORLD_BG: Record<string, string> = { tageslicht: officeBg, atrium: atriumBg, skyline: skylineBg, nachtgym: gymBg, arena: arenaBg, loft: loftBg, outdoor: outdoorBg };
 
 const PRESETS: Preset[] = [
   { id: "meeting-live", title: "Im Meeting", desc: "Unauffällig im Sitzen, auch mit Kamera", minutes: 3, focus: "ganzkoerper", energy: "normal", icon: Eye, glow: "linear-gradient(135deg,#5ee7ff,#2b8cff)", posMode: "sitzen", discreet: true },
   { id: "kraft", title: "Kraft-Snack", desc: "Kurze Kräftigung, ideal mit Band", minutes: 3, focus: "schultern", energy: "normal", icon: Gauge, glow: "linear-gradient(135deg,#ff8a5e,#ff3d77)", goal: "kraft" },
+  { id: "power", title: "Power-Pause", desc: "Fordernd: Kraft und Puls, eine Stufe über deinem Profil", minutes: 8, focus: "ganzkoerper", energy: "munter", icon: Flame, glow: "linear-gradient(135deg,#ff5e3a,#c81d4e)", posMode: "stehen", goal: "power" },
+  { id: "mobil", title: "Mobility & Dehnen", desc: "Tiefer dehnen: Hüfte, Brustwirbelsäule, Beine", minutes: 8, focus: "ganzkoerper", energy: "normal", icon: Feather, glow: "linear-gradient(135deg,#7cf5b0,#14b8a6)", goal: "mobil" },
   { id: "nacken", title: "Nacken-Reset", desc: "Verspannungen vom Bildschirm lösen", minutes: 2, focus: "nacken", energy: "normal", icon: RotateCcw, glow: "linear-gradient(135deg,#5ee7ff,#8b7bff)" },
   { id: "meeting", title: "Nach dem Meeting", desc: "Aufstehen, Brustkorb öffnen, durchatmen", minutes: 3, focus: "bws", energy: "normal", icon: Activity, glow: "linear-gradient(135deg,var(--mv-warn),#ff5e7a)" },
   { id: "boost", title: "Energie-Boost", desc: "Kreislauf anregen gegen das Tief", minutes: 5, focus: "ganzkoerper", energy: "munter", icon: Zap, glow: "linear-gradient(135deg,#ffd28a,var(--mv-warn))" },
@@ -1013,6 +1015,7 @@ const SOURCES: Record<string, string> = {
   "SRC-24": "Islam, Gibala & Little 2022, Exerc Sport Sci Rev: Exercise Snacks – kurze zügige Bewegungseinheiten (Übersicht, Machbarkeitsstudien)",
   "SRC-25": "Balban et al. 2023, Cell Rep Med: Kurze Atemübungen, u. a. Seufzer-Atmung (RCT)",
   "SRC-26": "Stamatakis et al. 2022, Nat Med: Kurze, zügige Alltagsbelastungen (VILPA) und Sterblichkeit (Kohortenstudie, Bewegungssensoren)",
+  "SRC-27": "Jenkins et al. 2019, Appl Physiol Nutr Metab: Treppen-„Snacks“ (3 × 20 s, 3× täglich) verbessern die Ausdauer (RCT)",
 };
 const DIRECT_E1 = new Set(["EX-001", "EX-003", "EX-004", "EX-005", "EX-006"]);
 function sourcesFor(ex: Exercise): string[] {
@@ -1025,6 +1028,8 @@ function sourcesFor(ex: Exercise): string[] {
   if (ex.cat === "leichte Kräftigung") out.push("SRC-22");
   if (ex.discreet) out.push("SRC-23");
   if (ex.int === 3 && ex.cat === "Aktivierung") out.push("SRC-24", "SRC-26");
+  if (ex.cat === "Kräftigung") out.push("SRC-22", "SRC-24");
+  if (ex.id === "EX-120" || ex.id === "EX-085") out.push("SRC-27");
   if (ex.id === "EX-093") out.push("SRC-25");
   return out;
 }
@@ -2145,7 +2150,8 @@ export function HomePage() {
               {PRESETS.map((pr) => (
                 <li key={pr.id} className="w-[200px] shrink-0">
                   <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
-                    onClick={() => setView({ kind: "player", custom: generate({ ...input, minutes: pr.minutes, focus: pr.focus, energy: pr.energy, posMode: pr.posMode ?? input.posMode, discreet: pr.discreet, goal: pr.goal, seed: Math.floor(Math.random() * 1e6) }) })}
+                    onClick={() => setView({ kind: "player", custom: generate({ ...input, minutes: pr.minutes, focus: pr.focus, energy: pr.energy, posMode: pr.posMode ?? input.posMode, discreet: pr.discreet, goal: pr.goal, seed: Math.floor(Math.random() * 1e6),
+                      ...(pr.goal === "power" ? { intensity: 3 as const, experience: Math.min(3, input.experience + 1) as 1 | 2 | 3 } : {}) }) })}
                     className="mv-tilt mv-glow-card group relative flex h-full w-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
                     <span className="absolute -right-6 -top-6 size-20 rounded-full opacity-40 blur-2xl transition-opacity group-hover:opacity-80" style={{ background: pr.glow }} aria-hidden="true" />
                     <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: pr.glow }} aria-hidden="true"><pr.icon className="size-5" /></span>

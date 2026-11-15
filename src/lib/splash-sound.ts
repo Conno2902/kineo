@@ -1,18 +1,22 @@
-// Kineo-Klangwelt – eine zentrale Stelle für ALLE erzeugten Klänge (Begrüßung, Pausen-Hinweis, Timer-Signale).
+// Kineo-Klangwelt – eine zentrale Stelle für ALLE erzeugten Klänge (Begrüßung, Pausen-Hinweis, Timer-Signale, Karten).
 // Gestaltungsregeln (Sonic Branding wie bei professionellen Apps):
 // • Ein Motiv: aufsteigende Quarte + Sekunde (A–D–E) – erkennbar, offen, ruhig. Alle Klänge sind Varianten davon.
 // • Warm statt grell: Filzklavier und weiche Marimba im Bereich 220–700 Hz; Höhen über 3,5 kHz gedämpft,
 //   keine Sinus-Pieptöne im empfindlichen 1–3-kHz-Bereich, weiche Einschwingzeiten, kurzer natürlicher Raum.
 // • Leise und kurz: Begrüßung ≈ 2 s, Hinweise < 1 s, Timer-Signale < 0,4 s. Kein Klang beim bloßen Darüberfahren.
 // • Ein Hauptschalter: „Klänge aus“ (auch oben rechts im Begrüßungsbildschirm) bringt die ganze App zum Schweigen.
-// • Zwei Klangstile für Begrüßung und Bereichswechsel: „Atmosphäre“ (realistische Raumklänge: Tastaturen,
-//   Tasse, Lüftung im Büro – Hantelscheiben, Ablage, Laufband, Musik durch die Wand im Studio) oder „Motiv“.
-//   Die Raumklänge sind kleine Audiodateien (lizenzfrei selbst erzeugt), alles andere entsteht im Browser.
+// • Zwei Klangstile für Begrüßung und Bereichswechsel: „Atmosphäre“ (realistische Raumklänge) oder „Motiv“.
+//   Raumklänge v2 (tools/sound/synth.py, physikalisch modelliert, lizenzfrei selbst erzeugt):
+//   Büro = Lüftung, zwei Tastaturen mit echtem Tipp-Rhythmus, Maus, Tasse und Löffel, Papier, Schritte, Kaffeemühle;
+//   Studio = große Halle, Musik aus der Anlage, Laufband, Rudergerät, Kabelzug, Hantelscheiben, abgesetzte Langhantel.
+//   Metall mit unharmonischen, schwebenden Teiltönen statt Glockentönen; nahtlose Loops mit Vor-/Nachlauf.
 // Browser spielen Ton erst nach einer Berührung/Taste.
 import ambBueroUrl from "@/assets/sound/amb-buero.m4a";
 import ambStudioUrl from "@/assets/sound/amb-studio.m4a";
 import goBueroUrl from "@/assets/sound/go-buero.m4a";
 import goStudioUrl from "@/assets/sound/go-studio.m4a";
+import cardFlipUrl from "@/assets/sound/card-flip.m4a";
+import cardShuffleUrl from "@/assets/sound/card-shuffle.m4a";
 
 export type SoundCat = "welcome" | "nudge" | "signals";
 export type SoundStyle = "real" | "motif";
@@ -185,6 +189,12 @@ export function preloadAmbience() {
   for (const u of [ambBueroUrl, ambStudioUrl, goBueroUrl, goStudioUrl]) void load(c, u);
 }
 type Side = "buero" | "studio";
+/** Die Raumklang-Dateien enthalten 0,5 s Vor- und Nachlauf; der eigentliche Loop liegt bei [PRE, PRE + Länge).
+ *  So bleibt die Naht sauber, egal wie der Browser den AAC-Vorlauf (Priming/Padding) beim Dekodieren behandelt. */
+const AMB_PRE = 0.5;
+const AMB_LEN: Record<Side, number> = { buero: 17, studio: 15.483871 };
+/** Lautstärke je Raum: im Leerlauf beide gleich leise, beim Darüberfahren tritt der andere Raum fast ganz zurück. */
+const AMB_IDLE = 0.5, AMB_FOCUS = 1, AMB_BACK = 0.07;
 let amb: { out: GainNode; side: Record<Side, GainNode>; srcs: AudioBufferSourceNode[] } | null = null;
 let ambToken = 0;
 const ramp = (g: GainNode, v: number, s: number) => {
@@ -200,13 +210,16 @@ export function startAmbience(): boolean {
     if (my !== ambToken || !b || !s || !allowed("welcome")) return;
     const { rec } = chain(c);
     const out = c.createGain(); out.gain.value = 0; out.connect(rec);
-    const mk = (buf: AudioBuffer, p: number) => {
-      const g = c.createGain(); g.gain.value = 0.55; const pn = pan(c, p); g.connect(pn); pn.connect(out);
+    const mk = (buf: AudioBuffer, p: number, side: Side) => {
+      const g = c.createGain(); g.gain.value = AMB_IDLE; const pn = pan(c, p); g.connect(pn); pn.connect(out);
       const src = c.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(g);
-      src.start(c.currentTime + 0.02, (buf.duration * 0.37) % buf.duration);
+      const len = AMB_LEN[side];
+      const fits = buf.duration >= AMB_PRE + len - 0.01;
+      if (fits) { src.loopStart = AMB_PRE; src.loopEnd = AMB_PRE + len; }
+      src.start(c.currentTime + 0.02, fits ? AMB_PRE + len * (side === "buero" ? 0.37 : 0.12) : (buf.duration * 0.37) % buf.duration);
       return { g, src };
     };
-    const B = mk(b, -0.45), S = mk(s, 0.45);
+    const B = mk(b, -0.4, "buero"), S = mk(s, 0.4, "studio");
     amb = { out, side: { buero: B.g, studio: S.g }, srcs: [B.src, S.src] };
     ramp(out, 1, 1.6);
   });
@@ -215,8 +228,8 @@ export function startAmbience(): boolean {
 /** Beim Darüberfahren rückt der Raum näher, der andere tritt zurück. */
 export function focusAmbience(side: Side | null) {
   if (!amb) return;
-  ramp(amb.side.buero, side === "buero" ? 1 : side ? 0.18 : 0.55, 0.45);
-  ramp(amb.side.studio, side === "studio" ? 1 : side ? 0.18 : 0.55, 0.45);
+  ramp(amb.side.buero, side === "buero" ? AMB_FOCUS : side ? AMB_BACK : AMB_IDLE, side ? 0.6 : 0.9);
+  ramp(amb.side.studio, side === "studio" ? AMB_FOCUS : side ? AMB_BACK : AMB_IDLE, side ? 0.6 : 0.9);
 }
 export function stopAmbience(fade = 0.9) {
   ambToken++;
@@ -244,10 +257,25 @@ export function playSwitch(to: Side) {
   void load(c, to === "studio" ? goStudioUrl : goBueroUrl).then((buf) => {
     if (!buf || c.state !== "running" || !allowed("welcome")) return;
     const { rec } = chain(c);
-    const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(); g.gain.value = 0.9;
+    const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(); g.gain.value = to === "studio" ? 0.8 : 1;
     src.connect(g); g.connect(rec); src.start(c.currentTime + 0.01);
   });
 }
+/** Kartenspiel-Workout: Karte aufdecken bzw. Stapel mischen – echte Kartengeräusche, gehören zu den Timer-Signalen. */
+export function playCard(kind: "flip" | "shuffle") {
+  if (!allowed("signals")) return;
+  const c = get(); if (!c) return;
+  if (c.state !== "running") void c.resume().catch(() => undefined);
+  void load(c, kind === "flip" ? cardFlipUrl : cardShuffleUrl).then((buf) => {
+    if (!buf || c.state !== "running" || !allowed("signals")) return;
+    const { rec } = chain(c);
+    const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(); g.gain.value = kind === "flip" ? 0.9 : 0.8;
+    if (kind === "flip") src.playbackRate.value = 0.94 + Math.random() * 0.12;
+    src.connect(g); g.connect(rec); src.start(c.currentTime + 0.005);
+  });
+}
+/** Kartengeräusche vorladen (ohne Ton), damit das erste Aufdecken ohne Verzögerung klingt. */
+export function preloadCards() { const c = get(); if (!c) return; void load(c, cardFlipUrl); void load(c, cardShuffleUrl); }
 /** Kein Klang beim Darüberfahren (professioneller Standard) – nur noch für Tastatur-Wechsel ein leiser Holzklick. */
 export function playHover(_side: "buero" | "studio") { void _side; }
 /** Bereich gewählt: Büro = Motiv-Schluss leicht und luftig; Studio = gleicher Schluss mit tiefem, weichem Impuls. */

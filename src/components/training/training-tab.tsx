@@ -44,8 +44,14 @@ import {
   type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout, type WItem,
 } from "@/lib/gym-gen";
 
-import { EQUIP_V2, GYM_DEFAULT, type AbsHard, type AbsPrefs, type GymPrefs, type GymStore } from "@/lib/gym-store";
+import { EQUIP_V2, EQUIP_V3, GYM_DEFAULT, type AbsHard, type AbsPrefs, type GymPrefs, type GymStore } from "@/lib/gym-store";
 import { AbsOptions } from "@/components/training/abs-options";
+import { FormatsStrip, type QuickFormat } from "@/components/training/formats-strip";
+import { DeckWizard } from "@/components/training/deck-wizard";
+import { BenchPicker } from "@/components/training/bench-picker";
+import { TaskPlayer } from "@/components/training/task-player";
+import { deckSpec, type DeckConfig } from "@/lib/gym-deck";
+import { readPlay, writePlay, type PlaySpec, type PlayState } from "@/lib/gym-play";
 export { GYM_DEFAULT, type GymPrefs, type GymStore };
 
 const eqLabel = (q: GEquip) => GEQUIP_LABEL[q][getLang() === "en" ? 1 : 0];
@@ -126,6 +132,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     return () => window.removeEventListener("kineo:mein-studio", open);
   }, []);
   const [summary, setSummary] = useState<{ w: Workout; startedAt: number } | null>(null);
+  /* Kartenspiel & Workouts auf Zeit: laufendes Spiel (übersteht Neuladen), Assistent, Auswahl */
+  const [play, setPlayState] = useState<PlayState | null>(readPlay);
+  const setPlay = (p: PlayState | null) => { writePlay(p); setPlayState(p); };
+  const [deckOpen, setDeckOpen] = useState(false);
+  const [benchOpen, setBenchOpen] = useState(false);
   const [subLocal, setSubState] = useState<Sub>(readSub);
   const sub = subProp ?? subLocal;
   const setSub = (s: Sub) => { if (onSub) { onSub(s); return; } setSubState(s); try { localStorage.setItem(SUB_KEY, s); } catch { /* voll */ } };
@@ -134,10 +145,16 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     const local = readGymEvents();
     if (Object.keys(local).length) { setGym((g) => ({ ...g, events: { ...local, ...g.events } })); writeGymEvents({}); }
   }, [setGym]);
-  // Einmalig: neue Cardio-Geräte (Air Bike, Crosstrainer, Treppensteiger) bestehenden Profilen ergänzen
+  // Einmalig: neue Geräte bestehenden Profilen ergänzen (V2: Cardio-Geräte, V3: Bänder, Gymnastikball, Faszienrolle)
   useEffect(() => {
-    if ((gym.prefs.eqV ?? 1) >= 2) return;
-    setGym((g) => ({ ...g, prefs: { ...g.prefs, eqV: 2, equipment: g.prefs.equipment.includes("bike") ? [...new Set([...g.prefs.equipment, ...EQUIP_V2])] : g.prefs.equipment } }));
+    const v = gym.prefs.eqV ?? 1;
+    if (v >= 3) return;
+    setGym((g) => {
+      let eq = g.prefs.equipment;
+      if (v < 2 && eq.includes("bike")) eq = [...new Set([...eq, ...EQUIP_V2])];
+      if (eq.length >= 8) eq = [...new Set([...eq, ...EQUIP_V3])];
+      return { ...g, prefs: { ...g.prefs, eqV: 3, equipment: eq } };
+    });
   }, [gym.prefs.eqV, setGym]);
   useEffect(() => { if (active) localStorage.setItem(ACTIVE_KEY, JSON.stringify(active)); else localStorage.removeItem(ACTIVE_KEY); }, [active]);
   /* Geschlecht aus dem Profil merken – bestimmt (auf „Automatisch“) die Person auf dem Begrüßungsbildschirm */
@@ -195,6 +212,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const six = useMemo(() => sixpackStatus(gym.sessions), [gym.sessions]);
   const mobWeek = useMemo(() => { const cut = Date.now() - 7 * 864e5; return gym.sessions.filter((s) => s.goal === "mobil" && new Date(s.at).getTime() >= cut).length; }, [gym.sessions]);
   const start = (w: Workout) => { setActive({ w: fitWorkout(w, studioOf(gym.studio)), idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w })); };
+  const startPlay = (spec: PlaySpec) => { setPlay({ spec, idx: 0, revealed: spec.kind !== "deck", startedAt: Date.now(), pausedMs: 0, done: {} }); setDeckOpen(false); setBenchOpen(false); };
+  const startDeck = (cfg: DeckConfig) => { setGym((g) => ({ ...g, deck: cfg })); startPlay(deckSpec(cfg)); };
+  const openDeck = () => { if (!needHealth()) setDeckOpen(true); };
+  const openBench = () => { if (!needHealth()) setBenchOpen(true); };
+  const startFormat = (f: QuickFormat) => startSlot({ goal: f.goal, variant: f.variant, minutes: f.minutes });
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
   const saveWorkout = (w: Workout) => {
     setGym((g) => ({ ...g, saved: [...(g.saved ?? []).filter((x) => x.name !== w.title), { id: `S-${Date.now().toString(36)}`, name: w.title, at: new Date().toISOString(), w }].slice(-12) }));
@@ -211,6 +233,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const todayPlan = nextSlot
     ? { title: `${nextSlot.label} · ${nextSlot.minutes ?? prefs.minutes} ${t("Min")}`, detail: [phase ? `${t("Block")}: ${phase.label}` : "", coachRes.headline !== t("Als Nächstes: {l}", { l: nextSlot.label }) ? coachRes.headline : "", readyEff?.level === "niedrig" ? t("Heute etwas leichter – passend zu deiner Tagesform.") : ""].filter(Boolean).join(" · ") || sugg.reason }
     : { title: recoText, detail: `${phase ? `${t("Block")}: ${phase.label} · ` : ""}${sugg.reason}` };
+  if (play) return <TaskPlayer state={play} setState={setPlay} sessions={gym.sessions} kgBase={energyBase(gym).k}
+    onSave={(sess) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess] })); setPlay(null); toast.success(t("Gespeichert – im Fortschritt sichtbar")); }}
+    onExit={() => setPlay(null)} />;
   if (active) return <FocusPlayer onTour={onTour} active={active} setActive={setActive} sessions={gym.sessions} exclusions={exclusions} experience={experience} equipment={prefs.equipment}
     skip={prefs.skip} onSkip={(id) => setGym((g) => ({ ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs, skip: [...new Set([...(g.prefs.skip ?? []), id])] } }))}
     studio={studioOf(gym.studio)} notes={gym.exNotes ?? {}} onNote={(id, txt) => setGym((g) => ({ ...g, exNotes: { ...(g.exNotes ?? {}), [id]: txt } }))}
@@ -281,6 +306,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             </div>
             {!gym.health && <p className="mt-2 text-xs text-foreground/75">{t("Vor dem ersten Training fragt Kineo einmalig 7 kurze Gesundheitsfragen.")}</p>}
           </div>
+
+          {/* Neue Formate: Kartenspiel, Workouts auf Zeit, Tabata & Co. */}
+          <FormatsStrip onDeck={openDeck} onBench={openBench} onFormat={startFormat} equipment={prefs.equipment} restricted={restricted} sessions={gym.sessions} />
 
           {/* Schneller Zugriff: letztes Workout und Favoriten */}
           <SavedWorkouts saved={gym.saved ?? []} last={gym.last} onStart={startSaved} onDelete={(id) => setGym((g) => ({ ...g, saved: (g.saved ?? []).filter((x) => x.id !== id) }))} />
@@ -459,6 +487,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           {mine && <StudioSettings gym={gym} setGym={setGym} />}
         </SheetContent>
       </Sheet>
+      {deckOpen && <DeckWizard open={deckOpen} onOpenChange={setDeckOpen} gym={gym} exclusions={exclusions} experience={experience} onStart={startDeck} />}
+      {benchOpen && <BenchPicker open={benchOpen} onOpenChange={setBenchOpen} gym={gym} exclusions={exclusions} experience={experience} onStart={startPlay} />}
       <HealthCheck open={healthOpen} onOpenChange={setHealthOpen} health={gym.health} onSave={(flags, cleared) => { setGym((g) => ({ ...g, health: { at: new Date().toISOString(), flags, cleared } })); setHealthOpen(false); toast.success(t("Gesundheits-Check gespeichert")); }} />
       {summary && <Summary kg={energyBase(gym)} onFavorite={() => saveWorkout(summary.w)} w={summary.w} startedAt={summary.startedAt} sessions={gym.sessions} onClose={() => setSummary(null)}
         onSave={(sess) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess] })); setSummary(null); toast.success(t("Workout gespeichert")); }} />}
