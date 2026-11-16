@@ -1,7 +1,7 @@
 // Fokus-Player fürs Studio: Vollbild, für das Smartphone in einer Hand gebaut.
 // Oben Fortschritt, Mitte Übung und aktueller Satz, unten im Daumenbereich die eine Hauptaktion.
 // Satzpause und Intervalle als Vollbild-Timer, Coach-Stimme und Töne abschaltbar, Wischen wechselt die Übung.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type React from "react";
 import { toast } from "sonner";
@@ -174,6 +174,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
   const [noteEdit, setNoteEdit] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [snd, setSnd] = useState(soundOn);
+  /** Geschätzte Dauer je Block (Sekunden) – bestimmt die Länge der Fortschrittsbalken oben. */
+  const segSec = useMemo(() => w.items.map((x) => Math.max(15, Math.round(estItem(x)))), [w.items]);
   const [coach, setCoach] = useState(coachOn);
   const [mic, setMic] = useState(false);
   const [flash, setFlash] = useState(0);
@@ -715,9 +717,10 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
       <PlayerKeys onMain={mainAction} onNext={() => step(1)} onPrev={() => step(-1)} />
       {/* Kopfzeile: nur Beenden, Stand, Ton und Ablauf */}
       <header className="relative z-10 shrink-0 px-3 pt-[calc(0.5rem+env(safe-area-inset-top))]" data-tour="tr-progress">
+        {/* Blöcke anteilig zur geschätzten Dauer: Je länger ein Block, desto länger sein Balken */}
         <div className="flex gap-1" aria-hidden="true">
           {w.items.map((x, k) => (
-            <span key={k} className={cn("h-1.5 flex-1 overflow-hidden rounded-full bg-track", k === idx && "ring-1 ring-primary/50")}>
+            <span key={k} className={cn("h-1.5 min-w-1.5 overflow-hidden rounded-full bg-track", k === idx && "ring-1 ring-primary/50")} style={{ flex: `${segSec[k]} 1 0px` }}>
               <span className={cn("block h-full rounded-full bg-primary transition-[width] duration-500", k === idx && !itemDone(x) && "mv-pulse-soft")}
                 style={{ width: itemDone(x) || k < idx ? "100%" : k === idx && x.kind === "sets" ? `${(x.sets.filter((s) => s.done).length / x.sets.length) * 100}%` : k === idx && tm && x.kind === "timed" ? `${((tm.k + (tm.phase === "rest" ? 1 : 0.5)) / x.rounds) * 100}%` : "0%" }} />
             </span>
@@ -729,15 +732,15 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <p className="text-sm font-semibold tabular-nums">{mmss(elapsed)} · {posLabel}</p>
             {!online && <p className="mx-auto mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" role="status"><WifiOff className="size-3" aria-hidden="true" />{t("Offline – dein Workout läuft weiter")}</p>}
           </div>
+          {/* Ton im Training: Stimme und Töne als Symbole mit Zustand (gefüllt = an, durchgestrichen = aus) – ein Tipp schaltet */}
+          <div className="flex shrink-0 items-center gap-1" data-tour="tr-voice">
+            <AudioToggles iconOnly voice={coach} voiceDisabled={!speechSupported()} sound={snd}
+              onVoice={(v) => { setPref("movelet:gymCoach", v); setCoach(v); if (v) speak(t("Stimme an."), { prio: 2 }); else stopSpeaking(); }}
+              onSound={(v) => { setSoundOn(v); setSnd(soundOn()); if (v) playSignal("tick"); }}
+              onMore={() => setSheet("audio")} className="gap-1" />
+            {mic && <Button variant="ghost" size="icon" className={cn("size-10 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
+          </div>
           <Button variant="ghost" size="icon" className="size-11" onClick={() => setSheet("list")} aria-label={t("Ablauf anzeigen")}><List aria-hidden="true" /></Button>
-        </div>
-        {/* Ton im Training: Stimme und Töne immer sichtbar mit Zustand – ein Tipp schaltet */}
-        <div className="flex items-center justify-center gap-1.5 pb-1" data-tour="tr-voice">
-          <AudioToggles compact voice={coach} voiceDisabled={!speechSupported()} sound={snd}
-            onVoice={(v) => { setPref("movelet:gymCoach", v); setCoach(v); if (v) speak(t("Stimme an."), { prio: 2 }); else stopSpeaking(); }}
-            onSound={(v) => { setSoundOn(v); setSnd(soundOn()); if (v) playSignal("tick"); }}
-            onMore={() => setSheet("audio")} />
-          {mic && <Button variant="ghost" size="icon" className={cn("size-10 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
         </div>
       </header>
 

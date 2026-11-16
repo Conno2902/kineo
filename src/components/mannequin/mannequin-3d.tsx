@@ -92,7 +92,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       wrap.setAttribute("data-nogl", noGlText());
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Tablet/Smartphone: etwas geringere Auflösung – spart Grafikleistung (verhindert Ruckeln und Flimmern), sichtbar kaum ein Unterschied
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, document.documentElement.dataset.device === "desktop" ? 2 : 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -423,7 +424,16 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
 
     const reduce = { get matches() { return prefersReduced(win); } };
     let raf = 0; let last = performance.now(); let cycle = 0;
+    // Nur zeichnen, solange die Figur sichtbar ist (außerhalb des Bildschirms pausiert die Schleife)
+    let onScreen = true;
+    const io = typeof win.IntersectionObserver === "function" ? new win.IntersectionObserver((es) => {
+      const v = es.some((e) => e.isIntersecting);
+      if (v && !onScreen) { onScreen = true; last = performance.now(); win.cancelAnimationFrame(raf); raf = win.requestAnimationFrame(loop); }
+      else if (!v) onScreen = false;
+    }) : null;
+    io?.observe(wrap);
     const loop = (now: number) => {
+      if (!onScreen) { raf = 0; return; }
       raf = win.requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const L = live.current;
@@ -498,7 +508,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     orbitRef.current = () => { orbit.on = false; };
 
     return () => {
-      win.cancelAnimationFrame(raf);
+      win.cancelAnimationFrame(raf); io?.disconnect();
       window.removeEventListener("kineo-env", onEnv);
       wrap.removeEventListener("pointerdown", onDown); wrap.removeEventListener("pointermove", onMove);
       wrap.removeEventListener("pointerup", onUp); wrap.removeEventListener("pointercancel", onUp);

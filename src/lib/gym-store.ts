@@ -1,4 +1,5 @@
 // Trainingsspeicher (Typen + Standardwerte) – leichtgewichtig, damit „Heute“ ihn ohne den Trainingsbereich laden kann.
+import type { DeathByConfig, GameConfig, GameKind } from "@/lib/gym-games";
 import { ALL_GEQUIP, type GEquip, type HyroxDiv } from "@/data/gym";
 import type { GFocus, GGoal, GIntensity, GymSession, Workout } from "@/lib/gym-gen";
 import type { Block, ErgBench, Readiness, SavedWorkout } from "@/lib/gym-plan";
@@ -35,6 +36,9 @@ export interface GymStore {
   coachLog?: CoachLogEntry[];
   /** Zuletzt gespieltes Kartenspiel (Vorlage für das nächste Mal) */
   deck?: DeckConfig;
+  /** Zuletzt gespielte Würfel- bzw. Glücksrad-Einstellung und „Death by …“. */
+  games?: Partial<Record<GameKind, GameConfig>>;
+  deathBy?: DeathByConfig;
 }
 export interface BodyEntry { d: string; waist?: number; weight?: number }
 export const GYM_DEFAULT: GymStore = { sessions: [], prefs: { goal: "aufbau", focus: "auto", minutes: 60, intensity: "normal", equipment: ALL_GEQUIP, hyroxDiv: "open_m" } };

@@ -33,6 +33,9 @@ export type AceRule = "elf" | "eins" | "spezial";
 export type JokerRule = "pause" | "bonus" | "wahl";
 /** Übung je Farbe: `per` = Wiederholungen (bzw. Sekunden) pro Kartenpunkt vor dem Gesamt-Faktor. */
 export interface SuitPlan { exId: string; per: number; kg?: number | null }
+/** Spielweise: „farbe“ = Farbe bestimmt die Übung, Wert die Menge (Deck of Death). „wert“ = jede Zahl/jedes Bild hat eine eigene Übung mit fester Menge. */
+export type DeckMode = "farbe" | "wert";
+export interface RankPlan { exId: string; amount: number; kg?: number | null }
 export interface DeckConfig {
   v: 1;
   minutes: number; level: DeckLevel; useTools: boolean; tools: GEquip[]; focus: DeckFocus;
@@ -50,6 +53,12 @@ export interface DeckConfig {
   countAuto?: boolean;
   /** Mitspieler (zu zweit, zu dritt, zu viert); fehlt oder 1 Person = allein. */
   party?: Party;
+  /** Spielweise (Standard „farbe“). */
+  mode?: DeckMode;
+  /** Spielweise „wert“: Übung und feste Menge je Kartenwert (2 … Ass). */
+  rankPlan?: Partial<Record<number, RankPlan>>;
+  /** Zusatzregel „Höher oder tiefer?“: vor jeder Karte tippen – richtig = halbe Menge, falsch = 1,5-fache Menge. */
+  hilo?: boolean;
 }
 /** Aktive Mitspieler-Einstellung (erst ab zwei Personen). */
 export const partyOf = (cfg: Pick<DeckConfig, "party">): Party | undefined => (cfg.party && cfg.party.players.length > 1 ? cfg.party : undefined);
@@ -120,6 +129,43 @@ export function suggestExtra(cfg: DeckConfig, ctx: DeckCtx, avoid: string[]): Su
   const ex = pref.map((x) => gById(x)).find((g) => !!g && deckOk(g, cfg, ctx) && !avoid.includes(g.id)) ?? GYM.find((g) => g.pattern === "kondition" && deckOk(g, cfg, ctx) && !avoid.includes(g.id));
   return ex ? { exId: ex.id, per: perDefault(ex), kg: kgHint(ex, ctx.sessions) } : undefined;
 }
+/** Spielweise „Wert = Übung“: 13 Bewegungsmuster je Schwerpunkt – leichtere Übungen auf niedrige Werte, die härtesten auf Bilder und Ass. */
+const RANK_SLOTS: Record<DeckFocus, (Pattern | CoreFn)[]> = {
+  ganz: ["knie", "druck_h", "zug_h", "flex", "ausfall", "druck_v", "hip", "huefte", "rot", "zug_v", "ext", "kondition", "kondition"],
+  ober: ["druck_h", "zug_h", "druck_v", "zug_v", "schulter", "arm_bi", "arm_tri", "ext", "druck_h", "zug_h", "rot", "druck_v", "kondition"],
+  unter: ["knie", "huefte", "ausfall", "wade", "hip", "knie", "huefte", "ausfall", "ext", "knie", "huefte", "kondition", "kondition"],
+  core: ["flex", "hip", "rot", "ext", "lat", "flex", "hip", "rot", "ext", "lat", "flex", "kondition", "hip"],
+  cardio: ["kondition", "kondition", "knie", "kondition", "ausfall", "kondition", "hip", "kondition", "druck_h", "kondition", "kondition", "kondition", "kondition"],
+};
+/** Feste Menge je Übung: schwere Übungen wenige, schnelle viele Wiederholungen, Halteübungen in Sekunden; je höher der Wert, desto etwas mehr. */
+export function rankAmount(ex: GymEx, level: DeckLevel, idx: number): number {
+  const lf = level === 1 ? 0.7 : level === 3 ? 1.35 : 1;
+  const rf = 0.85 + idx * 0.025;
+  if (ex.unit === "sek") return Math.max(15, Math.round((30 * lf * rf) / 5) * 5);
+  const base = SLOW.has(ex.id) ? 6 : FAST.has(ex.id) ? 20 : ex.unit === "kg" ? 10 : 12;
+  return Math.max(3, Math.round(base * lf * rf));
+}
+export function suggestRankPlan(cfg: DeckConfig, ctx: DeckCtx): Record<number, RankPlan> {
+  const r = rng((ctx.seed ?? 7) + 101);
+  const pool = GYM.filter((g) => deckOk(g, cfg, ctx));
+  const used = new Set<string>();
+  const picked: GymEx[] = [];
+  for (const slot of RANK_SLOTS[cfg.focus]) {
+    const cands = pool.filter((g) => !used.has(g.id) && matches(g, slot));
+    const score = (g: GymEx) => (g.compound ? 0.4 : 0) + (g.lvl === cfg.level ? 0.6 : g.lvl === cfg.level - 1 ? 0.25 : 0) + (ctx.photo?.(g) ? 0.5 : 0)
+      + (cfg.useTools && g.equip.some((q) => q !== "koerper") ? 0.35 : 0) + r() * 0.5;
+    // Kein Treffer (z. B. Ziehen ohne Geräte): erst ein anderes Muster dieses Schwerpunkts, dann irgendeine passende Übung
+    const near = pool.filter((g) => !used.has(g.id) && RANK_SLOTS[cfg.focus].some((sl) => matches(g, sl))).sort((a, b) => score(b) - score(a))[0];
+    const best = cands.sort((a, b) => score(b) - score(a))[0] ?? near ?? pool.find((g) => !used.has(g.id));
+    if (best) { used.add(best.id); picked.push(best); }
+  }
+  // Härte: Stufe, schwere Übung, Grundübung – aufsteigend auf 2 … Ass verteilen
+  const hard = (g: GymEx) => g.lvl + (SLOW.has(g.id) ? 1.2 : 0) + (g.compound ? 0.4 : 0) + (g.pattern === "kondition" ? 0.6 : 0);
+  picked.sort((a, b) => hard(a) - hard(b));
+  const out: Record<number, RankPlan> = {};
+  RANKS.forEach((rk, i) => { const ex = picked[i % Math.max(1, picked.length)] ?? gById("G-309")!; out[rk] = { exId: ex.id, amount: rankAmount(ex, cfg.level, i), kg: kgHint(ex, ctx.sessions) }; });
+  return out;
+}
 /** Gewichtsvorschlag: etwa 75 % des letzten Arbeitsgewichts (viele Wiederholungen über das ganze Spiel). */
 export function kgHint(ex: GymEx, sessions: GymSession[]): number | null {
   if (ex.unit !== "kg") return null;
@@ -155,6 +201,11 @@ export function taskFor(card: Card, cfg: DeckConfig): PlayTask {
     if (!b || !ex) return { kind: "pause", amount: 60, unit: "s", card };
     return { exId: ex.id, amount: amountFor(ex, 15, b.per, cfg.mult), unit: ex.unit === "sek" ? "s" : "Wdh.", kg: b.kg ?? null, card, bonus: true };
   }
+  if (cfg.mode === "wert") {
+    const rp = cfg.rankPlan?.[card.rank]; const ex = gById(rp?.exId ?? "") ?? gById("G-309")!;
+    const amt = rp?.amount ?? 10;
+    return { exId: ex.id, amount: ex.unit === "sek" ? Math.max(10, Math.round(amt / 5) * 5) : Math.max(1, Math.round(amt)), unit: ex.unit === "sek" ? "s" : "Wdh.", kg: rp?.kg ?? null, card, kind: "work" };
+  }
   const { pts, special } = points(card.rank as Rank, cfg);
   const plan = special && cfg.special ? cfg.special : cfg.plan[card.suit];
   const ex = gById(plan.exId) ?? gById("G-309")!;
@@ -162,6 +213,10 @@ export function taskFor(card: Card, cfg: DeckConfig): PlayTask {
 }
 /** Freie Wahl (Joker): je Farbe eine Aufgabe mit dem Durchschnittswert einer Karte (7 Punkte). */
 export function choicesFor(cfg: DeckConfig): PlayTask[] {
+  if (cfg.mode === "wert") {
+    const seen = new Set<string>();
+    return cfg.ranks.map((rk) => taskFor({ suit: SUITS[rk % 4], rank: rk, id: `wahl-${rk}` }, cfg)).filter((x) => x.exId && !seen.has(x.exId) && seen.add(x.exId)).slice(0, 4);
+  }
   return cfg.suits.map((s) => { const ex = gById(cfg.plan[s].exId)!; return { exId: ex.id, amount: amountFor(ex, 7, cfg.plan[s].per, cfg.mult), unit: ex.unit === "sek" ? "s" : "Wdh.", kg: cfg.plan[s].kg ?? null, card: { suit: s, rank: 7, id: `wahl-${s}` }, kind: "work" } as PlayTask; });
 }
 
@@ -261,12 +316,33 @@ export function proposeDeck(cfg: DeckConfig): Pick<DeckConfig, "count" | "mult">
   count = Math.max(Math.min(max, 12), Math.min(max, count));
   // Halbe/ganze Stapel bevorzugen, wenn es fast passt
   for (const nice of [max, Math.round(max / 2)]) if (Math.abs(nice - count) <= Math.max(3, max * 0.12)) count = nice;
-  const mult = fitMult({ ...cfg, count });
+  const mult = cfg.mode === "wert" ? 1 : fitMult({ ...cfg, count });
   return { count, mult };
+}
+/** Spielweise „wert“: alle Mengen mit Faktor f skalieren (Sekunden in 5er-Schritten, Wiederholungen ganzzahlig). */
+export function scaleRankPlan(plan: Partial<Record<number, RankPlan>>, f: number): Partial<Record<number, RankPlan>> {
+  const out: Partial<Record<number, RankPlan>> = {};
+  for (const [k, rp] of Object.entries(plan)) {
+    if (!rp) continue;
+    const ex = gById(rp.exId);
+    out[Number(k)] = { ...rp, amount: ex?.unit === "sek" ? Math.max(10, Math.min(120, Math.round((rp.amount * f) / 5) * 5)) : Math.max(2, Math.min(60, Math.round(rp.amount * f))) };
+  }
+  return out;
+}
+/** Spielweise „wert“: Mengen so anpassen, dass die gewählten Karten (bzw. der ganze Stapel) etwa in die Zielzeit passen. */
+export function fitRankPlan(cfg: DeckConfig, count = fullSet(cfg)): Partial<Record<number, RankPlan>> {
+  const plan = cfg.rankPlan ?? {};
+  const target = cfg.minutes * 60;
+  const at = (f: number) => estimate({ ...cfg, mode: "wert", count, rankPlan: scaleRankPlan(plan, f) }).sec;
+  let lo = 0.3, hi = 3;
+  if (at(hi) < target) return scaleRankPlan(plan, hi);
+  for (let k = 0; k < 18; k++) { const m = (lo + hi) / 2; if (at(m) > target) hi = m; else lo = m; }
+  return scaleRankPlan(plan, (lo + hi) / 2);
 }
 /** Stabile Kennung einer Deck-Konfiguration (für Bestzeiten). */
 export const deckSig = (cfg: DeckConfig) => [cfg.suits.join(""), cfg.ranks.join("."), cfg.count, cfg.jokers, cfg.jokerRule, cfg.faceRule, cfg.aceRule, cfg.mult,
   ...(partyOf(cfg) ? [`${partyOf(cfg)!.mode}${partyOf(cfg)!.players.length}`] : []),
+  ...(cfg.mode === "wert" ? ["wert", ...cfg.ranks.map((rk) => `${rk}:${cfg.rankPlan?.[rk]?.exId}x${cfg.rankPlan?.[rk]?.amount}`)] : []), ...(cfg.hilo ? ["hilo"] : []),
   ...SUITS.map((s) => `${cfg.plan[s].exId}x${cfg.plan[s].per}`), cfg.special?.exId ?? "", cfg.bonus?.exId ?? ""].join("|");
 
 /** Spiel für den Player: Karten ziehen, mischen, Aufgaben bilden. */
@@ -283,8 +359,10 @@ export function deckSpec(cfg: DeckConfig, seed = Math.floor(Math.random() * 1e9)
     return { ...task, who: turn++ % party.players.length };
   });
   return { kind: "deck", id: deckSig(cfg), title: name, tasks, capSec: cfg.cap ? cfg.minutes * 60 : undefined,
-    goal: cfg.focus === "cardio" ? "hiit" : "fitness", choices: choicesFor(cfg), ...(party ? { party: { mode: party.mode, players: party.players.map((p) => ({ ...p })) } } : {}) };
+    goal: cfg.focus === "cardio" ? "hiit" : "fitness", choices: choicesFor(cfg), ...(cfg.hilo ? { hilo: true } : {}), ...(party ? { party: { mode: party.mode, players: party.players.map((p) => ({ ...p })) } } : {}) };
 }
+/** „Höher oder tiefer?“: Faktor nach dem Tipp (gleich hoch zählt als falsch). */
+export const hiloFactor = (prev: Rank | 0, next: Rank | 0, guess: "hoch" | "tief") => (!prev || !next ? 1 : (guess === "hoch" ? next > prev : next < prev) ? 0.5 : 1.5);
 
 /* ───────── Wissenschaftliche Einordnung ───────── */
 export interface Science { headline: string; facts: string[]; principles: { title: string; text: string; src?: string }[]; honest: string; rpe: string }
@@ -302,7 +380,9 @@ export function deckScience(cfg: DeckConfig, est: DeckEstimate): Science {
   } else facts.push(t("Reine Arbeitszeit ≈ {w} % – der Rest sind kurze Übergänge, in denen der Puls oben bleibt.", { w: workShare }));
   const hard = cfg.level === 3 ? "8–9" : cfg.level === 2 ? "7–8" : "6–7";
   const principles: Science["principles"] = [
-    { title: t("Zirkeltraining mit Zufall"), text: t("Vier Farben = vier Bewegungsmuster. Während eine Muskelgruppe arbeitet, erholen sich die anderen – so bleibt die Technik sauber und der Puls trotzdem hoch. Kraft- und Ausdauerreiz in einem."), src: "Klika & Jordan 2013, ACSM Health Fit J 17(3):8–13" },
+    cfg.mode === "wert"
+      ? { title: t("Abwechslung mit System"), text: t("Jeder Kartenwert hat seine eigene Übung mit fester Menge. Leichtere Übungen liegen auf den niedrigen Werten, die härtesten auf Bildern und Ass – Spitzen im Spiel wie Sprints im Intervalltraining, und die Muskelgruppen wechseln ständig."), src: "Klika & Jordan 2013, ACSM Health Fit J 17(3):8–13" }
+      : { title: t("Zirkeltraining mit Zufall"), text: t("Vier Farben = vier Bewegungsmuster. Während eine Muskelgruppe arbeitet, erholen sich die anderen – so bleibt die Technik sauber und der Puls trotzdem hoch. Kraft- und Ausdauerreiz in einem."), src: "Klika & Jordan 2013, ACSM Health Fit J 17(3):8–13" },
     { title: t("Wirksam wie Intervalltraining"), text: t("Kurze, intensive Ganzkörper-Belastungen mit dem eigenen Körpergewicht verbessern die Ausdauer ähnlich wie klassisches Ausdauertraining – und zusätzlich die Kraftausdauer, in viel weniger Zeit."), src: "McRae et al. 2012, Appl Physiol Nutr Metab 37:1124–1131" },
     { title: t("Abwechslung hält dich dran"), text: t("Variation bei den Übungen steigert die Motivation, ohne den Trainingseffekt zu schmälern. Das Unvorhersehbare macht aus Pflicht ein Spiel."), src: "Baz-Valle et al. 2019, PLoS One 14:e0226989" },
     { title: t("Pausen nach Gefühl"), text: t("Du deckst die nächste Karte auf, wenn du bereit bist. Ziel-Anstrengung {r} von 10 – kurz vor Schluss sollte noch saubere Technik möglich sein.", { r: hard }) },
@@ -313,7 +393,8 @@ export function deckScience(cfg: DeckConfig, est: DeckEstimate): Science {
     else principles.push({ title: t("Jede Person auf ihrem Niveau"), text: t("Gleiche Karte, eigener Umfang: Über den Prozentwert macht jede Person so viele Wiederholungen, wie zu ihrem Niveau passt – so bleibt es für alle fordernd.") });
   }
   if (cfg.fair) principles.push({ title: t("Faire Mischung"), text: t("Nie mehr als zwei Karten derselben Farbe hintereinander: Das verhindert, dass ein Muskel so stark ermüdet, dass die Technik leidet.") });
-  if (cfg.faceRule === "spezial" || cfg.aceRule === "spezial") principles.push({ title: t("Spezialkarten"), text: t("Bildkarten bzw. Asse lösen eine Spezialübung aus – Spitzen im Spiel, wie Sprints im Intervalltraining.") });
+  if (cfg.mode !== "wert" && (cfg.faceRule === "spezial" || cfg.aceRule === "spezial")) principles.push({ title: t("Spezialkarten"), text: t("Bildkarten bzw. Asse lösen eine Spezialübung aus – Spitzen im Spiel, wie Sprints im Intervalltraining.") });
+  if (cfg.hilo) principles.push({ title: t("Höher oder tiefer?"), text: t("Vor jeder Karte tippst du, ob sie höher oder tiefer ist. Richtig = halbe Menge, falsch = 1,5-fache Menge. Das kleine Risiko sorgt für Spannung – und weil man meist öfter richtig liegt, bleibt der Umfang im Rahmen.") });
   if (cfg.jokers) principles.push({ title: t("Joker"), text: cfg.jokerRule === "pause" ? t("Joker = 60 s Pause. Planbare Erholung mitten im Zufall.") : cfg.jokerRule === "bonus" ? t("Joker = Bonus-Aufgabe: eine harte Extra-Runde.") : t("Joker = freie Wahl: Du entscheidest, welche Farbe du nochmal spielst.") });
   const vol = est.perEx.filter((x) => x.unit === "Wdh.").map((x) => ({ x, ex: gById(x.exId) })).filter((y) => !!y.ex);
   if (vol.length) {
@@ -323,7 +404,7 @@ export function deckScience(cfg: DeckConfig, est: DeckEstimate): Science {
     facts.push(t(party ? "Größter Umfang für dich: {n} {e} – das entspricht etwa {s} Sätzen à 15." : "Größter Umfang: {n} {e} – das entspricht etwa {s} Sätzen à 15.", { n: amt, e: getLang() === "en" ? big.ex!.en : big.ex!.de, s: Math.max(1, Math.round(amt / 15)) }));
   }
   const honest = t("Ehrlich: Das Kartenspiel selbst wurde nie als eigenes Programm untersucht. Die Wirkung kommt aus den bekannten Bausteinen – Umfang, Dichte und Intensität. Deshalb rechnet Kineo beides vorab durch und passt die Wiederholungen an deine Zeit an.");
-  const rpe = t("Zu leicht? Faktor erhöhen oder Bildkarten aufsteigend zählen. Zu schwer? Faktor senken oder nur 2–10 spielen.");
+  const rpe = cfg.mode === "wert" ? t("Zu leicht? Mengen erhöhen oder mehr Karten spielen. Zu schwer? Mengen senken oder nur 2–10 spielen.") : t("Zu leicht? Faktor erhöhen oder Bildkarten aufsteigend zählen. Zu schwer? Faktor senken oder nur 2–10 spielen.");
   const headline = t("Vorschlag: {c} Karten in etwa {m} Minuten", { c: est.cards, m: min });
   return { headline, facts, principles, honest, rpe };
 }

@@ -1123,3 +1123,48 @@ html[data-bm="graphit"]:not(.mv-studio) .tabular-nums { font-family: ui-monospac
 .mv-ph-hold { animation: mv-ph-hold 6s ease-in-out infinite alternate; }
 @keyframes mv-ph-hold { 0%, 8% { opacity: 0; } 35%, 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mv-ph-cycle, .mv-ph-hold { animation: none; opacity: 1; } }
+
+
+/* ───────── Geräte: Smartphone · Tablet · Desktop ─────────
+   data-device / data-fx / data-input setzt lib/device.ts vor dem ersten Zeichnen.
+   „ruhig“ (Standard auf Tablet und Smartphone): keine Dauer-Animationen großer Flächen, keine Hintergrund-Unschärfe,
+   keine Mischmodi über dem ganzen Bildschirm – diese Kombination bringt Tablet-Grafikchips an die Grenze und lässt die App flimmern. */
+html[data-fx="ruhig"] .mv-backdrop::before { animation: none !important; filter: none !important; transform: none !important; }
+html[data-fx="ruhig"] .mv-backdrop::after { display: none !important; }
+html[data-fx="ruhig"] .mv-world-bg img,
+html[data-fx="ruhig"] .mv-world-bg::before,
+html[data-fx="ruhig"] .mv-world-bg::after { animation: none !important; }
+html[data-fx="ruhig"] .mv-world-bg img { will-change: auto; }
+html[data-fx="ruhig"] .mv-world-buero img { filter: none !important; opacity: .08; }
+html[data-fx="ruhig"] .mv-cta::before,
+html[data-fx="ruhig"] .mv-cta .mv-shine,
+html[data-fx="ruhig"] .mv-wordmark,
+html[data-fx="ruhig"] .mv-gradient-text,
+html[data-fx="ruhig"] .mv-orbit,
+html[data-fx="ruhig"] .mv-shimmer,
+html[data-fx="ruhig"] .mv-slot-pin { animation: none !important; }
+html[data-fx="ruhig"] .mv-cta .mv-shine { display: none; }
+html[data-fx="ruhig"], html[data-fx="ruhig"] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* Ohne Unschärfe: halbtransparente Leisten etwas deckender, damit Text darüber gut lesbar bleibt */
+html[data-fx="ruhig"] .bg-background\/85, html[data-fx="ruhig"] .bg-background\/95, html[data-fx="ruhig"] .bg-background\/90 { background-color: color-mix(in oklch, var(--background) 97%, transparent); }
+html[data-fx="ruhig"]:not(.dark)[data-style="glas"] .bg-glass:not(.dark *) { background-color: oklch(1 0 0 / 0.9); }
+html[data-fx="ruhig"].dark[data-style="glas"] .bg-glass { background-color: rgb(255 255 255 / 0.08); }
+/* Einblend-Animationen ohne Weichzeichner (Filter-Animationen sind teuer) */
+@keyframes mv-enter-lite { from { opacity: 0; transform: translateY(8px); } }
+html[data-fx="ruhig"] .mv-enter, html[data-fx="ruhig"] .mv-story-slide { animation-name: mv-enter-lite; }
+@keyframes mv-count-lite { 0% { opacity: 0; transform: scale(1.5); } 30% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.9); } }
+html[data-fx="ruhig"] .mv-count { animation-name: mv-count-lite; }
+
+/* Lichtkanten nur mit Maus – auf Touch bleibt sonst ein „Hover“ nach dem Tippen hängen */
+@media (hover: none) { .mv-glow-card:hover::before, .mv-glow-card:hover::after { opacity: 0; } }
+
+/* Native Touch-Bedienung: kein grauer Tipp-Blitz, kein Doppeltipp-Zoom, kein Markieren beim langen Drücken */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+button, a, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="checkbox"], label, summary, input, select, textarea { touch-action: manipulation; }
+html[data-input="touch"] button, html[data-input="touch"] [role="button"], html[data-input="touch"] [role="tab"] { -webkit-user-select: none; user-select: none; }
+html[data-input="touch"] img { -webkit-touch-callout: none; -webkit-user-drag: none; }
+/* iOS/iPadOS zoomt in Eingabefelder unter 16 px hinein – auf Touch-Geräten daher mindestens 16 px */
+html[data-input="touch"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), html[data-input="touch"] select, html[data-input="touch"] textarea { font-size: max(16px, 1em); }
+/* Vollbild-Spieler: kein Gummiband/Pull-to-Refresh, Inhalt scrollt nur in sich */
+.mv-player, [role="dialog"] { overscroll-behavior: contain; }
+html[data-input="touch"] .mv-player { -webkit-user-select: none; user-select: none; }

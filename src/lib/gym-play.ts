@@ -37,9 +37,19 @@ export interface PlayTask {
   bonus?: boolean;
   /** Mitspielen „abwechselnd“: wer ist dran (Spieler-Index; −1 = alle, z. B. Joker). */
   who?: number;
+  /** Würfel-Workout: Augen der beiden Würfel (Übung, Menge). */
+  dice?: [number, number];
+  /** Glücksrad: getroffenes Feld. */
+  seg?: number;
+  /** Würfel-Workout: Pasch (beide Würfel gleich). */
+  pasch?: boolean;
 }
+/** Spielarten im gemeinsamen Spieler: Kartenspiel, Workouts auf Zeit, Würfel-Workout, Glücksrad. */
+export type PlayKind = "deck" | "bench" | "wuerfel" | "rad";
+/** Feld des Glücksrads (Beschriftung als Übersetzungsschlüssel bzw. Übung). */
+export interface WheelSeg { exId?: string; amount?: number; unit?: TaskUnit; kind: "work" | "pause" | "wahl" }
 export interface PlaySpec {
-  kind: "deck" | "bench";
+  kind: PlayKind;
   /** Kennung: Deck-Signatur bzw. Benchmark-ID (für Bestzeiten). */
   id: string;
   title: string;
@@ -53,6 +63,10 @@ export interface PlaySpec {
   choices?: PlayTask[];
   /** Mitspieler (ab zwei Personen). */
   party?: Party;
+  /** Glücksrad: die Felder in Reihenfolge. */
+  segments?: WheelSeg[];
+  /** Kartenspiel: Zusatzregel „Höher oder tiefer?“. */
+  hilo?: boolean;
 }
 export interface PlayState {
   spec: PlaySpec;
@@ -70,7 +84,11 @@ export interface PlayState {
   done: Record<number, number>;
   /** Ende-Zeitpunkt eines laufenden Zeit-Timers (ms) für Halte- oder Pausenaufgaben. */
   timerEnd?: number;
+  /** „Höher oder tiefer?“: Mengen-Faktor je Aufgabe (0,5 richtig getippt · 1,5 daneben). */
+  adj?: Record<number, number>;
 }
+/** Menge mit Faktor (Sekunden in 5er-Schritten). */
+export const scaled = (amount: number, unit: TaskUnit, f = 1) => (f === 1 ? amount : unit === "s" ? Math.max(5, Math.round((amount * f) / 5) * 5) : Math.max(1, Math.round(amount * f)));
 export const PLAY_KEY = "kineo:play";
 export function readPlay(): PlayState | null {
   try { const v = JSON.parse(localStorage.getItem(PLAY_KEY) ?? "null"); return v && v.spec && Array.isArray(v.spec.tasks) ? v : null; } catch { return null; }
@@ -113,7 +131,7 @@ export function sessionFor(spec: PlaySpec, sec: number, done: Record<number, num
     const sets: GymSet[] = Array.from({ length: n }, () => ({ kg: ex?.unit === "kg" ? x.kg : null, reps: x.unit === "Wdh." ? each : null, rir: null, done: true }));
     return { exId: x.exId, sets };
   });
-  return { at: new Date().toISOString(), title: spec.title, goal: spec.goal, focus: "ganz", minutes: Math.max(1, Math.round(sec / 60)), items, rpe, variant: spec.kind === "deck" ? "karten" : "bench", kcal,
+  return { at: new Date().toISOString(), title: spec.title, goal: spec.goal, focus: "ganz", minutes: Math.max(1, Math.round(sec / 60)), items, rpe, variant: spec.kind === "deck" ? "karten" : spec.kind === "bench" ? "bench" : "spiel", kcal,
     game: { kind: spec.kind, id: spec.id, sec, tasks: Object.keys(done).length, scale: spec.scale, complete: Object.keys(done).length >= spec.tasks.length, ...(spec.party ? { players: spec.party.players.length } : {}) } };
 }
 

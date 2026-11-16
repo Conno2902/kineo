@@ -21,12 +21,17 @@ import { prefersReduced } from "@/lib/motion";
 /** Fotos je Übung: <id>.webp = Phase A, <id>-b.webp = Phase B (sofern vorhanden). */
 const PHOTOS = import.meta.glob("../../assets/gym/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const photo = (id: string, b = false) => PHOTOS[`../../assets/gym/${id.toLowerCase()}${b ? "-b" : ""}.webp`];
+/** Ohne Foto: Standbilder der 3D-Figur (Start = <id>.webp, Endposition = <id>-b.webp) – klar als 3D-Darstellung gekennzeichnet. */
+const RENDERS = import.meta.glob("../../assets/gym3d/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const render = (id: string, b = false) => RENDERS[`../../assets/gym3d/${id.toLowerCase()}${b ? "-b" : ""}.webp`];
 export const hasPhoto = (ex: GymEx) => !!photo(ex.id);
-/** Kleines Vorschaubild (Ausgangsposition) – z. B. für die Stationsleiste im Player. */
-export const exThumb = (ex?: GymEx) => (ex ? photo(ex.id) : undefined);
-/** Lädt die Fotos eines Workouts vorab, damit sie im Studio auch bei schlechtem Empfang sofort da sind. */
+/** Bild je Phase: echtes Foto, sonst 3D-Standbild. */
+const still = (id: string, b = false) => (photo(id) ? photo(id, b) : render(id, b));
+/** Kleines Vorschaubild – Foto (Ausgangsposition) bzw. 3D-Standbild der Endposition (zeigt die Bewegung besser). */
+export const exThumb = (ex?: GymEx) => (ex ? photo(ex.id) ?? render(ex.id, true) ?? render(ex.id) : undefined);
+/** Lädt die Bilder eines Workouts vorab, damit sie im Studio auch bei schlechtem Empfang sofort da sind. */
 export function prefetchPhotos(ids: string[]) {
-  for (const id of new Set(ids)) for (const b of [false, true]) { const u = photo(id, b); if (u) { const im = new Image(); im.decoding = "async"; im.src = u; } }
+  for (const id of new Set(ids)) for (const b of [false, true]) { const u = still(id, b); if (u) { const im = new Image(); im.decoding = "async"; im.src = u; } }
 }
 
 const L = () => (getLang() === "en" ? 1 : 0);
@@ -117,7 +122,8 @@ export function StepGraphic({ ex }: { ex: GymEx }) {
 
 /** Fotorealistische Bewegungsdarstellung: Start- und Endposition blenden weich ineinander über. */
 export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; className?: string; compact?: boolean; motion?: boolean }) {
-  const a = photo(ex.id), b = photo(ex.id, true);
+  const real = !!photo(ex.id);
+  const a = still(ex.id), b = still(ex.id, true);
   const regions = useMemo(() => [...new Set(ex.muscles.map((m) => REGION_OF[m]))], [ex.muscles]);
   const [phase, setPhase] = useState<0 | 1>(0);
   const [playing, setPlaying] = useState(() => !prefersReduced());
@@ -127,7 +133,7 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
     const id = window.setInterval(() => setPhase((p) => (p ? 0 : 1)), 1900);
     return () => window.clearInterval(id);
   }, [b, playing, ex.id]);
-  if (!a && motion && standing(ex)) {
+  if (!real && motion && standing(ex)) {
     return (
       <div className={cn("mv-stage dark relative overflow-hidden rounded-3xl border border-line bg-black", className)}>
         <Suspense fallback={<div className="absolute inset-0 grid place-items-center p-4"><MuscleMap muscles={ex.muscles} className="w-full max-w-[200px]" /></div>}>
@@ -171,6 +177,9 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
         </>
       )}
       {!b && !compact && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white/85 backdrop-blur">{t("Schlüsselposition")}</span>}
+      {!real && (compact
+        ? <span className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[9px] font-bold leading-tight text-white/85" aria-hidden="true">3D</span>
+        : <span className="absolute bottom-3 right-3 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur">{t("3D-Darstellung")}</span>)}
     </figure>
   );
 }

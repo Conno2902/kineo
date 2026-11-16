@@ -1,6 +1,7 @@
 // Aussehen: je Bereich genau zwei Entscheidungen – Motto (Hintergrund, Flächen, Typografie) und Farbe.
 // Dazu drei gemeinsame Optionen für beide Bereiche: Ecken, Schrift, hoher Kontrast.
 // Gespeichert lokal im Browser (je Gerät) und als data-Attribute/CSS-Variablen auf <html> angewendet.
+import "@/lib/device";
 import { useCallback, useEffect, useState } from "react";
 
 export type Accent = "amber" | "koralle" | "rose" | "violett" | "indigo" | "ozean" | "tuerkis" | "mint" | "limette";

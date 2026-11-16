@@ -6,6 +6,8 @@ import { defaultDeck, suggestPlan, proposeDeck, estimate, deckSpec, deckScience,
 import { BENCHMARKS, benchTasks, benchMissing, benchTotals, benchSpec } from "../src/lib/gym-bench";
 import { scoreboard, sessionFor, totals, type Party } from "../src/lib/gym-play";
 import { setLang } from "../src/i18n";
+import { suggestRankPlan, fitRankPlan, hiloFactor, RANKS, type DeckFocus, type DeckLevel } from "../src/lib/gym-deck";
+import { suggestSlots, gameSpec, estimateGame, gameScience, repsAt, repsUntil, DEATH_BY_IDS, deathByOk, type GameConfig } from "../src/lib/gym-games";
 
 const ALL = Object.keys(GEQUIP_LABEL) as GEquip[];
 const BW: GEquip[] = ["koerper" as GEquip].filter((q) => ALL.includes(q));
@@ -121,4 +123,43 @@ for (const eq of [ALL, BW, ["kurzhantel"] as GEquip[]]) for (const bm of BENCHMA
   } catch (e) { fail(`bench ${bm.id}: THROW ${(e as Error).message}`); }
 }
 console.log("bench combos:", b, "| GYM size", GYM.length, "| errors:", errors);
+
+/* Spielweise „Wert = Übung“: jeder Wert hat eine gültige Übung, feste Mengen, Zeit passt (±30 %) */
+let w = 0; const wDev: number[] = [];
+for (const useTools of [false, true]) for (const level of [1, 2, 3] as DeckLevel[]) for (const focus of ["ganz", "ober", "unter", "core", "cardio"] as DeckFocus[]) for (const minutes of [15, 30, 45]) {
+  const c0 = defaultDeck({ useTools, level, focus, minutes, tools: ["kurzhantel", "kettlebell", "schlinge", "band"], mode: "wert" });
+  const ctx = { exclusions: [], sessions: [], seed: 3 };
+  const c1: DeckConfig = { ...c0, rankPlan: suggestRankPlan(c0, ctx) };
+  const c: DeckConfig = { ...c1, rankPlan: fitRankPlan(c1) };
+  for (const r of RANKS) { const rp = c.rankPlan?.[r]; const ex = gById(rp?.exId ?? ""); if (!rp || !ex) fail(`wert ${focus}/${level} rank ${r} no exercise`); else if (!(rp.amount > 0)) fail(`wert amount ${r}`); else if (!useTools && ex.equip.some((q) => q !== "koerper" && q !== "matte" as GEquip)) fail(`wert ${ex.id} needs equipment without tools`); }
+  const p = proposeDeck(c); const est = estimate({ ...c, count: p.count, mult: p.mult });
+  if (p.mult !== 1) fail(`wert mult ${p.mult}`);
+  wDev.push(est.sec / (minutes * 60));
+  const spec = deckSpec({ ...c, count: p.count }); if (spec.tasks.some((tk) => tk.exId && !(tk.amount > 0))) fail("wert spec amount");
+  deckScience(c, est); w++;
+}
+wDev.sort((a, b) => a - b);
+if (wDev[0] < 0.6 || wDev[wDev.length - 1] > 1.4) fail(`wert time deviation ${wDev[0].toFixed(2)}–${wDev[wDev.length - 1].toFixed(2)}`);
+if (hiloFactor(5, 9, "hoch") !== 0.5 || hiloFactor(5, 9, "tief") !== 1.5 || hiloFactor(7, 7, "hoch") !== 1.5 || hiloFactor(0, 7, "hoch") !== 1) fail("hilo factor");
+console.log("wert decks:", w, "est/target min/max:", wDev[0].toFixed(2), wDev[wDev.length - 1].toFixed(2));
+
+/* Würfel & Glücksrad: 6 gültige Übungen, Aufgaben gültig, Zeit passt (±35 %) */
+let gcount = 0; const gDev: number[] = [];
+for (const kind of ["wuerfel", "rad"] as const) for (const useTools of [false, true]) for (const level of [1, 2, 3] as DeckLevel[]) for (const focus of ["ganz", "ober", "unter", "core", "cardio"] as DeckFocus[]) for (const minutes of [10, 20, 30, 45]) for (const players of [1, 2, 3]) {
+  const base0: GameConfig = { v: 1, kind, minutes, level, useTools, tools: ["kurzhantel", "kettlebell", "schlinge"], focus, slots: [], pasch: players > 1 ? "alle" : "doppelt",
+    party: players > 1 ? { mode: "abwechselnd", players: Array.from({ length: players }, () => ({ name: "", f: 1 })) } : undefined };
+  const cfg = { ...base0, slots: suggestSlots(base0, { exclusions: [], sessions: [], seed: 5 }) };
+  if (cfg.slots.length !== 6) fail(`${kind} slots ${cfg.slots.length} ${focus}/${level}/${useTools}`);
+  for (const sl of cfg.slots) { const ex = gById(sl.exId); if (!ex) fail(`${kind} slot ex ${sl.exId}`); else if (!useTools && ex.equip.some((q) => q !== "koerper" && q !== "matte" as GEquip)) fail(`${kind} ${ex.id} needs equipment`); if (!(sl.per > 0)) fail(`${kind} per`); }
+  const spec = gameSpec(cfg, 42);
+  for (const tk of spec.tasks) { if (tk.kind === "work" && (!tk.exId || !gById(tk.exId) || !(tk.amount > 0))) fail(`${kind} task ${JSON.stringify(tk)}`); if (players > 1 && tk.who == null) fail(`${kind} who missing`); }
+  if (kind === "rad" && spec.segments?.length !== 8) fail("rad segments");
+  if (kind === "wuerfel" && spec.segments?.length !== 6) fail("wuerfel legend");
+  const e = estimateGame(cfg); gDev.push((e.rounds * e.perRound) / (minutes * 60)); gameScience(cfg); gcount++;
+}
+gDev.sort((a, b) => a - b);
+if (gDev[0] < 0.65 || gDev[gDev.length - 1] > 1.35) fail(`games time deviation ${gDev[0].toFixed(2)}–${gDev[gDev.length - 1].toFixed(2)}`);
+for (const id of DEATH_BY_IDS) { const ex = gById(id); if (!ex) fail(`deathby ${id} missing`); else if (!deathByOk(ex)) fail(`deathby ${id} not ok`); }
+if (repsAt({ start: 1, step: 1 }, 10) !== 10 || repsUntil({ start: 1, step: 1 }, 10) !== 55 || repsUntil({ start: 3, step: 2 }, 3) !== 3 + 5 + 7) fail("deathby ladder");
+console.log("games:", gcount, "est/target min/max:", gDev[0].toFixed(2), gDev[gDev.length - 1].toFixed(2), "| errors:", errors);
 if (errors) process.exit(1);

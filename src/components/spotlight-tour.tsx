@@ -60,6 +60,9 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: ".mv-mainnav", icon: Compass, title: "Vier Bereiche im Studio", text: "Training zum Starten, Plan mit Wochenplan, Coach-Empfehlungen und Terminen, Übungen mit Bibliothek, Fortschritt mit Analyse und Leistungs-Checks." },
     { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Heute dran", text: "Das nächste Workout aus deinem Wochenplan – angepasst an deine Tagesform. „Workout starten“ – und los. Der Ring zeigt, wie viele Workouts diese Woche geschafft sind." },
     { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Müde? Dann kürzt Kineo Sätze und lässt mehr Reserve. Richtig fit? Volles Programm." },
+    { target: '[data-tour="tr-equip"]', icon: Dumbbell, title: "Dein Studio heute", text: "Eine Stelle für deine Geräte: Was hier ausgewählt ist, nutzen alle Workouts, Spiele und Formate." },
+    { target: '[data-tour="tr-config"]', icon: Sparkles, title: "Workout nach Ziel", text: "Ziel antippen – dann fragt Kineo kurz nach Zeit, Härte und Format und stellt das Workout zusammen." },
+    { target: '[data-tour="tr-games"]', icon: Flame, title: "Spiele & Challenges", text: "Kartenspiel, Würfel, Glücksrad, Death by … und Workouts auf Zeit – allein oder mit bis zu drei Mitspielern." },
   ] },
   player: { title: "Workout läuft", steps: [
     { target: '[data-tour="tr-progress"]', icon: ListChecks, title: "Immer im Blick", text: "Oben siehst du den Fortschritt aller Übungen und die Zeit. Rechts: Ton & Stimme (wie viel der Coach spricht, welche Stimme, Sprachsteuerung) und der Ablauf." },
@@ -130,13 +133,21 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
           }
         } else el.scrollIntoView({ block: "center", behavior: "smooth" });
       }
+      // Position laufend nachführen – aber nur bei echter Änderung neu zeichnen (sonst 60 Neuberechnungen pro Sekunde → Flimmern auf Tablets)
+      let prev = "";
       const track = () => {
         if (!alive) return;
         const r = visibleTarget()?.getBoundingClientRect();
-        setRect(r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null);
-        setVw(window.innerWidth);
-        setVh(window.innerHeight);
-        if (cardRef.current) setCardH(cardRef.current.offsetHeight);
+        const next = r && r.width > 0 ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null;
+        const ch = cardRef.current?.offsetHeight ?? 0;
+        const sig = `${next ? `${next.x},${next.y},${next.w},${next.h}` : "-"}|${window.innerWidth}x${window.innerHeight}|${ch}`;
+        if (sig !== prev) {
+          prev = sig;
+          setRect(next);
+          setVw(window.innerWidth);
+          setVh(window.innerHeight);
+          if (cardRef.current) setCardH(ch);
+        }
         raf = window.requestAnimationFrame(track);
       };
       track();

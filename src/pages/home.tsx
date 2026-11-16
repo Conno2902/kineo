@@ -265,6 +265,9 @@ function regionSecs(items: { ex: Exercise; secs: number }[]) {
 /** Fotorealistische Übungsfotos fürs Büro: <id>.webp = Ausgangsposition, <id>-b.webp = Endposition. */
 const OFFICE_PHOTOS = import.meta.glob("../assets/office/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const officePhoto = (id: string, b = false) => OFFICE_PHOTOS[`../assets/office/${id.toLowerCase().replace("ex-", "ox-")}${b ? "-b" : ""}.webp`];
+/** Ohne Foto: Standbild der 3D-Figur (Endposition) als Vorschaubild in Listen – die Bühne zeigt dann die bewegte 3D-Figur. */
+const OFFICE_RENDERS = import.meta.glob("../assets/office3d/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const officeThumb = (id: string) => officePhoto(id) ?? OFFICE_RENDERS[`../assets/office3d/${id.toLowerCase().replace("ex-", "ox-")}-b.webp`] ?? OFFICE_RENDERS[`../assets/office3d/${id.toLowerCase().replace("ex-", "ox-")}.webp`];
 const STAGE_KEY = "kineo:stageMode";
 type StageMode = "foto" | "3d";
 const readStageMode = (): StageMode => { try { return localStorage.getItem(STAGE_KEY) === "3d" ? "3d" : "foto"; } catch { return "foto"; } };
@@ -764,7 +767,7 @@ function Player({
           </div>
         </div>
         <span className="hidden text-sm tabular-nums text-foreground/85 sm:inline">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
-        <AudioToggles voice={voiceOn} onVoice={toggleVoice} voiceDisabled={!speechSupported()} sound={soundOn} onSound={toggleSound} compact={mobile} onMore={mobile ? undefined : () => setSheetAudio(true)} />
+        <AudioToggles iconOnly voice={voiceOn} onVoice={toggleVoice} voiceDisabled={!speechSupported()} sound={soundOn} onSound={toggleSound} onMore={mobile ? undefined : () => setSheetAudio(true)} className="gap-1" />
         <Button variant="outline" size="icon-lg" className="hidden size-11 md:inline-flex" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
           {fs ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
         </Button>
@@ -1095,8 +1098,8 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                 <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id)}
                   className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
                     ex?.id === e.id ? "bg-primary/15 shadow-[inset_0_0_0_1px_var(--primary)]" : "hover:bg-glass")}>
-                  {officePhoto(e.id)
-                    ? <img src={officePhoto(e.id)} alt="" loading="lazy" decoding="async" className={cn("aspect-[4/3] w-14 shrink-0 rounded-md object-cover", blocked && "opacity-40 grayscale")} />
+                  {officeThumb(e.id)
+                    ? <span className="relative shrink-0"><img src={officeThumb(e.id)} alt="" loading="lazy" decoding="async" className={cn("aspect-[4/3] w-14 rounded-md object-cover", blocked && "opacity-40 grayscale")} />{!officePhoto(e.id) && <span className="absolute right-0.5 top-0.5 rounded bg-black/60 px-0.5 text-[8px] font-bold leading-tight text-white/85" aria-hidden="true">3D</span>}</span>
                     : <span className={cn("size-2 shrink-0 rounded-full", blocked ? "bg-fill" : "bg-primary")} aria-hidden="true" />}
                   <span className="min-w-0 flex-1"><span className="block truncate font-medium">{exName(e)}</span><span className="block truncate text-xs text-foreground/75">{catLabel(e.cat)} · {e.regions.map((r) => regionLabel(r)).join(", ")}</span></span>
                   {favorites.includes(e.id) && <Heart className="size-3.5 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-label={tr("Favorit")} />}

@@ -19,7 +19,8 @@ export interface Workout { id: string; title: string; goal: GGoal; focus: GFocus
 export interface LoggedEx { exId: string; sets: GymSet[] }
 export interface GymSession { at: string; title: string; goal: GGoal; focus: GFocus; minutes: number; items: LoggedEx[]; splits?: number[]; rpe?: number; variant?: string; kcal?: number;
   /** Kartenspiel bzw. Workout auf Zeit: Kennung, Zeit (s), erledigte Aufgaben, Skalierung, alles geschafft? */
-  game?: { kind: "deck" | "bench"; id: string; sec: number; tasks: number; scale?: number; complete?: boolean; players?: number } }
+  game?: { kind: "deck" | "bench" | "wuerfel" | "rad" | "deathby"; id: string; sec: number; tasks: number; scale?: number; complete?: boolean; players?: number;
+    /** „Death by …“: geschaffte Wiederholungen (eigene). */ score?: number } }
 
 export interface GymInput {
   goal: GGoal; focus: GFocus; minutes: number; intensity: GIntensity; level: 1 | 2 | 3;

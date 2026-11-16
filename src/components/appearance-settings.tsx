@@ -9,11 +9,25 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { setSplashMode, splashMode, type SplashMode } from "@/components/splash";
 import { phoneStudio, setPhoneStudio } from "@/lib/phone-mode";
+import { useDevice, type FxPref } from "@/lib/device";
 import { setSoundPrefs, soundPrefs } from "@/lib/splash-sound";
 import { figurePref, setFigurePref, type FigurePref } from "@/lib/figure";
 import { ACCENTS, B_MOTTOS, S_MOTTOS, ST_ACCENTS, studioSwatch, type Appearance, type Font, type Radius } from "@/lib/appearance";
 import type { ThemePref } from "@/lib/theme";
 import { AreaLook } from "@/components/studio-look-settings";
+
+/** Effekte je Gerät: Automatisch (Desktop voll, Tablet/Smartphone ruhig), Voll oder Ruhig. */
+function EffectsSetting() {
+  const d = useDevice();
+  const dev = d.kind === "phone" ? t("Smartphone") : d.kind === "tablet" ? t("Tablet") : t("Desktop");
+  return (
+    <div className="space-y-1.5">
+      <Segmented label={t("Effekte")} value={d.pref} onChange={(v: FxPref) => d.setPref(v)}
+        options={[{ value: "auto", label: t("Automatisch") }, { value: "voll", label: t("Voll") }, { value: "ruhig", label: t("Ruhig") }]} />
+      <p className="text-xs text-foreground/75">{t("Erkannt: {d} · gerade {fx}.", { d: dev, fx: d.fx === "voll" ? t("alle Licht- und Bewegungseffekte") : t("ruhige Darstellung ohne Dauer-Animationen und Weichzeichner") })} {t("„Automatisch“ zeigt am Desktop alle Effekte und schont auf Tablet und Smartphone die Grafik – das verhindert Flimmern und spart Akku.")}</p>
+    </div>
+  );
+}
 
 export function AppearanceSettings({ value, onChange, onPreviewSplash, world: initialWorld = "buero", theme, onTheme }: { value: Appearance; onChange: (p: Partial<Appearance>) => void; onPreviewSplash?: () => void; world?: "buero" | "studio"; theme: ThemePref; onTheme: (v: ThemePref) => void }) {
   const [world, setWorld] = useState<"buero" | "studio">(initialWorld);
@@ -56,6 +70,7 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
           <Segmented label={t("Schrift")} value={value.font} onChange={(v: Font) => onChange({ font: v })}
             options={[{ value: "geist", label: t("Modern") }, { value: "system", label: t("System") }, { value: "rund", label: t("Rund") }]} />
         </div>
+        <EffectsSetting />
         <div className="flex items-start justify-between gap-3">
           <div><Label htmlFor="look-contrast">{t("Hoher Kontrast")}</Label><p className="text-xs text-foreground/75">{t("Kräftigere Linien und Texte, keine Lichteffekte – besser lesbar, z. B. in der Sonne.")}</p></div>
           <Switch id="look-contrast" checked={value.contrast} onCheckedChange={(v) => onChange({ contrast: v })} />
