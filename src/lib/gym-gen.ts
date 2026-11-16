@@ -19,7 +19,7 @@ export interface Workout { id: string; title: string; goal: GGoal; focus: GFocus
 export interface LoggedEx { exId: string; sets: GymSet[] }
 export interface GymSession { at: string; title: string; goal: GGoal; focus: GFocus; minutes: number; items: LoggedEx[]; splits?: number[]; rpe?: number; variant?: string; kcal?: number;
   /** Kartenspiel bzw. Workout auf Zeit: Kennung, Zeit (s), erledigte Aufgaben, Skalierung, alles geschafft? */
-  game?: { kind: "deck" | "bench"; id: string; sec: number; tasks: number; scale?: number; complete?: boolean } }
+  game?: { kind: "deck" | "bench"; id: string; sec: number; tasks: number; scale?: number; complete?: boolean; players?: number } }
 
 export interface GymInput {
   goal: GGoal; focus: GFocus; minutes: number; intensity: GIntensity; level: 1 | 2 | 3;
@@ -536,8 +536,8 @@ export function generateWorkout(i: GymInput): Workout {
       t("Langsam in die Dehnung, bis es deutlich zieht – nicht schmerzt. Halten und ruhig ausatmen, mit jedem Atemzug etwas weiter.")));
     items.push({ kind: "timed", title: t("Atmen & Entspannen"), exIds: [], workSec: 120, restSec: 0, rounds: 1, phase: "cool", mob: true,
       note: t("Bequem liegen, 4 s durch die Nase ein, 6 s langsam aus. Lange Ausatmung beruhigt den Puls und fördert die Erholung.") });
-    why.push(variant === "stretch" ? t("Stretching lang: wenige Positionen, dafür je 75 s – längere Haltezeiten bringen mehr Beweglichkeit als viele kurze.")
-      : variant === "faszien" ? t("Faszienrolle & Dehnen: Rollen verbessert die Beweglichkeit kurzfristig spürbar, das anschließende Dehnen macht den Effekt nachhaltiger.")
+    why.push(variant === "stretch" ? t("Stretching lang: wenige Positionen, dafür je 75 s – so kommt viel Dehnzeit pro Muskel zusammen. Für dauerhaft mehr Beweglichkeit zählt die Dehnzeit pro Woche: mindestens 5 Minuten je Muskel, verteilt auf möglichst viele Tage.")
+      : variant === "faszien" ? t("Faszienrolle & Dehnen: Rollen und Dehnen erhöhen die Beweglichkeit kurzfristig ähnlich stark. Erst rollen, dann dehnen – in dieser Reihenfolge blieb die Leistungsfähigkeit in Studien besser erhalten als nach reinem Dehnen.")
         : regen ? t("Regeneration: längere, sanfte Dehnungen – ideal an trainingsfreien Tagen oder nach harten Workouts.") : t("Erst dynamisch mobilisieren, dann statisch dehnen – die empfohlene Reihenfolge."));
     if (rec.size) why.push(t("Schwerpunkt auf den Muskeln, die du in den letzten 3 Tagen trainiert hast."));
     why.push(t("Für mehr Beweglichkeit zählt Regelmäßigkeit: 2–3× pro Woche, je Dehnung insgesamt etwa 60 s. Sichtbare Fortschritte nach 4–6 Wochen."));

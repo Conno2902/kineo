@@ -8,14 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Eyebrow, Panel } from "@/components/movelet-ui";
 import { t, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
+import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
 import type { Region } from "@/data/movelet";
 
 /** 3D-Bewegungsmuster als Ersatz, solange es für eine Übung noch kein Foto gibt (nur für Übungen im Stand). */
 const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
 const REGION_OF: Record<Muscle, Region> = { brust: "schultern", ruecken: "ruecken", schultern: "schultern", bizeps: "schultern", trizeps: "schultern", quadrizeps: "beine", beinbeuger: "beine", gesaess: "huefte", waden: "sprunggelenke", rumpf: "ruecken", ausdauer: "ganzkoerper" };
 /** Übungen am Boden oder kniend zeigt die stehende 3D-Figur nicht sinnvoll – dort bleibt die Muskelkarte. */
-const standing = (ex: GymEx) => !ex.contra.includes("kein_boden") && !ex.contra.includes("nicht_knien") && ex.pattern !== "mobil";
+const standing = (ex: GymEx) => dedicatedClip(ex) || (!ex.contra.includes("kein_boden") && !ex.contra.includes("nicht_knien") && ex.pattern !== "mobil");
 import { prefersReduced } from "@/lib/motion";
 
 /** Fotos je Übung: <id>.webp = Phase A, <id>-b.webp = Phase B (sofern vorhanden). */

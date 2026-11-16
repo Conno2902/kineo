@@ -4,16 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronsDown, Info, Pause, Play, RotateCcw, Timer, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Segmented } from "@/components/movelet-ui";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { useConfirm } from "@/hooks/use-confirm";
+import { RpeScale } from "@/components/training/rpe-scale";
 import { ExerciseDetail, ExercisePhoto, exThumb } from "@/components/training/exercise-visual";
 import { CardBack, FlipCard, MiniCard, cardInk, cardSymbol } from "@/components/training/play-card";
 import { gName, mmss, say, soundOn, vibrate } from "@/components/training/training-shared";
 import { gById, type GymEx } from "@/data/gym";
 import { cardName, suitName, SUIT_SYMBOL, SUITS } from "@/lib/gym-deck";
 import { benchBest, benchById, benchGrade } from "@/lib/gym-bench";
-import { effTask, elapsedSec, sessionFor, totals, type PlayState, type PlayTask } from "@/lib/gym-play";
+import { amtFor, effTask, elapsedSec, partyKcalFactor, PLAYER_COLORS, playerName, scoreboard, sessionFor, totals, turnText, whoOf, type PlaySpec, type PlayState, type PlayTask } from "@/lib/gym-play";
 import { kcalSession } from "@/lib/energy";
 import type { GymSession } from "@/lib/gym-gen";
 import { playCard, playSignal, preloadCards } from "@/lib/splash-sound";
@@ -21,7 +21,10 @@ import { t, tn, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 const unitText = (task: PlayTask) => (task.unit === "s" ? t("{n} s", { n: task.amount }) : task.unit === "m" ? t("{n} m", { n: task.amount }) : t("{n} Wdh.", { n: task.amount }));
-const spoken = (task: PlayTask, ex?: GymEx) => task.unit === "s" ? t("{n} Sekunden {ex}", { n: task.amount, ex: gName(ex) }) : task.unit === "m" ? t("{n} Meter {ex}", { n: task.amount, ex: gName(ex) }) : `${task.amount} ${gName(ex)}`;
+const spoken = (task: PlayTask, ex?: GymEx, n = task.amount) => task.unit === "s" ? t("{n} Sekunden {ex}", { n, ex: gName(ex) }) : task.unit === "m" ? t("{n} Meter {ex}", { n, ex: gName(ex) }) : `${n} ${gName(ex)}`;
+/** Wer ist bei Aufgabe k dran, und wie viel macht die Person? */
+const turnOf = (spec: PlaySpec, k: number) => whoOf(spec, k);
+const amountFor = (spec: PlaySpec, task: PlayTask, p: number) => amtFor(task.amount, task.unit, spec.party?.players[p]?.f ?? 1);
 
 function Keys({ onMain, onClose }: { onMain: () => void; onClose: () => void }) {
   const scope = useShortcutScope("taskplayer");
@@ -51,6 +54,11 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const leadIn = task && timerLeft != null && timerLeft > task.amount ? timerLeft - task.amount : 0;
   const picks = useRef<Record<number, PlayTask>>({});
   if (state.pick) picks.current[state.idx] = state.pick;
+  const party = spec.party;
+  const who = party ? turnOf(spec, state.idx) : -1;
+  const shownAmount = task ? (party && who >= 0 ? amountFor(spec, task, who) : task.amount) : 0;
+  const nextWho = party?.mode === "abwechselnd" ? spec.tasks.slice(state.idx + 1).findIndex((x) => (x.who ?? -1) >= 0) : -1;
+  const nextName = nextWho >= 0 && party ? playerName(party, spec.tasks[state.idx + 1 + nextWho].who!) : undefined;
 
   useEffect(() => {
     preloadCards();
@@ -92,7 +100,9 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
     if (tk.kind === "pause") { say(t("Joker! Eine Minute Pause.")); return; }
     if (tk.kind === "wahl") { say(t("Joker! Du hast die freie Wahl.")); return; }
     if (tk.bonus) { say(t("Joker! Bonus: {x}.", { x: spoken(tk, e) })); return; }
-    if (tk.card) say(`${cardName(tk.card)}: ${spoken(tk, e)}.`);
+    const w = party ? turnOf(spec, state.idx) : -1;
+    if (tk.card && party && w >= 0) say(`${turnText(party, w)} – ${cardName(tk.card)}: ${spoken(tk, e, amountFor(spec, tk, w))}.`);
+    else if (tk.card) say(`${cardName(tk.card)}: ${spoken(tk, e)}.`);
     else say(`${tk.round ? `${tk.round}. ` : ""}${spoken(tk, e)}.`);
   };
   const reveal = () => {
@@ -139,6 +149,7 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const doneCount = Object.keys(state.done).length;
   const total = spec.tasks.length;
   const sums = useMemo(() => totals(spec, state.done, picks.current), [spec, state.done]);
+  const board = useMemo(() => scoreboard(spec, state.done, picks.current), [spec, state.done]);
   const nextTasks = deck ? [] : spec.tasks.slice(state.idx + 1, state.idx + 4);
   const discard = deck ? spec.tasks.slice(Math.max(0, state.idx - 5), state.idx).map((x) => x.card).filter(Boolean).reverse() : [];
   const suitTotals = deck ? SUITS.map((s) => ({ s, n: Object.entries(state.done).reduce((a, [k, v]) => a + (spec.tasks[Number(k)]?.card?.suit === s ? v : 0), 0) })) : [];
@@ -146,7 +157,7 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const roundChanged = !deck && state.idx > 0 && spec.tasks[state.idx - 1]?.round !== task?.round;
 
   if (finished) return <Finish state={state} sec={sec} finished={finished} sums={sums} sessions={sessions} kgBase={kgBase} rpe={rpe} setRpe={setRpe}
-    onSave={() => { const minutes = Math.max(1, Math.round(sec / 60)); const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : "bench" }, kgBase) * (0.8 + (rpe - 3) * 0.06)); onSave(sessionFor(spec, sec, state.done, picks.current, rpe, kcal)); }}
+    onSave={() => { const minutes = Math.max(1, Math.round(sec / 60)); const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : "bench" }, kgBase) * (0.8 + (rpe - 3) * 0.06) * partyKcalFactor(spec)); onSave(sessionFor(spec, sec, state.done, picks.current, rpe, kcal)); }}
     onExit={onExit} onResume={finished === "abbruch" ? () => { setFinished(null); togglePause(); } : undefined} />;
 
   const thumb = exThumb(ex);
@@ -176,6 +187,12 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-4">
         {deck && task?.card ? (
           <div className="flex w-full max-w-md flex-col items-center gap-3">
+            {party && (
+              <p className="flex items-center gap-2 rounded-full border border-line bg-sunken px-3.5 py-1.5 text-sm font-semibold" aria-live="polite">
+                {who >= 0 && <span className="size-2.5 rounded-full" style={{ background: PLAYER_COLORS[who % PLAYER_COLORS.length] }} aria-hidden="true" />}
+                {who >= 0 ? turnText(party, who) : t("Alle zusammen")}
+              </p>
+            )}
             {/* Stapel links, aktuelle Karte groß */}
             <div className="relative w-[min(72vw,19rem)]">
               {total - state.idx > 1 && <CardBack className="absolute left-2 top-2 aspect-[5/7] w-full opacity-60" />}
@@ -192,8 +209,11 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
                       <>
                         {thumb ? <img src={thumb} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" draggable={false} />
                           : <span className="text-[4.5rem] leading-none" style={{ color: cardInk(task.card) }} aria-hidden="true">{cardSymbol(task.card)}</span>}
-                        <span className="text-4xl font-bold tabular-nums leading-none">{task.amount}<span className="ml-1 text-base font-semibold">{task.unit === "Wdh." ? t("Wdh.") : task.unit}</span></span>
+                        <span className="text-4xl font-bold tabular-nums leading-none">{shownAmount}<span className="ml-1 text-base font-semibold">{task.unit === "Wdh." ? t("Wdh.") : task.unit}</span></span>
                         <span className="text-base font-semibold leading-tight">{gName(ex)}</span>
+                        {party && who < 0 && party.players.some((p) => p.f !== 1) && (
+                          <span className="text-xs font-semibold tabular-nums text-black/70">{party.players.map((_, i) => `${playerName(party, i)} ${amountFor(spec, task, i)}`).join(" · ")}</span>
+                        )}
                         {task.kg ? <span className="rounded-full bg-black/8 px-2 py-0.5 text-xs font-semibold">{t("{kg} kg", { kg: String(task.kg).replace(".", getLang() === "en" ? "." : ",") })}</span> : null}
                         {task.bonus && <span className="rounded-full bg-[#6d28d9] px-2 py-0.5 text-[11px] font-semibold text-white">{t("Bonus")}</span>}
                       </>
@@ -203,6 +223,7 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
               </button>
             </div>
             {!state.revealed && <p className="text-center text-sm text-foreground/80">{t("Noch {n} Karten im Stapel.", { n: total - state.idx })}</p>}
+            {state.revealed && nextName && <p className="text-center text-sm text-foreground/80">{t("Danach: {name}", { name: nextName })}</p>}
           </div>
         ) : task && ex ? (
           <div className="flex w-full max-w-md flex-col gap-3">
@@ -260,6 +281,17 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
                 <span className="flex gap-1">{discard.map((c) => c && <MiniCard key={c.id} card={c} />)}</span>
               </div>
             )}
+            {party ? (
+              <ul className="grid gap-1.5 text-center" style={{ gridTemplateColumns: `repeat(${party.players.length}, minmax(0, 1fr))` }} aria-label={t("Punktestand")}>
+                {board.map((b) => (
+                  <li key={b.i} className={cn("rounded-xl border px-1.5 py-1.5", who === b.i ? "border-primary bg-primary/10" : "border-line bg-sunken/70")}>
+                    <span className="flex items-center justify-center gap-1.5 text-xs font-semibold"><span className="size-2 shrink-0 rounded-full" style={{ background: PLAYER_COLORS[b.i % PLAYER_COLORS.length] }} aria-hidden="true" /><span className="truncate">{b.name}</span></span>
+                    <span className="block text-sm font-semibold tabular-nums">{tn(b.cards, "{n} Karte", "{n} Karten")}</span>
+                    <span className="block text-[11px] tabular-nums text-foreground/75">{t("{n} Wdh.", { n: b.reps })}{b.secs ? ` · ${t("{n} s", { n: b.secs })}` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
             <ul className="grid grid-cols-4 gap-1.5 text-center" aria-label={t("Wiederholungen je Farbe")}>
               {suitTotals.map(({ s, n }) => (
                 <li key={s} className="rounded-xl border border-line bg-sunken/70 px-1 py-1.5">
@@ -269,6 +301,7 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
                 </li>
               ))}
             </ul>
+            )}
           </div>
         )}
       </div>
@@ -309,8 +342,11 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onS
   const pb = complete && (best == null || sec < best);
   const grade = bench && complete ? benchGrade(bench, spec.scale ?? 1, sec) : null;
   const minutes = Math.max(1, Math.round(sec / 60));
-  const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : "bench" }, kgBase) * (0.8 + (rpe - 3) * 0.06));
+  const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : "bench" }, kgBase) * (0.8 + (rpe - 3) * 0.06) * partyKcalFactor(spec));
   const [saved, setSaved] = useState(false);
+  const party = spec.party;
+  const board = useMemo(() => scoreboard(spec, state.done), [spec, state.done]);
+  const hardest = party?.mode === "abwechselnd" && board.length ? [...board].sort((a, b) => b.reps + b.secs / 3 - (a.reps + a.secs / 3))[0] : undefined;
   useEffect(() => { if (complete) vibrate([100, 60, 100, 60, 200]); }, [complete]);
   const scope = useShortcutScope("taskend");
   useAppShortcut("escape", onExit, { scope, description: t("Schließen") });
@@ -325,7 +361,7 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onS
         <dl className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Zeit")}</dt><dd className="font-mono text-xl font-semibold tabular-nums">{mmss(sec)}</dd></div>
           <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{deck ? t("Karten") : t("Aufgaben")}</dt><dd className="text-xl font-semibold tabular-nums">{done}/{spec.tasks.length}</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Energie")}</dt><dd className="text-xl font-semibold tabular-nums">≈ {kcal}</dd></div>
+          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Energie")}</dt><dd className="text-xl font-semibold tabular-nums">≈ {kcal}<span className="ml-0.5 text-xs font-medium">kcal</span></dd></div>
         </dl>
         {(pb || grade) && (
           <p className="flex items-center justify-center gap-2 rounded-xl border border-primary/50 bg-primary/10 px-3 py-2 text-sm font-semibold">
@@ -335,8 +371,23 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onS
           </p>
         )}
         {!pb && best != null && complete && <p className="text-center text-sm text-foreground/80">{t("Bestzeit: {t}", { t: mmss(best) })}</p>}
+        {party && (
+          <div>
+            <h3 className="mb-1.5 text-sm font-semibold">{t("Punktestand")}</h3>
+            <ul className="divide-y divide-line rounded-xl border border-line">
+              {board.map((b) => (
+                <li key={b.i} className="flex items-center gap-3 px-3 py-2 text-sm">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: PLAYER_COLORS[b.i % PLAYER_COLORS.length] }} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
+                  <span className="shrink-0 tabular-nums text-foreground/80">{tn(b.cards, "{n} Karte", "{n} Karten")} · {t("{n} Wdh.", { n: b.reps })}{b.secs ? ` · ${t("{n} s", { n: b.secs })}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+            {hardest && hardest.reps > 0 && <p className="mt-1.5 flex items-center gap-1.5 text-sm"><Trophy className="size-4 text-primary" aria-hidden="true" />{t("Härteste Karten: {name}", { name: hardest.name })}</p>}
+          </div>
+        )}
         <div>
-          <h3 className="mb-1.5 text-sm font-semibold">{t("Gesamt")}</h3>
+          <h3 className="mb-1.5 text-sm font-semibold">{party ? t("Dein Anteil") : t("Gesamt")}</h3>
           <ul className="divide-y divide-line rounded-xl border border-line">
             {sums.map((x) => (
               <li key={`${x.exId}${x.unit}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
@@ -347,12 +398,14 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onS
             {!sums.length && <li className="px-3 py-2 text-sm text-foreground/75">{t("Noch nichts erledigt.")}</li>}
           </ul>
         </div>
-        <Segmented label={t("Wie anstrengend war es? (1–10)")} value={rpe} onChange={setRpe} options={[3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ value: n, label: String(n) }))} />
-        <p className="text-[11px] text-foreground/65">{t("Energie geschätzt aus Dauer, Trainingsart und Anstrengung (MET-Methode, ±20 %). Im Tagebuch zählen die Karten als Ersatz-Sätze à etwa 15 Wiederholungen.")}</p>
-        <div className="flex flex-wrap gap-2">
-          {onResume && <Button variant="outline" className="h-12" onClick={onResume}><RotateCcw aria-hidden="true" />{t("Weiterspielen")}</Button>}
-          <Button variant="ghost" className="h-12" onClick={onExit}>{t("Nicht speichern")}</Button>
-          <Button className="h-12 flex-1" disabled={saved || done === 0} onClick={() => { setSaved(true); onSave(); }}><Check aria-hidden="true" />{t("Speichern")}</Button>
+        <RpeScale label={t("Wie anstrengend war es? (1–10)")} value={rpe} onChange={setRpe} />
+        <p className="text-[11px] text-foreground/65">{t("Energie geschätzt aus Dauer, Trainingsart und Anstrengung (MET-Methode, ±20 %). Im Tagebuch zählen die Karten als Ersatz-Sätze à etwa 15 Wiederholungen.")}{party ? ` ${t("Gespeichert wird nur dein Anteil.")}` : ""}</p>
+        <div className="grid gap-2">
+          <Button className="h-12 w-full text-base" disabled={saved || done === 0} onClick={() => { setSaved(true); onSave(); }}><Check aria-hidden="true" />{t("Speichern")}</Button>
+          <div className="flex gap-2">
+            {onResume && <Button variant="outline" className="h-11 flex-1" onClick={onResume}><RotateCcw aria-hidden="true" />{t("Weiterspielen")}</Button>}
+            <Button variant="ghost" className="h-11 flex-1" onClick={onExit}>{t("Nicht speichern")}</Button>
+          </div>
         </div>
         <p className="text-center text-xs text-foreground/70">{tn(done, "{n} Aufgabe erledigt", "{n} Aufgaben erledigt")}</p>
       </div>

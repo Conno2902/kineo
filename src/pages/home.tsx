@@ -1015,7 +1015,7 @@ const SOURCES: Record<string, string> = {
   "SRC-24": "Islam, Gibala & Little 2022, Exerc Sport Sci Rev: Exercise Snacks – kurze zügige Bewegungseinheiten (Übersicht, Machbarkeitsstudien)",
   "SRC-25": "Balban et al. 2023, Cell Rep Med: Kurze Atemübungen, u. a. Seufzer-Atmung (RCT)",
   "SRC-26": "Stamatakis et al. 2022, Nat Med: Kurze, zügige Alltagsbelastungen (VILPA) und Sterblichkeit (Kohortenstudie, Bewegungssensoren)",
-  "SRC-27": "Jenkins et al. 2019, Appl Physiol Nutr Metab: Treppen-„Snacks“ (3 × 20 s, 3× täglich) verbessern die Ausdauer (RCT)",
+  "SRC-27": "Jenkins et al. 2019, Appl Physiol Nutr Metab: Treppen-„Snacks“ – 3× täglich zügig 3 Stockwerke (60 Stufen), 3 Tage pro Woche über 6 Wochen – verbessern die Ausdauer messbar, wenn auch moderat (RCT)",
 };
 const DIRECT_E1 = new Set(["EX-001", "EX-003", "EX-004", "EX-005", "EX-006"]);
 function sourcesFor(ex: Exercise): string[] {
@@ -2674,7 +2674,7 @@ export function HomePage() {
                 </button>
               </nav>
             </div>
-            <ProfSection id="prof-me" title={tr("Über dich")} sub={tr("Geschlecht, Alter, Größe, Gewicht und Alltag – Grundlage für Kalorien, Normwerte und Pulszonen")} scope="both" icon={UserRound} status={meStatus} open={profOpen.includes("prof-me")} onToggle={toggleProf}>
+            <ProfSection id="prof-me" title={tr("Über dich")} sub={tr("Geschlecht, Alter, Größe, Gewicht und Alltag – Grundlage für Energiebedarf, Normwerte und Pulszonen")} scope="both" icon={UserRound} status={meStatus} open={profOpen.includes("prof-me")} onToggle={toggleProf}>
             <PersonProfile gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}
               setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))} />
             </ProfSection>

@@ -5,7 +5,7 @@
 import { CORE_FN, GYM, gById, type CoreFn, type GEquip, type GymEx, type Pattern } from "@/data/gym";
 import type { Tag } from "@/data/movelet";
 import { lastPerf, type GymSession } from "@/lib/gym-gen";
-import type { PlaySpec, PlayTask } from "@/lib/gym-play";
+import { amtFor, type Party, type PlaySpec, type PlayTask } from "@/lib/gym-play";
 import { getLang, t } from "@/i18n";
 
 export type Suit = "pik" | "herz" | "karo" | "kreuz";
@@ -48,12 +48,19 @@ export interface DeckConfig {
   mult: number; auto: boolean;
   /** Kartenzahl automatisch passend zur Zielzeit (Standard) oder fest gewählt. */
   countAuto?: boolean;
+  /** Mitspieler (zu zweit, zu dritt, zu viert); fehlt oder 1 Person = allein. */
+  party?: Party;
 }
+/** Aktive Mitspieler-Einstellung (erst ab zwei Personen). */
+export const partyOf = (cfg: Pick<DeckConfig, "party">): Party | undefined => (cfg.party && cfg.party.players.length > 1 ? cfg.party : undefined);
+export const PARTY_TITLE: Record<number, string> = { 2: "Kartenspiel zu zweit · {n} Karten", 3: "Kartenspiel zu dritt · {n} Karten", 4: "Kartenspiel zu viert · {n} Karten" };
+/** Übergabe beim Abwechseln: Die nächste Person steht schon bereit und hat sich erholt. */
+export const HANDOVER = 6;
 
 export const DECK_LEVEL_LABEL: Record<DeckLevel, string> = { 1: "Einsteiger", 2: "Fortgeschritten", 3: "Profi" };
 export const DECK_FOCUS_LABEL: Record<DeckFocus, string> = { ganz: "Ganzkörper", ober: "Oberkörper", unter: "Beine & Po", core: "Bauch & Core", cardio: "Cardio" };
 /** Geräte, die fürs Kartenspiel taugen (schnell zu greifen, am Platz nutzbar – keine Maschinen und Ergometer). */
-export const DECK_TOOLS: GEquip[] = ["kurzhantel", "kettlebell", "schlinge", "band", "miniband", "medizinball", "box", "klimmzug", "springseil", "sandsack", "pezziball", "bank", "langhantel"];
+export const DECK_TOOLS: GEquip[] = ["kurzhantel", "kettlebell", "schlinge", "band", "miniband", "medizinball", "box", "klimmzug", "springseil", "sandsack", "pezziball", "bank"];
 
 /* ───────── Übungsauswahl je Farbe ───────── */
 /** Farbe → gewünschte Bewegungsmuster (Reihenfolge = Priorität). So arbeiten vier verschiedene Muskelgruppen im Wechsel. */
@@ -204,13 +211,22 @@ export function shuffleDeck(cards: Card[], fair: boolean, seed: number): Card[] 
 /* ───────── Zeitmodell & Vorschlag ───────── */
 /** Übergang je Karte (aufdecken, umstellen, kurz durchatmen) nach Stufe. */
 export const TRANSITION: Record<DeckLevel, number> = { 1: 24, 2: 16, 3: 11 };
-export function taskSeconds(task: PlayTask, cfg: DeckConfig): number {
-  if (task.kind === "pause") return 60;
-  if (task.kind === "wahl") { const c = choicesFor(cfg); return c.reduce((a, x) => a + taskSeconds(x, cfg), 0) / Math.max(1, c.length); }
-  const ex = gById(task.exId ?? ""); if (!ex) return 30;
-  const work = task.unit === "s" ? task.amount : task.amount * secPerRep(ex);
-  return work + TRANSITION[cfg.level] + (ex.unit === "kg" ? 5 : 0);
+/** Zeit je Karte in Arbeit und Übergang. Mitspielen: Abwechselnd zählt die Arbeit der Person, die dran ist (ohne Zuordnung: Mittelwert),
+ *  plus kurze Übergabe; gemeinsam bestimmt die Person mit dem größten Umfang das Tempo. Joker und Bonus machen alle zusammen. */
+export function taskTime(task: PlayTask, cfg: DeckConfig): { work: number; trans: number } {
+  if (task.kind === "pause") return { work: 0, trans: 60 };
+  if (task.kind === "wahl") { const c = choicesFor(cfg).map((x) => taskTime({ ...x, who: -1 }, cfg)); const k = Math.max(1, c.length); return { work: c.reduce((a, x) => a + x.work, 0) / k, trans: c.reduce((a, x) => a + x.trans, 0) / k }; }
+  const ex = gById(task.exId ?? ""); if (!ex) return { work: 20, trans: 10 };
+  const party = partyOf(cfg);
+  const fs = party ? party.players.map((p) => p.f) : [1];
+  const together = !party || party.mode === "gemeinsam" || task.bonus || task.who === -1;
+  const f = together ? Math.max(...fs) : task.who != null ? fs[task.who] ?? 1 : fs.reduce((a, b) => a + b, 0) / fs.length;
+  const amt = amtFor(task.amount, task.unit, f);
+  const work = task.unit === "s" ? amt : amt * secPerRep(ex);
+  const trans = (together ? TRANSITION[cfg.level] + (party ? 3 : 0) : HANDOVER) + (ex.unit === "kg" ? 5 : 0);
+  return { work, trans };
 }
+export function taskSeconds(task: PlayTask, cfg: DeckConfig): number { const x = taskTime(task, cfg); return x.work + x.trans; }
 export interface DeckEstimate { sec: number; cards: number; perEx: { exId: string; amount: number; unit: string; suit?: Suit; kg?: number | null }[]; avgPerCard: number; workSec: number }
 /** Erwartete Dauer und Umfang – deterministisch über alle Karten (Reihenfolge egal). */
 export function estimate(cfg: DeckConfig): DeckEstimate {
@@ -219,8 +235,8 @@ export function estimate(cfg: DeckConfig): DeckEstimate {
   const per = new Map<string, { exId: string; amount: number; unit: string; suit?: Suit; kg?: number | null }>();
   for (const c of cards) {
     const task = taskFor(c, cfg);
-    const s = taskSeconds(task, cfg);
-    sec += s; work += s - (task.kind === "pause" ? 60 : TRANSITION[cfg.level]);
+    const tt = taskTime(task, cfg);
+    sec += tt.work + tt.trans; work += tt.work;
     if (task.exId) {
       const key = `${task.exId}|${task.unit}`;
       const cur = per.get(key) ?? { exId: task.exId, amount: 0, unit: task.unit, suit: c.suit === "joker" ? undefined : c.suit, kg: task.kg };
@@ -250,14 +266,24 @@ export function proposeDeck(cfg: DeckConfig): Pick<DeckConfig, "count" | "mult">
 }
 /** Stabile Kennung einer Deck-Konfiguration (für Bestzeiten). */
 export const deckSig = (cfg: DeckConfig) => [cfg.suits.join(""), cfg.ranks.join("."), cfg.count, cfg.jokers, cfg.jokerRule, cfg.faceRule, cfg.aceRule, cfg.mult,
+  ...(partyOf(cfg) ? [`${partyOf(cfg)!.mode}${partyOf(cfg)!.players.length}`] : []),
   ...SUITS.map((s) => `${cfg.plan[s].exId}x${cfg.plan[s].per}`), cfg.special?.exId ?? "", cfg.bonus?.exId ?? ""].join("|");
 
 /** Spiel für den Player: Karten ziehen, mischen, Aufgaben bilden. */
 export function deckSpec(cfg: DeckConfig, seed = Math.floor(Math.random() * 1e9)): PlaySpec {
   const cards = shuffleDeck(pickCards(cfg, seed), cfg.fair, seed + 17);
-  const name = t("Kartenspiel · {n} Karten", { n: cards.length });
-  return { kind: "deck", id: deckSig(cfg), title: name, tasks: cards.map((c) => taskFor(c, cfg)), capSec: cfg.cap ? cfg.minutes * 60 : undefined,
-    goal: cfg.focus === "cardio" ? "hiit" : "fitness", choices: choicesFor(cfg) };
+  const party = partyOf(cfg);
+  const name = t(party ? PARTY_TITLE[party.players.length] ?? PARTY_TITLE[4] : "Kartenspiel · {n} Karten", { n: cards.length });
+  // Abwechselnd: reihum je Karte eine Person; Joker gelten für alle und überspringen niemanden.
+  let turn = 0;
+  const tasks = cards.map((c) => {
+    const task = taskFor(c, cfg);
+    if (party?.mode !== "abwechselnd") return task;
+    if (c.suit === "joker") return { ...task, who: -1 };
+    return { ...task, who: turn++ % party.players.length };
+  });
+  return { kind: "deck", id: deckSig(cfg), title: name, tasks, capSec: cfg.cap ? cfg.minutes * 60 : undefined,
+    goal: cfg.focus === "cardio" ? "hiit" : "fitness", choices: choicesFor(cfg), ...(party ? { party: { mode: party.mode, players: party.players.map((p) => ({ ...p })) } } : {}) };
 }
 
 /* ───────── Wissenschaftliche Einordnung ───────── */
@@ -268,21 +294,33 @@ export function deckScience(cfg: DeckConfig, est: DeckEstimate): Science {
   const facts: string[] = [];
   facts.push(t("{c} Karten · etwa {m} Minuten · im Schnitt {a} Wiederholungen pro Karte.", { c: est.cards, m: min, a: avg.toLocaleString(getLang() === "en" ? "en-GB" : "de-DE") }));
   const workShare = est.sec ? Math.round((est.workSec / est.sec) * 100) : 0;
-  facts.push(t("Reine Arbeitszeit ≈ {w} % – der Rest sind kurze Übergänge, in denen der Puls oben bleibt.", { w: workShare }));
+  const party = partyOf(cfg);
+  const n = party?.players.length ?? 1;
+  if (party?.mode === "abwechselnd") {
+    const own = Math.round(workShare / n);
+    facts.push(t("Pro Person etwa {c} Karten und {w} % Arbeitszeit – Arbeit zu Pause etwa 1 : {r}.", { c: Math.round(est.cards / n), w: own, r: own ? Math.max(1, Math.round((100 - own) / own)) : n }));
+  } else facts.push(t("Reine Arbeitszeit ≈ {w} % – der Rest sind kurze Übergänge, in denen der Puls oben bleibt.", { w: workShare }));
   const hard = cfg.level === 3 ? "8–9" : cfg.level === 2 ? "7–8" : "6–7";
   const principles: Science["principles"] = [
     { title: t("Zirkeltraining mit Zufall"), text: t("Vier Farben = vier Bewegungsmuster. Während eine Muskelgruppe arbeitet, erholen sich die anderen – so bleibt die Technik sauber und der Puls trotzdem hoch. Kraft- und Ausdauerreiz in einem."), src: "Klika & Jordan 2013, ACSM Health Fit J 17(3):8–13" },
-    { title: t("Wirksam wie Intervalltraining"), text: t("Kurze, intensive Ganzkörper-Belastungen mit dem eigenen Körpergewicht verbessern Ausdauer und Kraftausdauer ähnlich wie klassisches Ausdauertraining – in weniger Zeit."), src: "McRae et al. 2012, Appl Physiol Nutr Metab 37:1124–1131" },
+    { title: t("Wirksam wie Intervalltraining"), text: t("Kurze, intensive Ganzkörper-Belastungen mit dem eigenen Körpergewicht verbessern die Ausdauer ähnlich wie klassisches Ausdauertraining – und zusätzlich die Kraftausdauer, in viel weniger Zeit."), src: "McRae et al. 2012, Appl Physiol Nutr Metab 37:1124–1131" },
     { title: t("Abwechslung hält dich dran"), text: t("Variation bei den Übungen steigert die Motivation, ohne den Trainingseffekt zu schmälern. Das Unvorhersehbare macht aus Pflicht ein Spiel."), src: "Baz-Valle et al. 2019, PLoS One 14:e0226989" },
     { title: t("Pausen nach Gefühl"), text: t("Du deckst die nächste Karte auf, wenn du bereit bist. Ziel-Anstrengung {r} von 10 – kurz vor Schluss sollte noch saubere Technik möglich sein.", { r: hard }) },
   ];
+  if (party) {
+    principles.push({ title: t("Zusammen hält man länger durch"), text: t("Mit Trainingspartner bleiben Menschen länger dran: In einer randomisierten Studie hielten Teilnehmende Unterarmstütz-Übungen mit einem etwas stärkeren Partner deutlich länger durch als allein – selbst wenn der Partner nur auf dem Bildschirm zu sehen war (Köhler-Effekt)."), src: "Feltz, Kerr & Irwin 2011, J Sport Exerc Psychol 33(4):506–526" });
+    if (party.mode === "abwechselnd") principles.push({ title: t("Eingebaute Pause"), text: n === 2 ? t("Während dein Partner seine Karte macht, erholst du dich – Arbeit und Pause wechseln etwa 1 : 1, ein klassisches Intervall-Verhältnis.") : t("Während die anderen ihre Karten machen, erholst du dich. Ab drei Personen wird die Pause lang – für mehr Dichte lieber „Alle gleichzeitig“ spielen.") });
+    else principles.push({ title: t("Jede Person auf ihrem Niveau"), text: t("Gleiche Karte, eigener Umfang: Über den Prozentwert macht jede Person so viele Wiederholungen, wie zu ihrem Niveau passt – so bleibt es für alle fordernd.") });
+  }
   if (cfg.fair) principles.push({ title: t("Faire Mischung"), text: t("Nie mehr als zwei Karten derselben Farbe hintereinander: Das verhindert, dass ein Muskel so stark ermüdet, dass die Technik leidet.") });
   if (cfg.faceRule === "spezial" || cfg.aceRule === "spezial") principles.push({ title: t("Spezialkarten"), text: t("Bildkarten bzw. Asse lösen eine Spezialübung aus – Spitzen im Spiel, wie Sprints im Intervalltraining.") });
   if (cfg.jokers) principles.push({ title: t("Joker"), text: cfg.jokerRule === "pause" ? t("Joker = 60 s Pause. Planbare Erholung mitten im Zufall.") : cfg.jokerRule === "bonus" ? t("Joker = Bonus-Aufgabe: eine harte Extra-Runde.") : t("Joker = freie Wahl: Du entscheidest, welche Farbe du nochmal spielst.") });
   const vol = est.perEx.filter((x) => x.unit === "Wdh.").map((x) => ({ x, ex: gById(x.exId) })).filter((y) => !!y.ex);
   if (vol.length) {
     const big = vol.sort((a, b) => b.x.amount - a.x.amount)[0];
-    facts.push(t("Größter Umfang: {n} {e} – das entspricht etwa {s} Sätzen à 15.", { n: Math.round(big.x.amount), e: getLang() === "en" ? big.ex!.en : big.ex!.de, s: Math.max(1, Math.round(big.x.amount / 15)) }));
+    const share = party?.mode === "abwechselnd" ? 1 / n : 1;
+    const amt = Math.round(big.x.amount * share);
+    facts.push(t(party ? "Größter Umfang für dich: {n} {e} – das entspricht etwa {s} Sätzen à 15." : "Größter Umfang: {n} {e} – das entspricht etwa {s} Sätzen à 15.", { n: amt, e: getLang() === "en" ? big.ex!.en : big.ex!.de, s: Math.max(1, Math.round(amt / 15)) }));
   }
   const honest = t("Ehrlich: Das Kartenspiel selbst wurde nie als eigenes Programm untersucht. Die Wirkung kommt aus den bekannten Bausteinen – Umfang, Dichte und Intensität. Deshalb rechnet Kineo beides vorab durch und passt die Wiederholungen an deine Zeit an.");
   const rpe = t("Zu leicht? Faktor erhöhen oder Bildkarten aufsteigend zählen. Zu schwer? Faktor senken oder nur 2–10 spielen.");

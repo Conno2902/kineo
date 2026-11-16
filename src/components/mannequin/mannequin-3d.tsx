@@ -268,7 +268,12 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       }
       if (ps.has("step")) { box(0.7, 0.165, 0.36, 0, 0.0825, 0.32); box(0.7, 0.165, 0.36, 0, 0.0825 + 0.165, 0.68); }
       if (ps.has("mat")) { const m = box(0.62, 0.012, 1.7, 0, 0.006, 0.05, matMat); m.castShadow = false; }
-      if (ps.has("roller")) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 32), bandMat); r.rotation.z = Math.PI / 2; r.position.set(0, 0.075, 0.42); r.castShadow = true; propGroup.add(r); }
+      const roller = (z: number) => { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 32), bandMat); r.rotation.z = Math.PI / 2; r.position.set(0, 0.075, z); r.castShadow = true; propGroup.add(r); };
+      if (ps.has("roller")) roller(0.42);
+      if (ps.has("rollerThigh")) roller(-0.22);
+      if (ps.has("rollerCalf")) roller(0.62);
+      if (ps.has("rollerBack")) roller(-0.35);
+      if (ps.has("rollerUnder")) roller(0);
       if (ps.has("dumbbells")) {
         for (const h of [rig.handL, rig.handR]) {
           const d = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.2, 20), jointMat); d.rotation.x = Math.PI / 2; d.position.set(0, -0.06, 0); h.add(d); handProps.push(d);
@@ -288,6 +293,17 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         const back = (x: number) => () => rig.chestMesh.localToWorld(new THREE.Vector3(x, 0.16, -0.13));
         band(handPoint(rig.handL), back(0.12)); band(handPoint(rig.handR), back(-0.12));
         band(back(0.12), back(-0.12));
+      }
+      // Schlingentrainer: Gurte vom Ankerpunkt zu Händen bzw. Füßen
+      const strap = (anchor: THREE.Vector3, a: () => THREE.Vector3, b: () => THREE.Vector3) => {
+        box(0.07, 0.07, 0.07, anchor.x, anchor.y, anchor.z); box(0.02, 0.4, 0.02, anchor.x, anchor.y + 0.22, anchor.z);
+        band(() => anchor.clone(), a); band(() => anchor.clone(), b);
+      };
+      if (ps.has("strapsHands")) strap(new THREE.Vector3(0, 2.35, 1.1), handPoint(rig.handL), handPoint(rig.handR));
+      if (ps.has("strapsBack")) strap(new THREE.Vector3(0, 2.35, -0.9), handPoint(rig.handL), handPoint(rig.handR));
+      if (ps.has("strapsFeet")) {
+        const foot = (a: THREE.Object3D) => () => a.localToWorld(new THREE.Vector3(0, -0.03, 0.02));
+        strap(new THREE.Vector3(0, 2.1, -0.95), foot(rig.joints.lAnkle), foot(rig.joints.rAnkle));
       }
       if (ps.has("anchorBand")) {
         const anchor = () => new THREE.Vector3(0, 1.3, 1.25);
@@ -354,8 +370,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     const camPos = new THREE.Vector3(2.3, 1.4, 2.6), camTarget = new THREE.Vector3(0, 0.9, 0);
     let camInit = false;
     function camGoal(v: View): [THREE.Vector3, THREE.Vector3] {
-      const ty = base === "sit" ? 0.78 : base === "quad" || base === "longsit" ? 0.38 : 0.98;
-      const tgt = new THREE.Vector3(0, ty, base === "quad" ? 0.1 : 0.08);
+      const ty = base === "sit" ? 0.78 : base === "quad" || base === "longsit" ? 0.38 : base === "floor" ? 0.34 : 0.98;
+      const tgt = new THREE.Vector3(0, ty, base === "quad" ? 0.1 : base === "floor" ? 0 : 0.08);
       switch (v) {
         case "front": return [new THREE.Vector3(0.15, ty + 0.2, 3.6), tgt];
         case "side": return [new THREE.Vector3(3.5, ty + 0.25, 0.35), tgt];
@@ -466,7 +482,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         for (let i = 0; i < PN; i++) { let y = pa.getY(i) + pspd[i] * dt; if (y > 2.6) y = 0; pa.setY(i, y); }
         pa.needsUpdate = true; particles.rotation.y += dt * 0.03;
       }
-      { const rp = new THREE.Vector3(); rig.root.getWorldPosition(rp); shadowBlob.position.x = rp.x; shadowBlob.position.z = rp.z + 0.03; const lift = Math.max(0, rp.y - 0.5); shadowBlob.scale.setScalar(base === "quad" || base === "longsit" ? 1.6 : 1 + lift * 0.2); }
+      { const rp = new THREE.Vector3(); rig.root.getWorldPosition(rp); shadowBlob.position.x = rp.x; shadowBlob.position.z = rp.z + 0.03; const lift = Math.max(0, rp.y - 0.5); shadowBlob.scale.setScalar(base === "quad" || base === "longsit" || base === "floor" ? 1.6 : 1 + lift * 0.2); }
       const [gp, gt] = camGoal(L.view ?? clip?.view ?? "three");
       if (orbit.on) {
         const cp = Math.cos(orbit.pitch);

@@ -1,5 +1,6 @@
 // Trainingsmodus: Ad-hoc-Workouts fürs Fitnessstudio – getrennt von den Bewegungspausen.
 // Gegliedert in Start (Empfehlung + Drei-Tipp-Konfigurator), Planen, Übungen und Verlauf; Durchführung im Fokus-Player.
+import { RpeScale } from "@/components/training/rpe-scale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type React from "react";
@@ -870,7 +871,7 @@ function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite, kg }: { 
             {prs.map((p) => <li key={p.exId} className="flex items-center gap-2"><Trophy className="size-4 text-primary" aria-hidden="true" />{t("Neue Bestleistung")}: {gName(gById(p.exId))} ({t("ca. {kg} kg Maximalkraft", { kg: Math.round(p.best) })})</li>)}
           </ul>
         )}
-        <Segmented label={t("Wie anstrengend war das Workout? (1–10)")} value={rpe} onChange={setRpe} options={[3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ value: n, label: String(n) }))} />
+        <RpeScale label={t("Wie anstrengend war das Workout? (1–10)")} value={rpe} onChange={setRpe} />
         <DialogFooter className="gap-2 sm:gap-2">
           <Button variant="ghost" onClick={onClose}>{t("Nicht speichern")}</Button>
           <Button variant="outline" disabled={fav} onClick={() => { onFavorite(); setFav(true); }}><Star aria-hidden="true" />{fav ? t("Als Favorit gespeichert") : t("Als Favorit speichern")}</Button>

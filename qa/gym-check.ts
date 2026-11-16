@@ -4,6 +4,7 @@ import { GEQUIP_LABEL, GYM, gById, type GEquip } from "../src/data/gym";
 import { generateWorkout, STRENGTH_FORMATS, HIIT_FORMATS, CORE_FORMATS, MOB_FORMATS, HYROX_MODES, estItem, type GymInput, type GGoal } from "../src/lib/gym-gen";
 import { defaultDeck, suggestPlan, proposeDeck, estimate, deckSpec, deckScience, shuffleDeck, pickCards, type DeckConfig, SUITS } from "../src/lib/gym-deck";
 import { BENCHMARKS, benchTasks, benchMissing, benchTotals, benchSpec } from "../src/lib/gym-bench";
+import { scoreboard, sessionFor, totals, type Party } from "../src/lib/gym-play";
 import { setLang } from "../src/i18n";
 
 const ALL = Object.keys(GEQUIP_LABEL) as GEquip[];
@@ -69,6 +70,43 @@ console.log("decks:", d, "est/target ratio min/median/max:", devs[0]?.toFixed(2)
   }
   console.log("fair shuffle max run:", maxRun);
   const sub = pickCards({ ...cfg, count: 20 }, 5); const bySuit: Record<string, number> = {}; for (const c of sub) bySuit[c.suit] = (bySuit[c.suit] ?? 0) + 1; console.log("subset 20 by suit:", bySuit);
+}
+
+// Mitspielen: Zeitschätzung, faire Reihenfolge, Anteile je Person
+{
+  let pc = 0; const pdev: number[] = [];
+  const parties: Party[] = [
+    { mode: "abwechselnd", players: [{ name: "", f: 1 }, { name: "Lisa", f: 0.75 }] },
+    { mode: "abwechselnd", players: [{ name: "", f: 1 }, { name: "A", f: 1 }, { name: "B", f: 1.25 }] },
+    { mode: "abwechselnd", players: [{ name: "", f: 1 }, { name: "A", f: 0.5 }, { name: "B", f: 1 }, { name: "C", f: 1.5 }] },
+    { mode: "gemeinsam", players: [{ name: "", f: 1 }, { name: "Max", f: 1.5 }] },
+    { mode: "gemeinsam", players: [{ name: "", f: 1 }, { name: "A", f: 0.5 }, { name: "B", f: 0.75 }, { name: "C", f: 1 }] },
+  ];
+  for (const party of parties) for (const minutes of [15, 30, 45]) for (const jokers of [0, 2] as const) for (const jokerRule of ["pause", "bonus", "wahl"] as const) for (const level of [1, 2, 3] as const) {
+    try {
+      let cfg: DeckConfig = defaultDeck({ minutes, jokers, jokerRule, level, party, countAuto: true, auto: true });
+      cfg = { ...cfg, plan: suggestPlan(cfg, { exclusions: [], sessions: [], seed: minutes }) };
+      cfg = { ...cfg, ...proposeDeck(cfg) };
+      const est = estimate(cfg);
+      pdev.push(est.sec / 60 / minutes);
+      if (Math.abs(est.sec / 60 - minutes) / minutes > 0.3) fail(`party est ${(est.sec / 60).toFixed(1)} vs ${minutes} (${party.mode}${party.players.length} cards=${est.cards} mult=${cfg.mult})`);
+      const spec = deckSpec(cfg, 99);
+      if (!spec.party || !spec.title.includes(String(spec.tasks.length))) fail("party spec meta");
+      if (party.mode === "abwechselnd") {
+        const per = party.players.map((_, i) => spec.tasks.filter((x) => x.who === i).length);
+        if (Math.max(...per) - Math.min(...per) > 1) fail(`turns unbalanced ${per}`);
+        if (spec.tasks.some((x) => x.card?.suit === "joker" && x.who !== -1)) fail("joker not for all");
+      } else if (spec.tasks.some((x) => x.who !== undefined)) fail("gemeinsam has who");
+      const done: Record<number, number> = {}; spec.tasks.forEach((x, k) => { if (k % 3 !== 2) done[k] = x.amount; });
+      const board = scoreboard(spec, done);
+      board.forEach((b) => { const reps = totals(spec, done, undefined, b.i).filter((x) => x.unit === "Wdh.").reduce((a, x) => a + x.amount, 0); if (reps !== b.reps) fail(`board reps ${b.reps} != totals ${reps}`); });
+      const own = sessionFor(spec, 600, done, undefined, 7, 100).items.reduce((a, it) => a + it.sets.reduce((q, st) => q + (st.reps ?? 0), 0), 0);
+      if (party.mode === "abwechselnd" && own > board[0].reps * 1.2 + 20) fail(`session logs more than own share ${own} > ${board[0].reps}`);
+      pc++;
+    } catch (e) { fail(`party THROW ${party.mode}${party.players.length}: ${(e as Error).message}`); }
+  }
+  pdev.sort((a, b) => a - b);
+  console.log("party decks:", pc, "est/target min/median/max:", pdev[0]?.toFixed(2), pdev[pdev.length >> 1]?.toFixed(2), pdev[pdev.length - 1]?.toFixed(2));
 }
 // Bench
 let b = 0;

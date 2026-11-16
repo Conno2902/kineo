@@ -1,7 +1,7 @@
-// Kartenspiel zusammenstellen – geführt in fünf Schritten: Ausrüstung → Zeit & Niveau → Karten → Übungen → Vorschlag.
+// Kartenspiel zusammenstellen – geführt in fünf Schritten: Wer & womit (allein oder mit Mitspielern, Geräte) → Zeit & Niveau → Karten → Übungen → Vorschlag.
 // Jede Änderung rechnet den Vorschlag (Übungen, Kartenzahl, Wiederholungen pro Punkt) sofort neu.
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Check, Dumbbell, Repeat, Search, Shuffle, Sparkles, Timer } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, Dumbbell, Repeat, Search, Shuffle, Sparkles, Timer, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -16,14 +16,15 @@ import { GEQUIP_LABEL, GYM, PATTERN_LABEL, gById, type GEquip, type GymEx } from
 import type { Tag } from "@/data/movelet";
 import {
   DECK_FOCUS_LABEL, DECK_LEVEL_LABEL, DECK_TOOLS, RANKS, SUITS, SUIT_SYMBOL, deckOk, deckScience, defaultDeck, estimate, fitMult, fullSet, perDefault, points, proposeDeck,
-  rankLabel, suggestExtra, suggestPlan, suitName, kgHint, type DeckConfig, type DeckFocus, type DeckLevel, type Rank, type Suit, type SuitPlan,
+  partyOf, rankLabel, suggestExtra, suggestPlan, suitName, kgHint, type DeckConfig, type DeckFocus, type DeckLevel, type Rank, type Suit, type SuitPlan,
 } from "@/lib/gym-deck";
 import type { GymStore } from "@/lib/gym-store";
+import { PLAYER_COLORS, type PartyMode, type Player } from "@/lib/gym-play";
 import { t, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 const L = () => (getLang() === "en" ? 1 : 0);
-const STEPS = ["Ausrüstung", "Zeit & Niveau", "Karten", "Übungen", "Vorschlag"] as const;
+const STEPS = ["Wer & womit", "Zeit & Niveau", "Karten", "Übungen", "Vorschlag"] as const;
 const num = (v: number) => v.toLocaleString(getLang() === "en" ? "en-GB" : "de-DE", { maximumFractionDigits: 2 });
 
 export function DeckWizard({ open, onOpenChange, gym, exclusions, experience, onStart }: {
@@ -39,11 +40,21 @@ export function DeckWizard({ open, onOpenChange, gym, exclusions, experience, on
     return { ...c, plan, special, bonus };
   };
   const [cfg, setCfg] = useState<DeckConfig>(() => {
-    if (gym.deck) return { ...defaultDeck(), ...gym.deck };
+    if (gym.deck) {
+      const c = { ...defaultDeck(), ...gym.deck };
+      const stale = SUITS.some((s) => { const g = gById(c.plan[s]?.exId ?? ""); return !g || !deckOk(g, c, ctx); });
+      return stale ? withPlan(c) : c;
+    }
     const tools = DECK_TOOLS.filter((q) => gym.prefs.equipment.includes(q));
     return withPlan(defaultDeck({ level: experience, tools: tools.length ? tools : ["kurzhantel"], useTools: false }));
   });
   const [countAuto, setCountAuto] = useState(() => gym.deck?.countAuto ?? true);
+  /** Bis zu vier Mitspieler – Namen und Umfang bleiben erhalten, auch wenn man die Zahl kurz ändert. */
+  const [roster, setRoster] = useState<Player[]>(() => [0, 1, 2, 3].map((i) => gym.deck?.party?.players[i] ?? { name: "", f: 1 }));
+  const nPlayers = cfg.party?.players.length ?? 1;
+  const mode: PartyMode = cfg.party?.mode ?? "abwechselnd";
+  const setParty = (n: number, m: PartyMode = mode, r: Player[] = roster) => set({ party: { mode: m, players: r.slice(0, n).map((p, i) => (i === 0 ? { name: "", f: 1 } : p)) } });
+  const editPlayer = (i: number, p: Partial<Player>) => { const r = roster.map((x, k) => (k === i ? { ...x, ...p } : x)); setRoster(r); setParty(nPlayers, mode, r); };
   const [step, setStep] = useState(0);
   const [pickFor, setPickFor] = useState<Suit | "special" | "bonus" | null>(null);
   const [replanned, setReplanned] = useState(false);
@@ -90,7 +101,7 @@ export function DeckWizard({ open, onOpenChange, gym, exclusions, experience, on
             <p className="text-xs text-foreground/75">{PATTERN_LABEL[ex.pattern][L()]} · {ex.equip.map((q) => GEQUIP_LABEL[q][L()]).join(", ")}</p>
             {key !== "special" && key !== "bonus" && <p className="mt-0.5 text-xs tabular-nums text-foreground/80">{t("Karte {lo}: {a} {u} · Karte {hi}: {b} {u}", { lo: rankLabel(lo), hi: rankLabel(hi), a: amountOf(sp, lo), b: amountOf(sp, hi), u: unitOf(sp) })}</p>}
           </div>
-          <Button variant="outline" size="sm" className="shrink-0" onClick={() => setPickFor(key)}><Repeat aria-hidden="true" />{t("Tauschen")}</Button>
+          <Button variant="outline" size="sm" className="shrink-0 max-sm:size-9 max-sm:p-0" onClick={() => setPickFor(key)}><Repeat aria-hidden="true" /><span className="max-sm:sr-only">{t("Tauschen")}</span><span className="sr-only">: {gName(ex)}</span></Button>
         </div>
         <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
           <Segmented label={time ? t("Sekunden pro Kartenpunkt") : t("Wiederholungen pro Kartenpunkt")} value={sp.per}
@@ -130,6 +141,38 @@ export function DeckWizard({ open, onOpenChange, gym, exclusions, experience, on
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
           {step === 0 && (
             <section aria-labelledby="dk-s1" className="space-y-4">
+              <div className="space-y-3">
+                <h3 id="dk-s0" className="flex items-center gap-2 text-lg font-semibold"><Users className="size-5 text-primary" aria-hidden="true" />{t("Wer spielt mit?")}</h3>
+                <Segmented label={t("Personen")} hideLabel value={nPlayers} onChange={(n: number) => setParty(n)}
+                  options={[1, 2, 3, 4].map((n) => ({ value: n, label: t(n === 1 ? "Allein" : n === 2 ? "Zu zweit" : n === 3 ? "Zu dritt" : "Zu viert") }))} />
+                {nPlayers > 1 && (
+                  <>
+                    <Segmented label={t("Spielweise")} value={mode} onChange={(m: PartyMode) => setParty(nPlayers, m)}
+                      options={[{ value: "abwechselnd" as PartyMode, label: t("Reihum") }, { value: "gemeinsam" as PartyMode, label: t("Alle gleichzeitig") }]} />
+                    <p className="-mt-2 text-xs text-foreground/75">{mode === "abwechselnd"
+                      ? t("Ihr deckt reihum auf: Wer dran ist, macht die Karte – die anderen erholen sich. Joker gelten für alle.")
+                      : t("Alle machen jede Karte gleichzeitig – jede Person mit ihrem eigenen Umfang.")}</p>
+                    <ul className="space-y-2" aria-label={t("Mitspieler")}>
+                      {roster.slice(0, nPlayers).map((p, i) => (
+                        <li key={i} className="rounded-2xl border border-line bg-sunken/60 p-3">
+                          <div className="flex items-center gap-2.5">
+                            <span className="size-3 shrink-0 rounded-full" style={{ background: PLAYER_COLORS[i] }} aria-hidden="true" />
+                            {i === 0
+                              ? <p className="min-w-0 text-sm"><span className="font-semibold">{t("Du")}</span><span className="block text-xs text-foreground/70">{t("Umfang 100 % – das Deck ist auf dich abgestimmt.")}</span></p>
+                              : <Input value={p.name} maxLength={16} onChange={(e) => editPlayer(i, { name: e.target.value })} placeholder={t("Person {n}", { n: i + 1 })} aria-label={t("Name von Person {n}", { n: i + 1 })} className="h-10 min-w-0 flex-1" />}
+                          </div>
+                          {i > 0 && (
+                            <div className="mt-2">
+                              <Segmented label={t("Umfang im Vergleich zu dir")} value={p.f} onChange={(f: number) => editPlayer(i, { f })}
+                                options={[0.5, 0.75, 1, 1.25, 1.5].map((f) => ({ value: f, label: `${Math.round(f * 100)} %` }))} />
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
               <h3 id="dk-s1" className="text-lg font-semibold">{t("Womit trainierst du?")}</h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {[{ v: false, title: t("Ohne Geräte"), desc: t("Nur Körpergewicht – überall spielbar, auch zu Hause oder im Hotel."), icon: Sparkles },
@@ -248,11 +291,12 @@ export function DeckWizard({ open, onOpenChange, gym, exclusions, experience, on
               </div>
               <table className="w-full text-sm">
                 <caption className="sr-only">{t("Übungen und Umfang je Farbe")}</caption>
-                <thead><tr className="text-left text-xs text-foreground/70"><th scope="col" className="pb-1 font-medium">{t("Farbe")}</th><th scope="col" className="pb-1 font-medium">{t("Übung")}</th><th scope="col" className="pb-1 text-right font-medium">{t("je Karte")}</th><th scope="col" className="pb-1 text-right font-medium">{t("gesamt")}</th></tr></thead>
+                <thead><tr className="text-left text-xs text-foreground/70"><th scope="col" className="pb-1 font-medium">{t("Farbe")}</th><th scope="col" className="pb-1 font-medium">{t("Übung")}</th><th scope="col" className="pb-1 text-right font-medium">{t("je Karte")}</th><th scope="col" className="pb-1 text-right font-medium">{partyOf(eff) ? t("für dich") : t("gesamt")}</th></tr></thead>
                 <tbody className="divide-y divide-line">
                   {eff.suits.map((s) => {
                     const sp = eff.plan[s]; const ex = gById(sp.exId);
-                    const tot = est.perEx.find((x) => x.suit === s && x.exId === sp.exId)?.amount ?? 0;
+                    const share = partyOf(eff)?.mode === "abwechselnd" ? 1 / nPlayers : 1;
+                    const tot = (est.perEx.find((x) => x.suit === s && x.exId === sp.exId)?.amount ?? 0) * share;
                     return (
                       <tr key={s}>
                         <td className="py-2 text-xl" style={{ color: s === "herz" || s === "karo" ? "#ff5a63" : undefined }}><span aria-hidden="true">{SUIT_SYMBOL[s]}</span><span className="sr-only">{suitName(s)}</span></td>

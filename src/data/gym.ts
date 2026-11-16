@@ -461,12 +461,23 @@ const CLIP_FOR: Record<string, string> = {
   "G-37": "EX-050", "G-38": "EX-050", "G-39": "GX-01", "G-40": "GX-01", "G-41": "EX-028", "G-42": "EX-028", "G-43": "EX-003", "G-45": "EX-054",
   "G-46": "EX-048", "G-48": "EX-054", "G-49": "EX-059", "G-50": "EX-059", "G-53": "EX-025", "G-54": "GX-05", "G-55": "EX-063", "G-57": "GX-06",
   "G-58": "EX-025", "G-59": "EX-090", "G-63": "EX-090", "G-110": "EX-025",
+  // Runde 16.11.: eigene Boden-, Rollen- und TRX-Clips für die neuen Übungen
+  "G-184": "GX-39", "G-186": "GX-39", "G-187": "GX-39", "G-188": "GX-39", "G-201": "GX-39", "G-189": "GX-40", "G-190": "GX-40", "G-195": "GX-40", "G-200": "GX-40",
+  "G-191": "GX-41", "G-192": "GX-41", "G-197": "GX-41", "G-203": "GX-41", "G-193": "GX-42", "G-194": "GX-43", "G-202": "GX-43", "G-196": "GX-24",
+  "G-226": "GX-12", "G-229": "GX-10", "G-237": "GX-19", "G-253": "GX-12", "G-254": "GX-12", "G-255": "GX-15", "G-256": "GX-26", "G-257": "GX-11", "G-258": "GX-18",
+  "G-259": "GX-16", "G-260": "GX-10", "G-261": "GX-15", "G-262": "GX-18", "G-263": "GX-16", "G-264": "GX-24", "G-265": "GX-22", "G-266": "EX-043", "G-267": "GX-20",
+  "G-268": "GX-14", "G-269": "GX-17", "G-270": "GX-11", "G-271": "GX-10", "G-272": "GX-25", "G-273": "GX-19", "G-274": "GX-10", "G-275": "GX-21", "G-276": "GX-23",
+  "G-277": "GX-19", "G-278": "GX-13", "G-279": "GX-19", "G-280": "GX-28",
+  "G-284": "EX-043", "G-285": "GX-37", "G-286": "GX-23", "G-287": "GX-28", "G-288": "GX-27", "G-291": "GX-28", "G-292": "GX-30", "G-293": "GX-30", "G-294": "GX-31",
+  "G-295": "GX-32", "G-296": "GX-27", "G-297": "EX-034", "G-298": "GX-33", "G-299": "GX-28", "G-302": "GX-31", "G-305": "GX-34", "G-306": "GX-35", "G-307": "GX-36", "G-308": "GX-38",
 };
 const PATTERN_CLIP: Record<Pattern, string> = {
   knie: "EX-004", huefte: "EX-096", ausfall: "EX-052", druck_h: "EX-048", druck_v: "EX-049", zug_v: "EX-099", zug_h: "GX-02",
   arm_bi: "EX-050", arm_tri: "GX-01", schulter: "EX-028", wade: "EX-003", core: "EX-054", tragen: "EX-097", kondition: "EX-087", mobil: "EX-035",
 };
 export const visualClip = (ex: GymEx) => CLIP_FOR[ex.id] ?? ex.clip ?? PATTERN_CLIP[ex.pattern];
+/** Eigener, passender Clip (auch für Boden- und Mattenübungen) – dann darf die 3D-Figur statt der Muskelkarte erscheinen. */
+export const dedicatedClip = (ex: GymEx) => !!CLIP_FOR[ex.id];
 
 /** Schritt-für-Schritt je Bewegungsmuster (Ausgangsstellung · Ausführung · Rückweg), [de, en]. */
 export const PATTERN_STEPS: Record<Pattern, [string, string][]> = {

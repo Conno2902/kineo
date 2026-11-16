@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
+import { t } from "@/i18n";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,7 +67,7 @@ export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => settle(false)}>
-              {pending?.cancelLabel ?? "Cancel"}
+              {pending?.cancelLabel ?? t("Abbrechen")}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => settle(true)}
@@ -75,7 +76,7 @@ export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
                   "bg-destructive text-destructive-foreground hover:bg-destructive/90",
               )}
             >
-              {pending?.confirmLabel ?? "Confirm"}
+              {pending?.confirmLabel ?? t("Bestätigen")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

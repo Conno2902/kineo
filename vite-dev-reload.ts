@@ -25,6 +25,9 @@ const BROWSER_ERRORS_LOG = ".browser-errors.log";
 const BROWSER_ERRORS_SEQ = ".browser-errors.seq";
 const BROWSER_ERRORS_LOG_CAP_BYTES = 64 * 1024;
 
+const RELOAD_FULL_PATH = "/__dev/reload-full";
+const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
 // The iframe's document URL carries the stateless 24 h KIND_APP_DEV bearer
 // token (/v1/preview/{token}/dev/...), and browser error reports embed it via
 // location.href, error.filename and stack-frame URLs. .browser-errors.log is
@@ -930,6 +933,48 @@ export default function devReload(
       server.middlewares.use(CONSOLE_PATH, consoleHandler);
       if (prefixedConsolePath !== CONSOLE_PATH) {
         server.middlewares.use(prefixedConsolePath, consoleHandler);
+      }
+
+      // The orchestrator's Rayfin supervisor POSTs here after rayfin-local
+      // applies a schema change, so the preview refetches against the new
+      // backend. Nothing under the app's source changed, so the watcher never
+      // flushes on its own. Only a loopback peer may ask: the supervisor runs
+      // in this container, and nothing else needs to reload every preview.
+      const prefixedReloadFullPath = `${base}${RELOAD_FULL_PATH}`;
+      const reloadFullHandler = (req: any, res: any) => {
+        if (req.method !== "POST") {
+          res.writeHead(405, { Allow: "POST" });
+          res.end();
+          return;
+        }
+        if (!LOOPBACK_PEERS.has(String(req.socket?.remoteAddress ?? ""))) {
+          res.writeHead(403);
+          res.end();
+          return;
+        }
+        // Vite's own full-reload goes to its browser socket (and, through the
+        // patched send, out as an `hmr-full-reload` frame). The preview runs
+        // with that socket off, and the SSE client reloads only on a
+        // non-cssOnly `build-end`, so emit one of those as well.
+        try {
+          server?.ws.send({ type: "full-reload", path: "*" });
+        } catch {}
+        version++;
+        broadcast({
+          type: "build-end",
+          time: Date.now(),
+          version,
+          cssOnly: false,
+          files: [],
+          changed: { css: [], other: [] },
+          durationMs: 0,
+        });
+        res.writeHead(204);
+        res.end();
+      };
+      server.middlewares.use(RELOAD_FULL_PATH, reloadFullHandler);
+      if (prefixedReloadFullPath !== RELOAD_FULL_PATH) {
+        server.middlewares.use(prefixedReloadFullPath, reloadFullHandler);
       }
 
       const queueChange = (file: string): void => {
