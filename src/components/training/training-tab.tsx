@@ -6,14 +6,12 @@ import { createPortal } from "react-dom";
 import type React from "react";
 import { toast } from "sonner";
 import {
-  Activity, ArrowLeft, ArrowRight, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
+  Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
   HeartPulse,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Eyebrow, Panel, Segmented } from "@/components/movelet-ui";
+import { Eyebrow, Panel } from "@/components/movelet-ui";
 import { ExerciseDetail, ExercisePhoto, GymLibrary } from "@/components/training/exercise-visual";
 import { MuscleExplorer } from "@/components/training/gym-extras";
 import { FocusPlayer } from "@/components/training/focus-player";
@@ -39,19 +37,17 @@ import { WeightPanel } from "@/components/training/weight-panel";
 import { rememberProfileSex } from "@/lib/figure";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
-import { ALL_GEQUIP, GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
+import { GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
-  alternatives, muscleWorkout, CORE_FORMATS, MOB_FORMATS, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, HIIT_FORMATS, HYROX_MODES, sixpackStatus, STRENGTH_FORMATS, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
+  alternatives, muscleWorkout, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, sixpackStatus, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
   type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout, type WItem,
 } from "@/lib/gym-gen";
 
 import { EQUIP_V2, EQUIP_V3, GYM_DEFAULT, type AbsHard, type AbsPrefs, type GymPrefs, type GymStore } from "@/lib/gym-store";
-import { AbsOptions } from "@/components/training/abs-options";
-import { GamesHub, QuickStart, type QuickFormat } from "@/components/training/games-hub";
-import { EquipmentBar, EquipmentSheet } from "@/components/training/equipment-sheet";
+import { GamesHub } from "@/components/training/games-hub";
 import { GameWizard } from "@/components/training/game-wizard";
 import { DeathBy } from "@/components/training/deathby";
-import { StepRail, SummaryChips } from "@/components/training/game-setup";
+import { WorkoutBuilder } from "@/components/training/workout-builder";
 import { gameSpec, type GameConfig, type GameKind } from "@/lib/gym-games";
 import { DeckWizard } from "@/components/training/deck-wizard";
 import { BenchPicker } from "@/components/training/bench-picker";
@@ -72,8 +68,6 @@ const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string }[] = [
   { id: "core", icon: Shield, desc: "Sixpack-Programm & Stabilität", glow: "linear-gradient(135deg,#34d399,#0ea5e9)" },
   { id: "mobil", icon: PersonStanding, desc: "Beweglichkeit & Dehnen", glow: "linear-gradient(135deg,#a3e635,#14b8a6)" },
 ];
-
-const BUILDER_STEPS = [{ label: "Ziel", icon: Trophy }, { label: "Zeit & Härte", icon: Timer }, { label: "Feinschliff", icon: SlidersHorizontal }];
 
 export type TrainSub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
 type Sub = TrainSub;
@@ -131,7 +125,6 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   useEffect(() => { const h = () => setMeOpen(true); window.addEventListener("kineo:about-me", h); return () => window.removeEventListener("kineo:about-me", h); }, []);
   const [healthOpen, setHealthOpen] = useState(false);
   /** Geräte-Blatt „Dein Studio heute“, Baukasten (Schritt), Würfel/Glücksrad und „Death by …“. */
-  const [eqOpen, setEqOpen] = useState(false);
   const [builder, setBuilder] = useState<number | null>(null);
   const [gameOpen, setGameOpen] = useState<GameKind | null>(null);
   const [deathOpen, setDeathOpen] = useState(false);
@@ -183,7 +176,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const setAbs = (p: Partial<AbsPrefs>) => setPrefs({ abs: { ...abs, ...p } });
   const absHard: AbsHard = abs.hard ?? "fordernd";
   const absMinutes = abs.minutes ?? 20;
-  const build = (over?: { goal?: GGoal; variant?: string; focus?: GFocus; minutes?: number; equipment?: GEquip[] }) => {
+  const build = (over?: { goal?: GGoal; variant?: string; focus?: GFocus; minutes?: number; equipment?: GEquip[]; seed?: number }) => {
     const eqNow = over?.equipment ?? prefs.equipment;
     const focus: GFocus = over?.focus ?? (prefs.focus === "auto" ? sugg.focus : prefs.focus);
     const g0 = over?.goal ?? goal;
@@ -196,13 +189,13 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       const lvl = abs.level ? abs.level : undefined;
       return adjust(generateWorkout({ goal: "core", focus, variant: "sixpack", minutes: over?.minutes ?? absMinutes, intensity: inten, extreme: absHard === "extrem" && inten === "hart",
         level: lvl ?? experience, absLevel: lvl, mat, equipment: mat ? (abs.tools ?? ["kurzhantel"]) : eqNow, exclusions, skip: prefs.skip, sessions: gym.sessions,
-        seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv }));
+        seed: over?.seed ?? Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv }));
     }
     const pref = over?.variant ?? prefs.variants?.[over?.goal ?? goal] ?? "auto";
     // Im Hyrox-Block bestimmt die Phase die Trainingsart, solange „Abwechselnd“ gewählt ist
     const variant = goal === "hyrox" && pref === "auto" && phase?.hyroxVariant && !(restricted && phase.hyroxVariant === "simulation") ? phase.hyroxVariant : pref;
     return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: over?.minutes ?? prefs.minutes, intensity: effIntensity, level: experience,
-      equipment: eqNow, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
+      equipment: eqNow, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: over?.seed ?? Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
   };
   const needHealth = () => { if (!gym.health) { setHealthOpen(true); return true; } return false; };
   const create = () => { if (needHealth()) return; setPreview(build()); };
@@ -229,15 +222,12 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const startDeck = (cfg: DeckConfig) => { setGym((g) => ({ ...g, deck: cfg })); startPlay(deckSpec(cfg)); };
   const openDeck = () => { if (!needHealth()) setDeckOpen(true); };
   const openBench = () => { if (!needHealth()) setBenchOpen(true); };
-  /** Schnellstart: fehlende Geräte (nach Rückfrage) in „Dein Studio heute“ übernehmen und sofort damit planen. */
-  const startFormat = (f: QuickFormat, add?: GEquip[]) => {
-    const eq = add?.length ? [...new Set([...prefs.equipment, ...add])] : undefined;
-    if (eq) setPrefs({ equipment: eq });
-    startSlot({ goal: f.goal, variant: f.variant, minutes: f.minutes, equipment: eq });
-  };
   const startGame = (cfg: GameConfig) => { setGym((g) => ({ ...g, games: { ...g.games, [cfg.kind]: cfg } })); startPlay(gameSpec(cfg)); setGameOpen(null); };
   /** Geführter Baukasten „Workout nach Ziel“: Ziel übernehmen, mit Schritt „Zeit & Härte“ öffnen. */
-  const openBuilder = (g: GGoal) => { setPrefs({ goal: g }); setBuilder(1); };
+  const openBuilder = (g: GGoal) => { setPrefs({ goal: g }); setBuilder(0); };
+  const isAbs = goal === "core" && ["auto", "sixpack"].includes(prefs.variants?.core ?? "auto");
+  const lastSetup = [t(GOAL_LABEL[goal]), (prefs.variants?.[goal] ?? "auto") === "auto" ? "" : t(VARIANT_LABEL[prefs.variants![goal]!] ?? ""), `${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`,
+    isAbs && abs.mat !== false ? t("Matte") : t("{n} Geräte", { n: prefs.equipment.filter((q) => q !== "koerper").length })].filter(Boolean).join(" · ");
   const createFromBuilder = () => { if (needHealth()) return; setBuilder(null); setPreview(build()); };
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
   const saveWorkout = (w: Workout) => {
@@ -248,7 +238,6 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   /** Heute dran: nächste Einheit aus dem Wochenplan des Coaches, sonst die Empfehlung aus deinen Einstellungen. */
   const nextSlot = coachRes.next;
   const buildToday = () => (nextSlot ? (() => { const g = safeGoal(nextSlot.goal); return build({ goal: g, focus: nextSlot.focus, variant: g === nextSlot.goal ? nextSlot.variant : undefined, minutes: nextSlot.minutes }); })() : build());
-  const isAbs = goal === "core" && (prefs.variants?.core ?? "auto") !== "zirkel" && (prefs.variants?.core ?? "auto") !== "saetze";
   const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`;
 
   const todayPlan = nextSlot
@@ -328,14 +317,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             {!gym.health && <p className="mt-2 text-xs text-foreground/75">{t("Vor dem ersten Training fragt Kineo einmalig 7 kurze Gesundheitsfragen.")}</p>}
           </div>
 
-          {/* Dein Studio heute: EINE Stelle für die Geräte – gilt für alles darunter */}
-          <EquipmentBar equipment={prefs.equipment} onEdit={() => setEqOpen(true)} />
-
-          {/* Nach Ziel trainieren: Ziel antippen → geführter Baukasten (Zeit & Härte → Feinschliff) */}
+          {/* Eigenes Workout: Ziel antippen → geführter Baukasten (Ziel & Format → Zeit & Härte → Geräte → Feinschliff) */}
           <section aria-labelledby="goal-h" className="space-y-3" data-tour="tr-config">
             <div>
-              <h2 id="goal-h" className="mv-section-title">{t("Workout nach Ziel")}</h2>
-              <p className="text-sm text-foreground/75">{t("Ziel antippen – Kineo fragt kurz nach Zeit und Härte und stellt das Workout passend zu deinen Geräten zusammen.")}</p>
+              <h2 id="goal-h" className="mv-section-title">{t("Eigenes Workout")}</h2>
+              <p className="text-sm text-foreground/75">{t("Ziel antippen – Zeit, Härte und Geräte auf einer Seite. Alles ist vorbelegt.")}</p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
               {GOALS.map((g) => {
@@ -353,13 +339,19 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                 );
               })}
             </div>
+            {/* Letzte Einstellung: mit einem Tipp wieder erstellen oder anpassen */}
+            <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sunken/60 px-3 py-2.5 sm:flex-row sm:items-center">
+              <span className="min-w-0 flex-1 text-sm"><span className="block text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Deine letzte Einstellung")}</span>
+                <span className="block font-medium sm:truncate">{lastSetup}</span></span>
+              <span className="grid grid-cols-2 gap-2 sm:flex">
+              <Button variant="outline" size="sm" className="h-10" onClick={() => setBuilder(0)}><SlidersHorizontal aria-hidden="true" />{t("Anpassen")}</Button>
+              <Button size="sm" className="h-10" onClick={createFromBuilder}><Sparkles aria-hidden="true" />{t("So erstellen")}</Button>
+              </span>
+            </div>
           </section>
 
           {/* Spiele & Challenges */}
           <GamesHub onDeck={openDeck} onBench={openBench} onGame={(k) => { if (!needHealth()) setGameOpen(k); }} onDeathBy={() => { if (!needHealth()) setDeathOpen(true); }} restricted={restricted} sessions={gym.sessions} />
-
-          {/* Schnellstart-Formate – fehlende Geräte werden erfragt statt gesperrt */}
-          <QuickStart onFormat={startFormat} equipment={prefs.equipment} restricted={restricted} />
 
           {/* Zuletzt & Favoriten */}
           {(gym.last || (gym.saved ?? []).length > 0) && (
@@ -430,107 +422,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           {mine && <StudioSettings gym={gym} setGym={setGym} />}
         </SheetContent>
       </Sheet>
-      {/* Workout nach Ziel – geführter Baukasten in drei Schritten (alles vorbelegt, „Workout erstellen“ jederzeit) */}
-      <Sheet open={builder != null} onOpenChange={(v) => { if (!v) setBuilder(null); }}>
-        <SheetContent side="bottom" className="no-scrollbar mv-train flex max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-t-3xl p-0 md:mx-auto md:max-w-3xl">
-          <SheetHeader className="border-b border-line px-4 pb-2 pt-4">
-            <SheetTitle className="text-xl">{t("Workout nach Ziel")}</SheetTitle>
-            <SheetDescription>{t("Drei kurze Schritte – alles ist sinnvoll vorbelegt, du kannst jederzeit erstellen.")}</SheetDescription>
-            <StepRail steps={BUILDER_STEPS} step={builder ?? 0} onStep={setBuilder} />
-          </SheetHeader>
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
-            {builder === 0 && (
-              <section aria-labelledby="bd-goal" className="space-y-3">
-                <h3 id="bd-goal" className="text-lg font-semibold">{t("Was trainierst du?")}</h3>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {GOALS.map((g) => {
-                    const dis = restricted && (g.id === "hiit" || g.id === "hyrox");
-                    const on = prefs.goal === g.id;
-                    return (
-                      <button key={g.id} type="button" disabled={dis} aria-pressed={on} onClick={() => { setPrefs({ goal: g.id }); setBuilder(1); }}
-                        className={cn("mv-press flex items-center gap-2.5 rounded-2xl border px-2.5 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40",
-                          on ? "border-primary bg-primary/10 shadow-[0_0_24px_-10px_var(--primary)]" : "border-line bg-sunken")}>
-                        <span className="grid size-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: g.glow }} aria-hidden="true"><g.icon className="size-5" /></span>
-                        <span className="min-w-0"><span className="block text-sm font-semibold leading-tight">{t(GOAL_LABEL[g.id])}</span><span className="block text-[11px] leading-snug text-foreground/70">{t(g.desc)}</span></span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            {builder === 1 && (
-              <section aria-labelledby="bd-time" className="space-y-4">
-                <h3 id="bd-time" className="flex items-center gap-2 text-lg font-semibold"><span className="grid size-8 place-items-center rounded-xl text-white" style={{ background: GOALS.find((g) => g.id === goal)?.glow }} aria-hidden="true"><Timer className="size-4" /></span>{t("Wie viel Zeit hast du?")}</h3>
-                <div className={cn("grid gap-1.5", isAbs ? "grid-cols-5" : "grid-cols-4 sm:grid-cols-7")}>
-                  {(isAbs ? [10, 15, 20, 30, 45] : [20, 30, 45, 60, 75, 90, 120]).map((m) => {
-                    const on = (isAbs ? absMinutes : prefs.minutes) === m;
-                    return (
-                      <button key={m} type="button" aria-pressed={on} onClick={() => (isAbs ? setAbs({ minutes: m }) : setPrefs({ minutes: m }))}
-                        className={cn("mv-press flex h-12 flex-col items-center justify-center rounded-xl border text-base font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-ring", on ? "border-primary bg-primary text-primary-foreground" : "border-line bg-sunken")}>
-                        {m}<span className={cn("text-[10px] font-normal", on ? "text-primary-foreground/80" : "text-foreground/60")}>{t("Min")}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {!isAbs && (
-                  <div>
-                    <Segmented label={t("Intensität")} value={restricted ? "locker" : prefs.intensity} onChange={(v) => { if (!restricted) setPrefs({ intensity: v }); }}
-                      options={[{ value: "locker", label: t("Locker") }, { value: "normal", label: t("Normal") }, { value: "hart", label: t("Hart") }]} />
-                    <p className="mt-1.5 text-xs text-foreground/75">{t(prefs.intensity === "locker" ? "Mehr Reserve, längere Pausen – gut an müden Tagen." : prefs.intensity === "hart" ? "Nah an der Grenze, kürzere Pausen." : "Fordernd mit 1–3 Wiederholungen Reserve.")}{readyEff ? ` ${t("Deine Tagesform fließt automatisch mit ein.")}` : ""}</p>
-                  </div>
-                )}
-                {goal === "mobil" && <p className="rounded-xl border border-line bg-sunken px-3 py-2 text-xs text-foreground/80">{t("Mobility diese Woche: {n} · Ziel 2–3×. Fortschritte zeigen sich nach etwa 4–6 Wochen.", { n: mobWeek })}</p>}
-                {goal === "core" && (
-                  <p className="rounded-xl border border-line bg-sunken px-3 py-2 text-xs text-foreground/80">
-                    {t("Sixpack · Phase {p}/3 · diese Woche {w} von 2–3 Workouts", { p: six.phase, w: six.week })}
-                    {six.hoursSince != null && six.hoursSince < 44 ? ` · ${t("letzte vor {h} h", { h: Math.round(six.hoursSince) })}` : ""}
-                  </p>
-                )}
-                {isAbs && <AbsOptions value={abs} onChange={setAbs} restricted={restricted} />}
-              </section>
-            )}
-            {builder === 2 && (
-              <section aria-labelledby="bd-fine" className="space-y-4">
-                <h3 id="bd-fine" className="text-lg font-semibold">{t("Feinschliff")}</h3>
-                <Segmented label={goal === "hyrox" ? t("Trainingsart") : t("Format")} value={prefs.variants?.[goal] ?? "auto"} onChange={(v) => setPrefs({ variants: { ...prefs.variants, [goal]: v } })}
-                  options={[{ value: "auto", label: t("Abwechselnd") }, ...((goal === "hiit" ? HIIT_FORMATS : goal === "hyrox" ? HYROX_MODES : goal === "core" ? CORE_FORMATS : goal === "mobil" ? MOB_FORMATS : STRENGTH_FORMATS) as readonly string[]).map((v) => ({ value: v, label: t(VARIANT_LABEL[v] ?? v) }))]} />
-                {(goal === "kraft" || goal === "aufbau" || goal === "fitness") && (
-                  <Segmented label={t("Schwerpunkt")} value={prefs.focus} onChange={(f) => setPrefs({ focus: f })}
-                    options={[{ value: "auto", label: t("Automatisch") }, ...(["ganz", "ober", "unter", "push", "pull"] as GFocus[]).map((f) => ({ value: f, label: t(FOCUS_LABEL[f]) }))]} />
-                )}
-                {(goal === "kraft" || goal === "aufbau" || goal === "fitness") && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5">
-                    <Label htmlFor="tr-absfin" className="min-w-0 text-sm">{t("Bauch-Finisher anhängen")}<span className="block text-xs font-normal text-foreground/65">{t("2 Bauch-Supersätze am Ende, etwa 7 Min – zählt fürs Sixpack-Ziel")}</span></Label>
-                    <Switch id="tr-absfin" checked={!!prefs.absFinisher} onCheckedChange={(v) => setPrefs({ absFinisher: v })} />
-                  </div>
-                )}
-                {goal !== "mobil" && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5">
-                    <Label htmlFor="tr-mobprep" className="min-w-0 text-sm">{t("Mobilisieren & Dehnen einbauen")}<span className="block text-xs font-normal text-foreground/65">{t("Vorher 3 dynamische Übungen, nachher gezielte Dehnungen – ab 30 Min")}</span></Label>
-                    <Switch id="tr-mobprep" checked={prefs.mobPrep !== false} onCheckedChange={(v) => setPrefs({ mobPrep: v })} />
-                  </div>
-                )}
-                {goal === "hyrox" && (
-                  <Segmented label={t("Hyrox-Division (Gewichte)")} value={prefs.hyroxDiv} onChange={(d) => setPrefs({ hyroxDiv: d })}
-                    options={[{ value: "open_w", label: t("Open Frauen") }, { value: "open_m", label: t("Open Männer") }, { value: "pro_w", label: t("Pro Frauen") }, { value: "pro_m", label: t("Pro Männer") }]} />
-                )}
-                {!(isAbs && abs.mat !== false) && <EquipmentBar equipment={prefs.equipment} onEdit={() => setEqOpen(true)} />}
-              </section>
-            )}
-          </div>
-          <footer className="border-t border-line bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2.5">
-            <SummaryChips items={[t(GOAL_LABEL[goal]), `${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`, !isAbs && t(restricted ? "Locker" : prefs.intensity === "locker" ? "Locker" : prefs.intensity === "hart" ? "Hart" : "Normal"),
-              isAbs && abs.mat !== false ? t("Matte") : prefs.equipment.length >= ALL_GEQUIP.length ? t("alle Geräte") : t("{n} Geräte", { n: prefs.equipment.filter((q) => q !== "koerper").length })]} />
-            <div className="mt-2 flex items-center gap-2">
-              {(builder ?? 0) > 0 && <Button variant="outline" className="h-12" onClick={() => setBuilder((builder ?? 1) - 1)}><ArrowLeft aria-hidden="true" />{t("Zurück")}</Button>}
-              <span className="flex-1" />
-              {(builder ?? 0) < 2 && <Button variant="ghost" className="h-12 max-sm:px-3" onClick={() => setBuilder((builder ?? 0) + 1)}>{t("Weiter")}<ArrowRight aria-hidden="true" /></Button>}
-              <Button className="mv-cta h-12 px-5 text-base" onClick={createFromBuilder}><span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" />{t("Workout erstellen")}</Button>
-            </div>
-          </footer>
-        </SheetContent>
-      </Sheet>
-      <EquipmentSheet open={eqOpen} onOpenChange={setEqOpen} equipment={prefs.equipment} onChange={(eq) => setPrefs({ equipment: eq })} />
+      <WorkoutBuilder open={builder != null} onClose={() => setBuilder(null)} goals={GOALS} prefs={prefs} setPrefs={setPrefs} abs={abs} setAbs={setAbs}
+        restricted={restricted} readyNote={!!readyEff} mobWeek={mobWeek} six={six} onCreate={createFromBuilder}
+        estimate={(m) => { const w = build({ minutes: m, seed: 7 }); return Math.round(w.items.reduce((a, x) => a + estItem(x), 0) / 60); }} />
       {gameOpen && <GameWizard key={gameOpen} kind={gameOpen} open={!!gameOpen} onOpenChange={(v) => { if (!v) setGameOpen(null); }} gym={gym} exclusions={exclusions} experience={experience} onStart={startGame} />}
       {deathOpen && <DeathBy open={deathOpen} onOpenChange={setDeathOpen} gym={gym} exclusions={exclusions} kgBase={energyBase(gym).k}
         onSave={(sess, c) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess], deathBy: c })); setDeathOpen(false); toast.success(t("Gespeichert – im Fortschritt sichtbar")); }} />}

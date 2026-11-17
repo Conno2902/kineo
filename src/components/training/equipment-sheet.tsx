@@ -23,7 +23,7 @@ const PRESETS: { label: string; icon: typeof Home; eq: GEquip[] }[] = [
   { label: "Zuhause", icon: Home, eq: ["koerper", "kurzhantel", "kettlebell", "band", "miniband", "rolle", "springseil", "pezziball", "schlinge", "klimmzug"] },
   { label: "Nur Körpergewicht", icon: X, eq: ["koerper"] },
 ];
-const real = (eq: GEquip[]) => eq.filter((q) => q !== "koerper");
+export const real = (eq: GEquip[]) => eq.filter((q) => q !== "koerper");
 
 /** Zusammenfassung „Dein Studio heute“ mit Ändern-Knopf. */
 export function EquipmentBar({ equipment, onEdit }: { equipment: GEquip[]; onEdit: () => void }) {
@@ -42,9 +42,31 @@ export function EquipmentBar({ equipment, onEdit }: { equipment: GEquip[]; onEdi
   );
 }
 
-export function EquipmentSheet({ open, onOpenChange, equipment, onChange }: { open: boolean; onOpenChange: (v: boolean) => void; equipment: GEquip[]; onChange: (eq: GEquip[]) => void }) {
+/** Geräte-Auswahl (Vorlagen + Gruppen) – im Baukasten eingebettet und im Blatt „Dein Studio heute“. */
+export function EquipmentPicker({ equipment, onChange }: { equipment: GEquip[]; onChange: (eq: GEquip[]) => void }) {
   const has = (q: GEquip) => equipment.includes(q);
   const toggle = (q: GEquip) => onChange(has(q) ? equipment.filter((x) => x !== q) : [...new Set([...equipment, q, "koerper" as GEquip])]);
+  const same = (a: GEquip[], b: GEquip[]) => real(a).length === real(b).length && real(a).every((q) => b.includes(q));
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label={t("Vorlagen")}>
+        {PRESETS.map((p) => (
+          <button key={p.label} type="button" aria-pressed={same(equipment, p.eq)} onClick={() => onChange(p.eq)}
+            className={cn("mv-press flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring", same(equipment, p.eq) ? "border-primary bg-primary/10" : "border-line bg-sunken")}>
+            <p.icon className="size-5 text-primary" aria-hidden="true" />{t(p.label)}
+          </button>
+        ))}
+      </div>
+      {GROUPS.map((g) => (
+        <ToggleGroupField key={g.label} label={`${t(g.label)} · ${g.items.filter(has).length}/${g.items.length}`}>
+          {g.items.map((q) => <Toggle key={q} pressed={has(q)} onClick={() => toggle(q)}>{eqName(q)}</Toggle>)}
+        </ToggleGroupField>
+      ))}
+    </div>
+  );
+}
+
+export function EquipmentSheet({ open, onOpenChange, equipment, onChange }: { open: boolean; onOpenChange: (v: boolean) => void; equipment: GEquip[]; onChange: (eq: GEquip[]) => void }) {
   const same = (a: GEquip[], b: GEquip[]) => real(a).length === real(b).length && real(a).every((q) => b.includes(q));
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -53,21 +75,7 @@ export function EquipmentSheet({ open, onOpenChange, equipment, onChange }: { op
           <SheetTitle className="text-xl">{t("Dein Studio heute")}</SheetTitle>
           <SheetDescription>{t("Was ist heute da und frei? Kineo plant Workouts, Spiele und Schnellstart-Formate nur mit diesen Geräten.")}</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label={t("Vorlagen")}>
-            {PRESETS.map((p) => (
-              <button key={p.label} type="button" aria-pressed={same(equipment, p.eq)} onClick={() => onChange(p.eq)}
-                className={cn("mv-press flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring", same(equipment, p.eq) ? "border-primary bg-primary/10" : "border-line bg-sunken")}>
-                <p.icon className="size-5 text-primary" aria-hidden="true" />{t(p.label)}
-              </button>
-            ))}
-          </div>
-          {GROUPS.map((g) => (
-            <ToggleGroupField key={g.label} label={`${t(g.label)} · ${g.items.filter(has).length}/${g.items.length}`}>
-              {g.items.map((q) => <Toggle key={q} pressed={has(q)} onClick={() => toggle(q)}>{eqName(q)}</Toggle>)}
-            </ToggleGroupField>
-          ))}
-        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4"><EquipmentPicker equipment={equipment} onChange={onChange} /></div>
         <footer className="flex items-center gap-2 border-t border-line bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
           <Button variant="outline" size="sm" className="rounded-full" disabled={same(equipment, ALL_GEQUIP)} onClick={() => onChange(ALL_GEQUIP)}><CheckCheck aria-hidden="true" />{t("Alle")}</Button>
           <span className="flex-1 text-center text-xs text-foreground/75">{t("{n} Geräte ausgewählt", { n: real(equipment).length })}</span>

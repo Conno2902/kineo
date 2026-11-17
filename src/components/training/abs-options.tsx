@@ -21,15 +21,15 @@ const LEVEL: { v: 0 | 1 | 2 | 3; label: string; desc: string }[] = [
 ];
 const TOOL_SHORT: Partial<Record<GEquip, [string, string]>> = { kurzhantel: ["Kurzhantel", "Dumbbell"], kettlebell: ["Kettlebell", "Kettlebell"], medizinball: ["Wall Ball", "Wall ball"], sandsack: ["Core-Bag", "Core bag"] };
 
-export function AbsOptions({ value, onChange, restricted }: { value: AbsPrefs; onChange: (p: Partial<AbsPrefs>) => void; restricted?: boolean }) {
+export function AbsOptions({ value, onChange, restricted, hideMat }: { value: AbsPrefs; onChange: (p: Partial<AbsPrefs>) => void; restricted?: boolean; hideMat?: boolean }) {
   const mat = value.mat !== false;
   const tools = value.tools ?? ["kurzhantel"];
   const hard = value.hard ?? "fordernd";
   const level = value.level ?? 0;
   const L = getLang() === "en" ? 1 : 0;
   return (
-    <div className="mt-3 space-y-4 rounded-2xl border border-line bg-sunken/60 p-3" data-tour="tr-abs">
-      <div className="grid grid-cols-2 gap-2" role="group" aria-label={t("Wo trainierst du?")}>
+    <div className={cn("space-y-4", !hideMat && "mt-3 rounded-2xl border border-line bg-sunken/60 p-3")} data-tour="tr-abs">
+      {!hideMat && <div className="grid grid-cols-2 gap-2" role="group" aria-label={t("Wo trainierst du?")}>
         {[{ on: true, icon: Square, label: "Auf der Matte", desc: "alles an einem Platz" }, { on: false, icon: Dumbbell, label: "Mit Studio-Geräten", desc: "Kabel, Maschine, Stange" }].map((o) => (
           <button key={String(o.on)} type="button" aria-pressed={mat === o.on} onClick={() => onChange({ mat: o.on })}
             className={cn("mv-press flex min-h-16 items-center gap-2.5 rounded-xl border px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-ring",
@@ -38,9 +38,9 @@ export function AbsOptions({ value, onChange, restricted }: { value: AbsPrefs; o
             <span className="min-w-0"><span className="block text-sm font-semibold leading-tight">{t(o.label)}</span><span className="block text-[11px] leading-tight text-foreground/65">{t(o.desc)}</span></span>
           </button>
         ))}
-      </div>
+      </div>}
 
-      {mat && (
+      {mat && !hideMat && (
         <div>
           <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold"><Layers className="size-3.5" aria-hidden="true" />{t("Hilfsmittel an der Matte")}</p>
           <div className="flex flex-wrap gap-1.5">

@@ -396,7 +396,7 @@ export function generateWorkout(i: GymInput): Workout {
           : { pool: kbPool, pats: ["huefte", "knie", "druck_v", "kondition", "core", "zug_h"] as Pattern[], n: 5 };
       const ex = balanced(cfg.pool, cfg.pats, cfg.n);
       const [w, p] = i.intensity === "locker" ? [30, 30] : i.intensity === "normal" ? [40, 20] : [45, 15];
-      const laps = Math.max(2, Math.min(6, Math.floor((main * 60) / (ex.length * (w + p) + 60))));
+      const laps = Math.max(2, Math.min(8, Math.round((main * 60) / (ex.length * (w + p) + 60))));
       const title = variant === "koerper" ? t("Körpergewicht-Zirkel") : variant === "trx" ? t("TRX-Zirkel") : t("Kettlebell-Zirkel");
       items.push({ kind: "timed", title, exIds: ex.map((e) => e.id), workSec: w, restSec: p, rounds: laps * ex.length, phase: "main", list: ex.map(getName),
         note: t("{w} s Übung, {p} s Wechsel, {l} Runden – nach jeder Runde kurz durchatmen. Tempo so wählen, dass die Technik bis zur letzten Wiederholung sauber bleibt.", { w, p, l: laps }) });
@@ -411,7 +411,7 @@ export function generateWorkout(i: GymInput): Workout {
     // Restzeit sinnvoll füllen: kurzer 40/20-Block mit Ganzkörperübungen
     const used = items.slice(1).reduce((a, x) => a + estItem(x), 0);
     const left = Math.floor((mainBudget - used) / 60);
-    if (left >= 6 && moves.length >= 2 && !["emom", "40-20", "tabata", "koerper", "trx", "kettlebell"].includes(variant)) {
+    if (left >= 6 && moves.length >= 2 && !["emom", "40-20"].includes(variant)) {
       const ex = moves.slice(0, 3);
       ivals(t("Zusatzblock 40/20"), ex, 40, 20, Math.floor(left / ex.length) * ex.length || left, t("40 s Belastung, 20 s Pause, Übungen im Wechsel."));
     }
