@@ -27,6 +27,16 @@ function toBusy(e: GraphCalendarEventClientReceive): Busy | null {
   return start !== null && end !== null ? { start, end } : null;
 }
 
+/** Standard-Kalender des Nutzers (für einzelne Einträge außerhalb der Kalender-Ansicht). */
+export async function getCalendarId(): Promise<string> {
+  const r = await Office365OutlookService.CalendarGetTables();
+  if (!r.success) { console.error("connector error", r.error); throw r.error; }
+  const list = r.data?.value ?? [];
+  const id = list.find((c) => (c.DisplayName ?? "").toLowerCase() === "calendar" || (c.DisplayName ?? "").toLowerCase() === "kalender")?.Name ?? list[0]?.Name;
+  if (!id) throw new Error("no calendar");
+  return id;
+}
+
 export function useCalendarId(enabled: boolean) {
   return useQuery({
     queryKey: ["outlook", "calendarId"],

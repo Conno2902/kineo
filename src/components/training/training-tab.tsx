@@ -39,7 +39,7 @@ import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
-  alternatives, muscleWorkout, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, sixpackStatus, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
+  alternatives, muscleWorkout, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, setStrengthBaseline, sixpackStatus, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
   type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout, type WItem,
 } from "@/lib/gym-gen";
 
@@ -115,6 +115,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   gym: GymStore; setGym: (fn: (g: GymStore) => GymStore) => void; exclusions: Tag[]; experience: 1 | 2 | 3; onTour?: () => void;
 }) {
   const prefs = gym.prefs;
+  // Leistungs-Check: 1RM aus dem Krafttest dient als Startgewicht, solange es für die Übung noch keine Trainingsdaten gibt
+  setStrengthBaseline(gym.tests);
   const setPrefs = (p: Partial<GymPrefs>) => setGym((g) => ({ ...g, prefs: { ...g.prefs, ...p } }));
   const restricted = !!gym.health?.flags && !gym.health?.cleared;
   const sugg = useMemo(() => suggestFocus(gym.sessions), [gym.sessions]);
@@ -194,7 +196,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     const pref = over?.variant ?? prefs.variants?.[over?.goal ?? goal] ?? "auto";
     // Im Hyrox-Block bestimmt die Phase die Trainingsart, solange „Abwechselnd“ gewählt ist
     const variant = goal === "hyrox" && pref === "auto" && phase?.hyroxVariant && !(restricted && phase.hyroxVariant === "simulation") ? phase.hyroxVariant : pref;
-    return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: over?.minutes ?? prefs.minutes, intensity: effIntensity, level: experience,
+    return adjust(generateWorkout({ goal: over?.goal ?? goal, focus, absFinisher: !!prefs.absFinisher, mobPrep: prefs.mobPrep !== false, minutes: over?.minutes ?? (g0 === "core" ? Math.min(45, prefs.minutes) : prefs.minutes), intensity: effIntensity, level: experience,
       equipment: eqNow, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: over?.seed ?? Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv, variant }));
   };
   const needHealth = () => { if (!gym.health) { setHealthOpen(true); return true; } return false; };
@@ -226,7 +228,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   /** Geführter Baukasten „Workout nach Ziel“: Ziel übernehmen, mit Schritt „Zeit & Härte“ öffnen. */
   const openBuilder = (g: GGoal) => { setPrefs({ goal: g }); setBuilder(0); };
   const isAbs = goal === "core" && ["auto", "sixpack"].includes(prefs.variants?.core ?? "auto");
-  const lastSetup = [t(GOAL_LABEL[goal]), (prefs.variants?.[goal] ?? "auto") === "auto" ? "" : t(VARIANT_LABEL[prefs.variants![goal]!] ?? ""), `${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`,
+  const lastSetup = [t(GOAL_LABEL[goal]), (prefs.variants?.[goal] ?? "auto") === "auto" ? "" : t(VARIANT_LABEL[prefs.variants![goal]!] ?? ""), `${isAbs ? absMinutes : goal === "core" ? Math.min(45, prefs.minutes) : prefs.minutes} ${t("Min")}`,
     isAbs && abs.mat !== false ? t("Matte") : t("{n} Geräte", { n: prefs.equipment.filter((q) => q !== "koerper").length })].filter(Boolean).join(" · ");
   const createFromBuilder = () => { if (needHealth()) return; setBuilder(null); setPreview(build()); };
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
@@ -238,7 +240,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   /** Heute dran: nächste Einheit aus dem Wochenplan des Coaches, sonst die Empfehlung aus deinen Einstellungen. */
   const nextSlot = coachRes.next;
   const buildToday = () => (nextSlot ? (() => { const g = safeGoal(nextSlot.goal); return build({ goal: g, focus: nextSlot.focus, variant: g === nextSlot.goal ? nextSlot.variant : undefined, minutes: nextSlot.minutes }); })() : build());
-  const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : prefs.minutes} ${t("Min")}`;
+  const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : goal === "core" ? Math.min(45, prefs.minutes) : prefs.minutes} ${t("Min")}`;
 
   const todayPlan = nextSlot
     ? { title: `${nextSlot.label} · ${nextSlot.minutes ?? prefs.minutes} ${t("Min")}`, detail: [phase ? `${t("Block")}: ${phase.label}` : "", coachRes.headline !== t("Als Nächstes: {l}", { l: nextSlot.label }) ? coachRes.headline : "", readyEff?.level === "niedrig" ? t("Heute etwas leichter – passend zu deiner Tagesform.") : ""].filter(Boolean).join(" · ") || sugg.reason }

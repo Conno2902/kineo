@@ -1,5 +1,6 @@
 // Geräte-Sync über die eigene OneDrive: eine JSON-Datei, die Laptop und Smartphone teilen.
 import { OneDriveforBusinessService } from "../../generated";
+import { applyAppearance, readAppearance } from "@/lib/appearance";
 
 const FOLDER = "/Apps/Kineo";
 const NAME = "kineo-sync.json";
@@ -9,7 +10,50 @@ const META_KEY = "movelet:syncMeta";
 
 /** Löschmarken und Hinzufügezeiten je Element („f:<id>“ Favorit, „r:<id>“ Routine, „h:<at>“ Verlaufseintrag). */
 export interface SyncMeta { tomb: Record<string, number>; added: Record<string, number> }
-export interface SyncDoc<T> { app: "kineo"; v: 2; savedAt: string; device: string; store: T; meta?: SyncMeta }
+export interface SyncDoc<T> { app: "kineo"; v: 2; savedAt: string; device: string; store: T; meta?: SyncMeta; settings?: SharedSettings }
+
+/* Einstellungen, die auf allen Geräten gleich sein sollen. Bewusst lokal bleiben: Sprache, Hell/Dunkel, Vibration, Effekte, Sync selbst. */
+export const SHARED_KEYS = ["movelet:voice", "movelet:sound", "movelet:countdown", "movelet:gymCoach", "movelet:appearance", "movelet:splash", "movelet:env",
+  "movelet:ownSlots", "movelet:slotMode", "movelet:slotLen", "movelet:gymSched", "movelet:calendar", "movelet:retestEvent"] as const;
+/** Zuordnungen „Termin → Outlook-Eintrag“: werden vereinigt, damit kein Gerät doppelte Einträge anlegt. */
+const MAP_KEYS = ["movelet:outlookEvents", "movelet:gymEvents"] as const;
+const SNAP_KEY = "movelet:settingsSynced";
+export interface SharedSettings { at: string; values: Record<string, string | null>; maps?: Record<string, Record<string, string>> }
+
+const readMap = (k: string): Record<string, string> => { try { const v = JSON.parse(localStorage.getItem(k) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+
+/** Gleicht die Einstellungen je Schlüssel ab: lokal seit dem letzten Abgleich Geändertes gewinnt, sonst der neuere Stand der anderen Geräte.
+ *  Ein neues Gerät (noch nie abgeglichen) übernimmt die Einstellungen aus der OneDrive. Gibt die übernommenen Schlüssel zurück. */
+export function mergeShared(remote?: SharedSettings): { out: SharedSettings; applied: string[] } {
+  let snap: SharedSettings | null = null;
+  try { const v = JSON.parse(localStorage.getItem(SNAP_KEY) ?? "null"); if (v && typeof v === "object" && v.values) snap = v; } catch { /* neu */ }
+  const applied: string[] = [];
+  const values: Record<string, string | null> = {};
+  let localEdit = false;
+  for (const k of SHARED_KEYS) {
+    const lv = localStorage.getItem(k);
+    const rv = remote?.values?.[k];
+    const editedHere = !!snap && (snap.values[k] ?? null) !== lv;
+    if (editedHere) { values[k] = lv; localEdit = true; continue; }
+    const remoteNewer = !!remote && rv !== undefined && (!snap || remote.at > snap.at);
+    values[k] = remoteNewer ? rv : lv;
+    if (remoteNewer && rv !== lv) {
+      try { if (rv == null) localStorage.removeItem(k); else localStorage.setItem(k, rv); applied.push(k); } catch { /* voll */ }
+    }
+  }
+  const maps: Record<string, Record<string, string>> = {};
+  for (const k of MAP_KEYS) {
+    const m = { ...(remote?.maps?.[k] ?? {}), ...readMap(k) };
+    maps[k] = m;
+    try { localStorage.setItem(k, JSON.stringify(m)); } catch { /* voll */ }
+  }
+  if (applied.includes("movelet:appearance")) { applyAppearance(readAppearance()); window.dispatchEvent(new Event("kineo:look")); }
+  if (applied.length) window.dispatchEvent(new Event("kineo-settings"));
+  const same = !!remote && !localEdit && SHARED_KEYS.every((k) => (remote.values?.[k] ?? null) === (values[k] ?? null));
+  const out: SharedSettings = { at: same ? remote!.at : new Date().toISOString(), values, maps };
+  try { localStorage.setItem(SNAP_KEY, JSON.stringify({ at: out.at, values })); } catch { /* voll */ }
+  return { out, applied };
+}
 
 export function readMeta(): SyncMeta {
   try { const m = JSON.parse(localStorage.getItem(META_KEY) ?? "null"); if (m && typeof m === "object" && m.tomb && m.added) return m; } catch { /* neu beginnen */ }
@@ -51,8 +95,8 @@ export async function pullDoc<T>(): Promise<SyncDoc<T> | null> {
   return doc;
 }
 
-export async function pushDoc<T>(store: T, meta: SyncMeta): Promise<string> {
-  const doc: SyncDoc<T> = { app: "kineo", v: 2, savedAt: new Date().toISOString(), device: deviceLabel(), store, meta };
+export async function pushDoc<T>(store: T, meta: SyncMeta, settings?: SharedSettings): Promise<string> {
+  const doc: SyncDoc<T> = { app: "kineo", v: 2, savedAt: new Date().toISOString(), device: deviceLabel(), store, meta, settings };
   const body = JSON.stringify(doc);
   const id = localStorage.getItem(ID_KEY);
   if (id) {

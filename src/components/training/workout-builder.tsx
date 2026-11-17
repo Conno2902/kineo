@@ -48,7 +48,8 @@ export function WorkoutBuilder({ open, onClose, goals, prefs, setPrefs, abs, set
   const variant = prefs.variants?.[goal] ?? "auto";
   const isAbs = goal === "core" && (variant === "auto" || variant === "sixpack");
   const mat = isAbs && abs.mat !== false;
-  const minutes = isAbs ? abs.minutes ?? 20 : prefs.minutes;
+  // Sixpack & Core: mehr als 45 Min reiner Rumpf ist nicht sinnvoll – daher kürzere Zeitauswahl
+  const minutes = isAbs ? abs.minutes ?? 20 : goal === "core" ? Math.min(45, prefs.minutes) : prefs.minutes;
   const strength = goal === "kraft" || goal === "aufbau" || goal === "fitness";
   const L = getLang() === "en" ? 1 : 0;
   const eqReal = real(prefs.equipment); const nEq = eqReal.length, allEq = real(ALL_GEQUIP).length;
@@ -64,7 +65,7 @@ export function WorkoutBuilder({ open, onClose, goals, prefs, setPrefs, abs, set
   const hardText = isAbs ? t(HARD_LABEL[abs.hard ?? "fordernd"]) : t(INT_LABEL[restricted ? "locker" : prefs.intensity]);
   const extras = [strength && prefs.focus !== "auto" ? t(FOCUS_LABEL[prefs.focus as GFocus]) : "", strength && prefs.absFinisher ? t("Bauch-Finisher") : "", goal !== "mobil" && prefs.mobPrep !== false ? t("Mobility vor/nach") : "", goal === "hyrox" ? t("Division") : ""].filter(Boolean);
   // Zeit plausibel: je Option die tatsächlich erreichbare Dauer – weicht sie deutlich ab, steht „≈ X Min“ direkt am Knopf
-  const all = isAbs ? [10, 15, 20, 30, 45] : [20, 30, 45, 60, 75, 90, 120];
+  const all = goal === "core" ? [10, 15, 20, 30, 45] : [20, 30, 45, 60, 75, 90, 120];
   const sig = JSON.stringify([goal, variant, prefs.intensity, prefs.equipment, prefs.focus, prefs.absFinisher, prefs.mobPrep, abs, open]);
   const est = useMemo(() => (open ? Object.fromEntries(all.map((m) => [m, estimate(m)])) as Record<number, number> : {} as Record<number, number>), [sig]);
   const times = all;

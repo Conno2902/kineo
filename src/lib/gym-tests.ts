@@ -35,7 +35,7 @@ export interface Profile {
   /** Optionales Zielgewicht */
   goalKg?: number;
 }
-export interface TestResult { raw: number; score: number; detail?: string; vo2?: number }
+export interface TestResult { raw: number; score: number; detail?: string; vo2?: number; /** Krafttest: Übung (G-01/G-18/G-07), raw = geschätztes 1RM in kg */ lift?: string }
 export interface Assessment { at: string; results: Partial<Record<TestId, TestResult>>; profile?: Profile }
 
 export const TEST_INFO: Record<TestId, { label: string; short: string; unit: string; how: string[]; tip: string }> = {
@@ -116,7 +116,7 @@ export function scoreTest(id: TestId, raw: number, p: Profile, extra?: string): 
   // Kraft: relatives Maximum (× Körpergewicht); ohne Gewicht grob über 80 kg Referenz
   const lift = extra && REL[extra] ? extra : "G-01";
   const rel = raw / (p.weight || 80);
-  return { raw, score: grade(rel, pick(REL[lift]).map((x) => x * ageF(p.age))), detail: t("{x} × Körpergewicht", { x: (Math.round(rel * 100) / 100).toString().replace(".", ",") }) };
+  return { raw, lift, score: grade(rel, pick(REL[lift]).map((x) => x * ageF(p.age))), detail: t("{x} × Körpergewicht", { x: (Math.round(rel * 100) / 100).toString().replace(".", ",") }) };
 }
 
 export const RETEST_DAYS = 42;

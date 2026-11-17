@@ -76,8 +76,22 @@ export function lastPerf(exId: string, sessions: GymSession[]) {
 }
 
 /** Doppelte Progression mit Wiederholungen in Reserve: erst Wiederholungen, dann Gewicht. */
+/** Maximalkraft aus dem Leistungs-Check (geschätztes 1RM je Übung): Startgewicht, solange es für die Übung noch keine Trainingsdaten gibt. */
+let BASE_1RM: Record<string, { e1rm: number; at: string }> = {};
+export function setStrengthBaseline(tests: { at: string; results: Partial<Record<string, { raw: number; lift?: string }>> }[] | undefined) {
+  const m: Record<string, { e1rm: number; at: string }> = {};
+  (tests ?? []).forEach((a) => { const r = a.results.kraft; if (r?.lift && r.raw > 0) m[r.lift] = { e1rm: r.raw, at: a.at }; });
+  BASE_1RM = m;
+}
+
 export function suggestKg(ex: GymEx, lo: number, hi: number, rir: number, sessions: GymSession[]): { kg: number | null; note: string } {
   const last = lastPerf(ex.id, sessions);
+  const base = BASE_1RM[ex.id];
+  if (!last && base && ex.unit === "kg") {
+    // Epley rückwärts: Gewicht für hi Wiederholungen plus Reserve – bewusst am oberen Ende des Bereichs, also eher leichter
+    const kg = Math.max(ex.step, round((base.e1rm / (1 + (hi + rir) / 30)) - ex.step / 2, ex.step));
+    return { kg, note: t("Aus deinem Leistungs-Check (1RM ≈ {e} kg) für {lo}–{hi} Wdh. berechnet.", { e: Math.round(base.e1rm), lo, hi }) };
+  }
   if (!last || ex.unit !== "kg") return { kg: null, note: ex.unit === "kg" ? t("Wähle ein Gewicht für {lo}–{hi} Wdh. mit etwa {rir} in Reserve.", { lo, hi, rir }) : "" };
   const top = Math.max(...last.sets.map((s) => s.kg ?? 0));
   const atTop = last.sets.filter((s) => (s.kg ?? 0) === top);
@@ -213,7 +227,7 @@ export function generateWorkout(i: GymInput): Workout {
     const used = new Set<string>();
     const picked: GymEx[] = [];
     let spent = 0;
-    const factor = format === "supersatz" ? 0.65 : format === "triset" ? 0.55 : 1;
+    const factor = format === "supersatz" ? 0.65 : format === "triset" ? (goal === "fitness" ? 0.72 : 0.55) : 1;
     for (let k = 0; k < slots.length * 2 && spent < budget; k++) {
       const pat = slots[k % slots.length];
       const firstHalf = k < 3;
@@ -291,11 +305,32 @@ export function generateWorkout(i: GymInput): Workout {
     }
     if (!lifts.length) return strength(goal, slots, "klassisch", budget);
     const lo = goal === "kraft" ? 3 : goal === "aufbau" ? 6 : 8, hi = goal === "kraft" ? 5 : goal === "aufbau" ? 8 : 10;
-    const mins = Math.max(lifts.length * 3, Math.min(36, Math.floor(budget / 60 / lifts.length) * lifts.length));
-    const list = lifts.map((g) => { const kg = suggestKg(g, lo, hi, rir, i.sessions).kg; return `${lo}–${hi} × ${getName(g)}${kg ? ` · ${kg} kg` : ""}`; });
-    items.push({ kind: "timed", title: t("EMOM-Kraft {m} Minuten", { m: mins }), exIds: lifts.map((g) => g.id), workSec: 60, restSec: 0, rounds: mins, phase: "main", list,
-      note: t("Zu Beginn jeder Minute {lo}–{hi} saubere Wiederholungen, den Rest der Minute Pause. Die Übungen wechseln jede Minute. Wird es zu knapp: eine Wiederholung weniger, nie die Technik opfern.", { lo, hi }) });
-    return { spent: mins * 60, rir, p };
+    const total = Math.floor(budget / 60);
+    // Lange Einheiten: zweiter EMOM-Block mit Ergänzungsübungen (andere Muster, etwas mehr Wiederholungen) statt endlos dieselben Grundübungen
+    const extra: GymEx[] = [];
+    if (total >= 44) for (const pat of [...slots].reverse()) {
+      if (extra.length >= 3) break;
+      const c = GYM.filter((g) => g.pattern === pat && ok(g) && (g.unit === "kg" || g.unit === "bw") && !lifts.includes(g) && !extra.includes(g))
+        .map((g) => ({ g, s: (g.compound ? 0 : 0.3) - 0.25 * (recentCount.get(g.id) ?? 0) + r() * 0.8 })).sort((x, y) => y.s - x.s)[0]?.g;
+      if (c) extra.push(c);
+    }
+    const two = extra.length >= 2;
+    const minsA = two ? Math.max(lifts.length * 3, Math.floor(Math.min(30, total / 2 + 3) / lifts.length) * lifts.length)
+      : Math.max(lifts.length * 3, Math.min(36, Math.floor(total / lifts.length) * lifts.length));
+    const block = (ex: GymEx[], m: number, l: number, h: number, title: string) => {
+      const list = ex.map((g) => { const kg = suggestKg(g, l, h, rir, i.sessions).kg; return `${l}–${h} × ${getName(g)}${kg ? ` · ${kg} kg` : ""}`; });
+      items.push({ kind: "timed", title, exIds: ex.map((g) => g.id), workSec: 60, restSec: 0, rounds: m, phase: "main", list,
+        note: t("Zu Beginn jeder Minute {lo}–{hi} saubere Wiederholungen, den Rest der Minute Pause. Die Übungen wechseln jede Minute. Wird es zu knapp: eine Wiederholung weniger, nie die Technik opfern.", { lo: l, hi: h }) });
+    };
+    block(lifts, minsA, lo, hi, t("EMOM-Kraft {m} Minuten", { m: minsA }));
+    let spentE = minsA * 60;
+    if (two) {
+      const minsB = Math.max(extra.length * 3, Math.min(36, Math.floor((total - minsA - 3) / extra.length) * extra.length));
+      block(extra, minsB, lo + 2, hi + 2, t("EMOM Block 2 · {m} Minuten", { m: minsB }));
+      spentE += minsB * 60 + 180;
+      why.push(t("Zwei EMOM-Blöcke: erst die schweren Grundübungen, nach 2–3 Minuten Pause Ergänzungsübungen mit etwas mehr Wiederholungen."));
+    }
+    return { spent: spentE, rir, p };
   };
 
   /** Bauch-Supersätze nach Funktion (Sixpack-Programm und Bauch-Finisher). */
@@ -385,7 +420,7 @@ export function generateWorkout(i: GymInput): Workout {
         note: t("So viele Runden wie möglich in {m} Minuten – gleichmäßiges Tempo, saubere Technik.", { m: mins }), list: ex.map((e) => `${amountText(e)} ${getName(e)}`) });
     } else if (variant === "tabata") {
       // Tabata: je Block 8 × 20 s maximal / 10 s Pause = 4 Minuten, danach kurz durchatmen
-      const blocks = Math.max(2, Math.min(6, Math.floor(main / 5)));
+      const blocks = Math.max(2, Math.min(6, Math.floor(main / 4.5)));
       const pool = [...(ergA ? [ergA] : []), ...balanced([...moves, ...bwPool.filter((g) => g.pattern !== "core" || CORE_FN[g.id] === "hip")], ["kondition", "knie", "druck_h", "core", "kondition", "ausfall"], blocks)];
       pool.slice(0, blocks).forEach((ex, k) => ivals(t("Tabata {k}/{n}: {name}", { k: k + 1, n: blocks, name: getName(ex) }), [ex], 20, 10, 8,
         t("8 × 20 s so hart wie sauber möglich, 10 s Pause. Nach dem Block 1 Minute locker gehen und atmen.")));
@@ -491,7 +526,7 @@ export function generateWorkout(i: GymInput): Workout {
       why.push(t("Ehrlich: Bauchtraining verbrennt kein Bauchfett an genau dieser Stelle. Sichtbar wird das Sixpack über weniger Körperfett – Ernährung und Ganzkörpertraining entscheiden."));
     } else if (variant === "tabata") {
       // Bauch-Tabata: je Funktion ein Block 8 × 20/10
-      const fns: CoreFn[] = i.minutes <= 12 ? ["hip", "flex"] : i.minutes <= 20 ? ["hip", "flex", "rot", "ext"] : ["hip", "flex", "rot", "ext", "lat", "hip"];
+      const fns: CoreFn[] = (["hip", "flex", "rot", "ext", "lat", "hip", "flex", "rot"] as CoreFn[]).slice(0, Math.max(2, Math.min(8, Math.floor(mainBudget / 60 / 4))));
       const ph = i.absLevel ?? six.phase;
       fns.forEach((fn, k) => {
         const ex = absPick(fn, ph); if (!ex) return; absUsed.add(ex.id);
@@ -525,13 +560,14 @@ export function generateWorkout(i: GymInput): Workout {
     }
     const regen = variant === "regeneration" || variant === "faszien" || variant === "stretch";
     const dynB = total * (regen ? 0.25 : 0.45);
-    const dyn = mobPick("dyn", regions, regen ? 4 : 6, rec);
+    const scale = Math.min(2.2, Math.max(1, i.minutes / 40));
+    const dyn = mobPick("dyn", regions, Math.round((regen ? 4 : 6) * scale), rec);
     const dynN = dyn.reduce((a, g) => a + (MOB[g.id].side ? 2 : 1), 0) || 1;
     const dynP = Math.max(1, Math.min(3, Math.floor(dynB / (dynN * 45))));
     if (dyn.length) items.push(mobBlock(t("Dynamisch mobilisieren"), dyn, 40, 5, dynP, "warm",
       t("Fließend in die Endpositionen bewegen, nicht halten. Bereitet Gelenke vor und wärmt auf.")));
     const work = variant === "stretch" ? 75 : regen ? 60 : 45;
-    const stat = mobPick("stat", regions, regen ? 6 : 5, rec);
+    const stat = mobPick("stat", regions, Math.round((regen ? 6 : 5) * scale), rec);
     const statN = stat.reduce((a, g) => a + (MOB[g.id].side ? 2 : 1), 0) || 1;
     if (stat.length) items.push(mobBlock(t("Dehnen"), stat, work, 10, Math.max(1, Math.min(4, Math.round((total - (dyn.length ? dynN * 45 * dynP : 0)) / (statN * (work + 10)) - 0.25))), "main",
       t("Langsam in die Dehnung, bis es deutlich zieht – nicht schmerzt. Halten und ruhig ausatmen, mit jedem Atemzug etwas weiter.")));
@@ -565,8 +601,8 @@ export function generateWorkout(i: GymInput): Workout {
     } else if (variant === "compromised") {
       const runM = i.level === 1 ? 400 : 500;
       const per = Math.round(runM * (i.level === 3 ? 0.3 : i.level === 2 ? 0.36 : 0.42) + 120);
-      const n = Math.max(3, Math.min(8, Math.floor(mainBudget / per)));
-      const order = shuffle([0, 1, 2, 3, 4, 5, 6, 7]).slice(0, n);
+      const n = Math.max(2, Math.min(14, Math.floor(mainBudget / per)));
+      const order = [...shuffle([0, 1, 2, 3, 4, 5, 6, 7]), ...shuffle([0, 1, 2, 3, 4, 5, 6, 7])].slice(0, n);
       order.forEach((st) => { const ex = prepFor(st); if (!ex) return; const amt = ex.unit === "m" ? (ex.pattern === "tragen" ? 100 : ex.equip[0] === "schlitten" ? 25 : 250) : ex.unit === "sek" ? 45 : 15;
         items.push({ kind: "station", runM, exId: ex.id, amount: amt, unit: ex.unit === "m" ? "m" : ex.unit === "sek" ? "s" : "Wdh.", load: loadFor(ex.id), estSec: per }); });
       why.push(t("Compromised Running: Laufen direkt nach einer Station – trainiert genau das Gefühl schwerer Beine im Wettkampf."));

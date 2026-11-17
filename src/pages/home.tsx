@@ -84,7 +84,7 @@ import { SpotlightTour, tourForTab, type TourId } from "@/components/spotlight-t
 import { addBreakToOutlook, readEvents, useBusyDay, writeEvents } from "@/lib/outlook-calendar";
 import { inviteHtml, inviteLocation, inviteSubject } from "@/lib/break-invite";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
-import { deleteRemote, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
+import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
 import { APP_URL } from "@/lib/brand";
 import { suggestBreaks } from "@/lib/slots";
@@ -167,7 +167,10 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
         skip.current = true; prevRef.current = merged;
         setStore(merged);
       }
-      const at = await pushDoc(merged, meta);
+      // Einstellungen (Stimme, Töne, Aussehen, eigene Pausenzeiten …) je Schlüssel abgleichen
+      const sh = mergeShared(remote?.settings);
+      if (sh.applied.length && remote) toast.success(tr("Einstellungen vom {d} übernommen", { d: tr(remote.device) }));
+      const at = await pushDoc(merged, meta, sh.out);
       localStorage.setItem("movelet:syncAt", at);
       // Nur übernehmen, wenn während des Abgleichs nichts Neues dazukam
       if ((localStorage.getItem("movelet:localAt") ?? "1970") === localAtStart) localStorage.setItem("movelet:localAt", at);
@@ -203,11 +206,30 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
     window.addEventListener("focus", f); window.addEventListener("online", f); document.addEventListener("visibilitychange", v);
     return () => { window.removeEventListener("focus", f); window.removeEventListener("online", f); document.removeEventListener("visibilitychange", v); };
   }, [on, syncNow]);
+  /* Neues Gerät: Gibt es schon Kineo-Daten in der OneDrive, einmalig anbieten, sie zu übernehmen und ab jetzt abzugleichen */
+  useEffect(() => {
+    if (on || localStorage.getItem("movelet:sync") !== null || localStorage.getItem("movelet:syncAsked")) return;
+    let alive = true;
+    const id = window.setTimeout(() => {
+      void pullDoc<Store>().then((doc) => {
+        if (!alive || !doc || onRef.current) return;
+        localStorage.setItem("movelet:syncAsked", "1");
+        const when = new Date(doc.savedAt).toLocaleString(locale(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        toast(tr("Deine Kineo-Daten sind schon in der OneDrive"), {
+          description: tr("Stand {w}, zuletzt vom {d}. Übernehmen und ab jetzt alle Geräte automatisch abgleichen?", { w: when, d: tr(doc.device) }),
+          duration: 60000,
+          action: { label: tr("Übernehmen"), onClick: () => { localStorage.setItem("movelet:sync", "1"); onRef.current = true; setOnState(true); } },
+          cancel: { label: tr("Nicht jetzt"), onClick: () => undefined },
+        });
+      }).catch(() => { /* ohne Netz oder ohne Datei: nichts anbieten */ });
+    }, 3500);
+    return () => { alive = false; window.clearTimeout(id); };
+  }, [on]);
   /** Für „Alles löschen“: Sync aus und Datei in der OneDrive entfernen. */
   const wipe = async () => {
     const was = onRef.current;
     setOn(false);
-    localStorage.removeItem("movelet:syncMeta"); localStorage.removeItem("movelet:localAt"); localStorage.removeItem("movelet:syncAt");
+    localStorage.removeItem("movelet:syncMeta"); localStorage.removeItem("movelet:localAt"); localStorage.removeItem("movelet:syncAt"); localStorage.removeItem("movelet:settingsSynced");
     if (was) await deleteRemote();
   };
   return { on, setOn, state, syncNow, wipe };

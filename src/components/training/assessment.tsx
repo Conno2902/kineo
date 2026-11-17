@@ -2,7 +2,8 @@
 // Test-Pakete (Schnell-Check, Herz-Kreislauf, Studio komplett oder eigene Auswahl), Fitness-Score 0–100, Fitnessalter aus der VO2max,
 // Spinnennetz mit Vorher/Nachher, Verlauf je Test, Nachtest-Erinnerung und Trainingsempfehlung.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Check, ChevronDown, ChevronLeft, ChevronRight, Dumbbell, Footprints, Gauge, HeartPulse, Minus, Pause, PersonStanding, Play, Plus, Repeat, RotateCcw, SkipForward, Zap, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Activity, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Dumbbell, Footprints, Gauge, HeartPulse, Minus, Pause, PersonStanding, Play, Plus, Repeat, RotateCcw, SkipForward, Zap, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +13,7 @@ import { mmss, say, sound, vibrate } from "@/components/training/training-shared
 import { t, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { e1rm, type GGoal, type GymSession } from "@/lib/gym-gen";
+import { addBreakToOutlook, getCalendarId } from "@/lib/outlook-calendar";
 import {
   DIMS, dimScores, e1rmOf, fitnessAge, fitnessScore, FLEX_LEVELS, LIFTS, PACKS, RETEST_DAYS, scoreTest, SHOULDER_LEVELS, TEST_IDS, TEST_INFO, testAdvice, testDue, vo2FromCooper,
   type Assessment, type Dim, type Profile, type Sex, type TestId, type TestResult,
@@ -67,6 +69,7 @@ export function AssessmentPanel({ tests, profile, sessions, weight, restricted, 
           ))}
         </ul>
       )}
+      {last && <RetestCalendar lastAt={last.at} />}
       {last && (
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,250px)_1fr]">
           <div className="space-y-2">
@@ -146,6 +149,39 @@ function rawText(id: TestId, r: TestResult) {
   if (id === "step" || id === "ruhepuls") return t("{n} Schläge/Min", { n: r.raw });
   return `${r.raw} ${t("Wdh.")}`;
 }
+const RETEST_KEY = "movelet:retestEvent";
+/** Nachtest als Outlook-Termin (6 Wochen nach dem letzten Check, 18 Uhr) – Outlook erinnert dann auch aufs Handy. */
+function RetestCalendar({ lastAt }: { lastAt: string }) {
+  const [saved, setSaved] = useState<{ for: string; when: string } | null>(() => { try { return JSON.parse(localStorage.getItem(RETEST_KEY) ?? "null"); } catch { return null; } });
+  const [busy, setBusy] = useState(false);
+  const when = useMemo(() => {
+    const d = new Date(new Date(lastAt).getTime() + RETEST_DAYS * 864e5);
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    const x = d.getTime() < tomorrow.getTime() ? tomorrow : d;
+    x.setHours(18, 0, 0, 0);
+    return x;
+  }, [lastAt]);
+  const fmt = (dt: Date) => dt.toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const done = saved?.for === lastAt;
+  const add = async () => {
+    setBusy(true);
+    try {
+      const cal = await getCalendarId();
+      await addBreakToOutlook(cal, when.getTime(), when.getTime() + 45 * 60_000, t("Kineo: Leistungs-Check (Nachtest)"),
+        t("6 Wochen nach deinem letzten Check: dieselben Tests wiederholen und den Fortschritt sehen. In Kineo unter Studio › Fortschritt › Leistungs-Check starten."), { showAs: "busy", reminder: 24 * 60, categories: ["Kineo"] });
+      const v = { for: lastAt, when: when.toISOString() };
+      localStorage.setItem(RETEST_KEY, JSON.stringify(v)); setSaved(v);
+      toast.success(t("Nachtest am {d} in Outlook eingetragen", { d: fmt(when) }));
+    } catch { toast.error(t("Der Outlook-Eintrag hat nicht geklappt – bitte später noch einmal versuchen.")); }
+    finally { setBusy(false); }
+  };
+  return done ? (
+    <p className="flex items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-sm"><Check className="size-4 shrink-0 text-primary" aria-hidden="true" />{t("Nachtest am {d} steht in deinem Outlook-Kalender.", { d: fmt(new Date(saved!.when)) })}</p>
+  ) : (
+    <Button variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left sm:w-auto" disabled={busy} onClick={() => void add()}><CalendarPlus aria-hidden="true" />{t("Nachtest am {d} in Outlook eintragen", { d: fmt(when) })}</Button>
+  );
+}
+
 function delta(id: TestId, r: TestResult, p: TestResult) {
   const a = id === "ausdauer" ? (r.vo2 ?? r.raw) : r.raw, b = id === "ausdauer" ? (p.vo2 ?? p.raw) : p.raw;
   const d = Math.round((a - b) * 10) / 10;
