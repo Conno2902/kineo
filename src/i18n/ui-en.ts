@@ -1,3 +1,7 @@
+import { UI_EN_AUDIO } from "./ui-en-audio";
+import { UI_EN_P1 } from "./ui-en-p1";
+import { UI_EN_P3 } from "./ui-en-p3";
+import { UI_EN_P4 } from "./ui-en-p4";
 // Englische UI-Texte. Schlüssel = deutscher Quelltext.
 export const UI_EN: Record<string, string> = {
   ", diese Woche bewegt": ", moved this week",
@@ -2575,7 +2579,6 @@ export const UI_EN: Record<string, string> = {
   "Kurzes Kineo-Motiv beim Start. Alle weiteren Klänge: Profil › Coach & Ansagen.": "Short Kineo motif at start. All other sounds: Profile › Coach & cues.",
   "Stimme, wie viel sie spricht, Klänge und Vibration – für Büro und Studio": "Voice, how much it talks, sounds and vibration – for Office and Studio",
   "Begrüßung & Wechsel": "Welcome & switching",
-  "Echte Raumklänge im Begrüßungsbildschirm (Büro: Tastaturen, Tasse, Lüftung · Studio: Hantelscheiben, Laufband, Musik durch die Wand) und ein „Whoosh“ mit Ortsklang beim Wechsel zwischen Büro und Studio.": "Real room sounds on the welcome screen (office: keyboards, a cup, air vents · gym: weight plates, treadmill, music through the wall) and a whoosh with a place sound when switching between Office and Gym.",
   "Kurzes Kineo-Motiv beim Start und bei der Wahl oder dem Wechsel von Büro und Studio.": "Short Kineo motif at start and when choosing or switching between Office and Gym.",
   "Klangstil für Begrüßung & Wechsel": "Sound style for welcome & switching",
   "Atmosphäre (realistisch)": "Ambience (realistic)",
@@ -3391,4 +3394,8 @@ export const UI_EN: Record<string, string> = {
   "Daten behalten": "Keep data",
   "Für mich neu beginnen": "Start fresh for me",
   "Anmeldung nötig": "Sign-in required",
+  ...UI_EN_AUDIO,
+  ...UI_EN_P1,
+  ...UI_EN_P3,
+  ...UI_EN_P4,
 };

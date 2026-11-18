@@ -1,5 +1,5 @@
 // Analyse im Verlauf: je Übung (Kurve, Bestleistungen, Trend/Plateau), je Muskel (Wochenvolumen) und je Woche; CSV-Export.
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { AlertTriangle, Download, LineChart, TrendingDown, TrendingUp, Minus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Eyebrow, Panel, Segmented } from "@/components/movelet-ui";
@@ -11,6 +11,11 @@ import type { GymSession } from "@/lib/gym-gen";
 import {
   ANALYSIS_MUSCLES, strengthOverview, exHistory, exPrs, exTrend, flagged, mainMetric, metricOf, toCsv, trackedExercises, volumeZone, weeks, type Metric, type TrendKind,
 } from "@/lib/gym-analysis";
+
+import { weeklyHeat } from "@/lib/muscle-groups";
+
+/** 3D-Muskelkarte erst beim Öffnen der Muskel-Ansicht laden (eigenes Paket). */
+const MuscleMap3D = lazy(() => import("@/components/muscle-map-3d"));
 
 type View = "kraft" | "uebung" | "muskeln" | "wochen";
 const fmt = (n: number, d = 1) => n.toLocaleString(locale(), { maximumFractionDigits: d });
@@ -192,8 +197,20 @@ function MuscleView({ sessions }: { sessions: GymSession[] }) {
   const cur = ws[ws.length - 1];
   const rows = ANALYSIS_MUSCLES.map((m) => ({ m, avg: ws.reduce((a, w) => a + w.muscles[m], 0) / ws.length, now: cur.muscles[m] }));
   const MAX = 26;
+  const week = useMemo(() => weeklyHeat(sessions), [sessions]);
   return (
     <div className="space-y-3">
+      <section className="space-y-2 rounded-2xl border border-line bg-sunken/40 p-3" aria-labelledby="mv-week-muscles">
+        <h3 id="mv-week-muscles" className="text-sm font-semibold">{t("Was habe ich trainiert?")}</h3>
+        {week.sessions ? (
+          <>
+            <p className="text-xs text-foreground/75">{t("Letzte 7 Tage: Je kräftiger die Farbe, desto mehr Sätze für diese Muskelgruppe.")}</p>
+            <Suspense fallback={<p className="text-xs text-foreground/70">{t("3D wird geladen …")}</p>}>
+              <MuscleMap3D primary={[]} heat={week.heat} size={280} label={t("Trainierte Muskeln der letzten 7 Tage")} />
+            </Suspense>
+          </>
+        ) : <p className="text-xs text-foreground/75">{t("In den letzten 7 Tagen ist noch kein Training gespeichert.")}</p>}
+      </section>
       <p className="text-sm text-foreground/80">{t("Harte Sätze je Muskel und Woche – Durchschnitt der letzten 4 Wochen. Zielbereich für Muskelaufbau: 10–20.")}</p>
       <ul className="space-y-2">
         {rows.map((r) => {

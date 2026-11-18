@@ -10,3 +10,4 @@ dist/
 # template's `src/lib/`. Re-include it so source files aren't silently dropped.
 !src/lib/
 !src/lib/**
+__pycache__/

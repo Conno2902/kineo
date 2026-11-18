@@ -40,6 +40,8 @@ import { PersonProfile } from "@/components/person-profile";
 import { rememberProfileSex } from "@/lib/figure";
 import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
+import { viewTransition } from "@/lib/motion-tokens";
+import { Celebration3D } from "@/components/celebration-3d";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { usePauseCompanion } from "@/components/pause-companion";
@@ -49,6 +51,7 @@ import { buzz, clearStartParams, pauseLink, readNudge, readStartParams, sendTeam
 import { playNudge, playSignal, playSwitch, unlockSound } from "@/lib/splash-sound";
 import { DayRings } from "@/components/day-rings";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
+import { requestStudio, type StudioRequest } from "@/lib/assistant-bridge";
 import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
@@ -65,6 +68,7 @@ function retryImport<T>(load: () => Promise<T>, tries = 4): Promise<T> {
 }
 const Mannequin3D = lazy(() => retryImport(() => import("@/components/mannequin/mannequin-3d")).then((m) => ({ default: m.Mannequin3D })));
 const TrainingTab = lazy(() => retryImport(() => import("@/components/training/training-tab")).then((m) => ({ default: m.TrainingTab })));
+const AssistantPanel = lazy(() => retryImport(() => import("@/components/assistant-panel")).then((m) => ({ default: m.AssistantPanel })));
 /** Nach dem ersten Bild im Leerlauf vorladen, damit der Wechsel in „Übungen“ oder „Training“ sofort klappt – und das Studio auch ohne Empfang startet. */
 const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d").catch(() => undefined); void import("@/components/training/training-tab").catch(() => undefined); void import("@/components/training/studio-settings").catch(() => undefined); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
@@ -1357,6 +1361,11 @@ export function HomePage() {
   const [draft, setDraft] = useState<string[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useAppShortcut("mod+k", () => setPaletteOpen((v) => !v), { description: tr("Befehlspalette"), enableOnFormTags: true });
+  /* „Frag Kineo“ – lokaler Assistent, erst beim ersten Öffnen geladen */
+  const [assistOpen, setAssistOpenState] = useState(false);
+  const [assistSeen, setAssistSeen] = useState(false);
+  const setAssistOpen = (v: boolean) => { if (v) setAssistSeen(true); setAssistOpenState(v); };
+  useAppShortcut("alt+j", () => { setAssistSeen(true); setAssistOpenState((v) => !v); }, { description: tr("Frag Kineo öffnen"), enableOnFormTags: true });
   const tilt = (e: React.MouseEvent<HTMLElement>) => {
     if (prefersReduced()) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -1410,7 +1419,7 @@ export function HomePage() {
   }, [setMode]);
   const setTab = go;
   const showTab = useCallback((x: Tab) => go(x), [go]);
-  const switchMode = (m: Mode) => { if (m === mode) return; if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); };
+  const switchMode = (m: Mode) => { if (m === mode) return; viewTransition(() => { if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); }); };
   const navItems = mode === "studio" ? NAV_STUDIO : NAV_BUERO;
   const splashEnd = useRef(0);
   const endSplash = useCallback((s?: Mode) => { splashEnd.current = Date.now(); setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
@@ -1459,6 +1468,8 @@ export function HomePage() {
     return () => window.clearTimeout(id);
   }, [tab, store.onboarded]);
   const [view, setView] = useState<View>({ kind: "home" });
+  /** Kurze Feier nach einer vollständig erledigten Pause (vor dem Feedback). */
+  const [pauseCheer, setPauseCheer] = useState(false);
   const navRef = useRef<HTMLElement>(null);
   const [ind, setInd] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   useLayoutEffect(() => {
@@ -1767,6 +1778,7 @@ export function HomePage() {
               complaint.ex.regions.forEach((g) => { low[g] = until; });
               return { ...s, blocked: s.blocked.includes(complaint.ex.id) ? s.blocked : [...s.blocked, complaint.ex.id], adapt: { ...s.adapt, intensity: 1, regionLowUntil: low } };
             });
+            if (completed && !complaint) setPauseCheer(true);
             setView({ kind: "feedback", routine: r, completed, complaint });
           }} />
       </div>
@@ -1777,6 +1789,7 @@ export function HomePage() {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
         {companion.portal}
+        <Celebration3D open={pauseCheer} onDone={() => setPauseCheer(false)} variant="buero" title={tr("Pause geschafft!")} subtitle={tr("Gut gemacht – dein Körper sagt danke.")} />
         <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} onSave={(e, less) => {
           if (e.completed) {
             const before = new Set(milestones(store.history, store.weeklyGoal).filter((m) => m.done).map((m) => m.id));
@@ -1953,6 +1966,14 @@ export function HomePage() {
   })();
   const setRem = (p: Partial<Reminders>) => setStore((s) => ({ ...s, reminders: { ...s.reminders, ...p } }));
 
+  const onAssistant = (a: { run: string; payload: unknown }) => {
+    const p = (a.payload ?? {}) as { area?: "buero" | "studio"; routine?: Routine; workout?: Extract<StudioRequest, { kind: "workout" }>["workout"]; id?: string; ids?: string[] };
+    setAssistOpen(false);
+    if (a.run === "startPlan" && p.routine) setView({ kind: "player", custom: p.routine });
+    else if (a.run === "startPlan" && p.workout) { go("tr-start"); requestStudio({ kind: "workout", workout: p.workout }); }
+    else if (a.run === "openExercise" && p.id) { if (p.area === "studio") go("tr-uebungen"); else { setLibRegion("alle"); setLibSel(p.id); setTab("uebungen"); } }
+    else if (a.run === "openBuilder") { if (p.area === "studio") { go("tr-start"); requestStudio({ kind: "builder" }); } else { if (p.ids?.length) setDraft(p.ids); setTab("uebungen"); } }
+  };
   const paletteItems: PaletteItem[] = [
     { id: "go-now", group: tr("Aktionen"), label: tr("Jetzt 3 Minuten bewegen"), icon: <Zap className="size-4" />, run: quickStart },
     ...[2, 5, 10].map((m) => ({ id: `go-${m}`, group: tr("Aktionen"), label: tr("{n}-Minuten-Pause starten", { n: m }), icon: <Play className="size-4" />, run: () => startNow(m, { focus: "ganzkoerper" }) })),
@@ -1970,6 +1991,7 @@ export function HomePage() {
     { id: "help-tour", group: tr("Hilfe"), label: tr("Einführungstour starten"), icon: <Sparkles className="size-4" />, run: () => setTourOpen(true) },
     { id: "help-section-tour", group: tr("Hilfe"), label: tr("Tour für diesen Bereich starten"), icon: <Compass className="size-4" />, run: startSectionTour },
     { id: "help-keys", group: tr("Hilfe"), label: tr("Tastenkürzel anzeigen"), icon: <Keyboard className="size-4" />, run: () => setKeysOpen(true) },
+    { id: "assistant", group: tr("Hilfe"), label: tr("Frag Kineo"), hint: "Alt J", keywords: "assistent assistant chat frage fragen ask plan alternative erklären explain woche week", icon: <Sparkles className="size-4" />, run: () => setAssistOpen(true) },
     ...EXERCISES.map((e) => ({ id: `ex-${e.id}`, group: tr("Übungen"), label: exName(e), hint: catLabel(e.cat), keywords: `${e.de} ${e.en} ${e.regions.map((r) => regionLabel(r)).join(" ")}`, icon: <BookOpen className="size-4" />, run: () => { setLibRegion("alle"); setLibSel(e.id); setTab("uebungen"); } })),
   ];
 
@@ -1990,6 +2012,7 @@ export function HomePage() {
       <LegalDialog open={legalOpen} onOpenChange={setLegalOpen} />
       <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
+      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} /></Suspense>}
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
@@ -2022,6 +2045,11 @@ export function HomePage() {
           <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass"><Compass className="size-4" aria-hidden="true" /></span>
           {tr("Tour")}
         </button>
+        <button type="button" onClick={() => setAssistOpen(true)} aria-keyshortcuts="Alt+J" aria-label={tr("Frag Kineo")} title={tr("Frag Kineo (Alt J)")}
+          className="mt-1 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
+          <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass text-primary"><Sparkles className="size-4" aria-hidden="true" /></span>
+          {tr("Frag Kineo")}
+        </button>
         <button type="button" data-tour="palette" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K" aria-label={tr("Befehlspalette öffnen")}
           className="mt-1 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
           <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass"><Search className="size-4" aria-hidden="true" /></span>
@@ -2034,6 +2062,8 @@ export function HomePage() {
           <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></button>
           <div className="flex items-center gap-2">
             <ModeSwitch mode={mode} onChange={switchMode} />
+            <button type="button" onClick={() => setAssistOpen(true)} aria-label={tr("Frag Kineo")}
+              className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-glass text-primary focus-visible:outline-2 focus-visible:outline-ring"><Sparkles className="size-4" aria-hidden="true" /></button>
             <button type="button" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
               className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
           </div>

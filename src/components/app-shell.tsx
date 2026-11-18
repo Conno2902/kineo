@@ -3,6 +3,7 @@ import { Outlet } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsDark } from "@/lib/theme";
 import { t } from "@/i18n";
+import { SpeechCaption } from "@/components/speech-caption";
 
 export function AppShell() {
   const dark = useIsDark();
@@ -26,6 +27,7 @@ export function AppShell() {
       <main className="flex flex-1 flex-col">
         <Outlet />
       </main>
+      <SpeechCaption />
       <Toaster theme={dark ? "dark" : "light"} />
     </div>
   );

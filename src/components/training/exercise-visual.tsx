@@ -5,7 +5,8 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Wind, Gauge, Search, Pause, Play } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Eyebrow, Panel } from "@/components/movelet-ui";
+import { Eyebrow, Panel, Segmented } from "@/components/movelet-ui";
+import { musclesForExercise } from "@/lib/muscle-groups";
 import { t, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
@@ -13,6 +14,9 @@ import type { Region } from "@/data/movelet";
 
 /** 3D-Bewegungsmuster als Ersatz, solange es für eine Übung noch kein Foto gibt (nur für Übungen im Stand). */
 const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
+/** Übungs-3D (Start/Ende) und 3D-Muskelkarte – eigene Pakete, erst beim Öffnen geladen. */
+const Exercise3DView = lazy(() => import("@/components/exercise-3d-view"));
+const MuscleMap3D = lazy(() => import("@/components/muscle-map-3d"));
 const REGION_OF: Record<Muscle, Region> = { brust: "schultern", ruecken: "ruecken", schultern: "schultern", bizeps: "schultern", trizeps: "schultern", quadrizeps: "beine", beinbeuger: "beine", gesaess: "huefte", waden: "sprunggelenke", rumpf: "ruecken", ausdauer: "ganzkoerper" };
 /** Übungen am Boden oder kniend zeigt die stehende 3D-Figur nicht sinnvoll – dort bleibt die Muskelkarte. */
 const standing = (ex: GymEx) => dedicatedClip(ex) || (!ex.contra.includes("kein_boden") && !ex.contra.includes("nicht_knien") && ex.pattern !== "mobil");
@@ -184,6 +188,29 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
   );
 }
 
+type VisualTab = "foto" | "3d" | "muskeln";
+/** Umschalter „Foto | 3D | Muskeln“ im Detail – „Foto“ nur, wenn es ein echtes Foto gibt. */
+function DetailVisual({ ex }: { ex: GymEx }) {
+  const real = hasPhoto(ex);
+  const [tab, setTab] = useState<VisualTab>(real ? "foto" : "3d");
+  const mus = useMemo(() => musclesForExercise(ex.id), [ex.id]);
+  const options: { value: VisualTab; label: string }[] = [
+    ...(real ? [{ value: "foto" as const, label: t("Foto") }] : []),
+    { value: "3d", label: t("3D") }, { value: "muskeln", label: t("Muskeln") },
+  ];
+  const wait = <div className="grid aspect-[4/3] w-full place-items-center rounded-3xl border border-line bg-sunken/60 text-xs text-foreground/70">{t("3D wird geladen …")}</div>;
+  return (
+    <div className="min-w-0 space-y-2">
+      <Segmented label={t("Darstellung der Übung")} hideLabel value={tab} onChange={setTab} options={options} />
+      {tab === "foto" ? <ExercisePhoto ex={ex} motion className="aspect-[4/3] w-full" />
+        : <Suspense fallback={wait}>
+          {tab === "3d" ? <Exercise3DView exerciseId={ex.id} />
+            : <MuscleMap3D primary={mus.primary} secondary={mus.secondary} size={300} label={t("Muskeln: {name}", { name: gName(ex) })} />}
+        </Suspense>}
+    </div>
+  );
+}
+
 /** Detail: Foto-Ablauf + Muskelkarte + Schritte. */
 export function ExerciseDetail({ ex, open, onOpenChange }: { ex: GymEx | null; open: boolean; onOpenChange: (v: boolean) => void }) {
   return (
@@ -193,7 +220,7 @@ export function ExerciseDetail({ ex, open, onOpenChange }: { ex: GymEx | null; o
           <>
             <DialogHeader><DialogTitle>{gName(ex)}</DialogTitle><DialogDescription>{getLang() === "en" ? ex.cueEn : ex.cueDe}</DialogDescription></DialogHeader>
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_200px]">
-              <ExercisePhoto ex={ex} motion className="aspect-[4/3] w-full" />
+              <DetailVisual key={ex.id} ex={ex} />
               <MuscleMap muscles={ex.muscles} showLegend />
             </div>
             <StepGraphic ex={ex} />

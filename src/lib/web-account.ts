@@ -61,6 +61,7 @@ export async function completeWebLogin(): Promise<WebAccount | null> {
   const err = u.searchParams.get("error");
   const state = u.searchParams.get("state");
   if (!code && !err) return null;
+  if (state?.startsWith("sp.")) return null; // Rückkehr von der Spotify-Anmeldung (lib/spotify)
   const saved = (() => { try { return JSON.parse(sessionStorage.getItem(PKCE) ?? "null") as { verifier: string; state: string; redirect: string; authority: string } | null; } catch { return null; } })();
   ["code", "state", "session_state", "error", "error_description", "client_info"].forEach((k) => u.searchParams.delete(k));
   window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);

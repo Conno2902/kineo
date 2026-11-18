@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Check, ChevronsDown, Dices, FerrisWheel, Info, Pause, Play, RotateCcw, Timer, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Celebration3D } from "@/components/celebration-3d";
+import { CountdownOverlay } from "@/components/countdown-overlay";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { useConfirm } from "@/hooks/use-confirm";
 import { RpeScale } from "@/components/training/rpe-scale";
@@ -48,6 +50,10 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const confirm = useConfirm();
   const [now, setNow] = useState(Date.now());
   const [finished, setFinished] = useState<null | "fertig" | "zeit" | "abbruch">(state.idx >= spec.tasks.length ? "fertig" : null);
+  /* Abschluss-Feier vor der Auswertung – nur beim echten Beenden, nicht nach dem Neuladen */
+  const [cheer, setCheer] = useState(false);
+  const wasFinished = useRef(finished);
+  useEffect(() => { if (!wasFinished.current && (finished === "fertig" || finished === "zeit")) setCheer(true); wasFinished.current = finished; }, [finished]);
   const [detail, setDetail] = useState<GymEx | null>(null);
   const [rpe, setRpe] = useState(7);
   const paused = state.pausedAt != null;
@@ -182,9 +188,10 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const roundNow = !hidden && task?.round;
   const roundChanged = !hidden && state.idx > 0 && spec.tasks[state.idx - 1]?.round !== task?.round;
 
-  if (finished) return <Finish state={state} sec={sec} finished={finished} sums={sums} sessions={sessions} kgBase={kgBase} rpe={rpe} setRpe={setRpe}
+  if (finished) return <><Finish state={state} sec={sec} finished={finished} sums={sums} sessions={sessions} kgBase={kgBase} rpe={rpe} setRpe={setRpe}
     onSave={() => { const minutes = Math.max(1, Math.round(sec / 60)); const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : hidden ? "spiel" : "bench" }, kgBase) * (0.8 + (rpe - 3) * 0.06) * partyKcalFactor(spec)); onSave(sessionFor(spec, sec, state.done, picks.current, rpe, kcal)); }}
-    onExit={onExit} onResume={finished === "abbruch" ? () => { setFinished(null); togglePause(); } : undefined} />;
+    onExit={onExit} onResume={finished === "abbruch" ? () => { setFinished(null); togglePause(); } : undefined} />
+    <Celebration3D open={cheer} onDone={() => setCheer(false)} variant="studio" title={finished === "zeit" ? t("Zeit ist um!") : t("Geschafft!")} subtitle={t("Stark – gleich siehst du deine Auswertung.")} /></>;
 
   const thumb = exThumb(ex);
   const primary = !task ? null : paused ? { label: t("Weiter"), icon: Play } : rolling ? null : hidden && !state.revealed ? (dice ? { label: t("Würfeln"), icon: Dices } : wheel ? { label: t("Rad drehen"), icon: FerrisWheel } : { label: canGuess ? t("Ohne Tipp aufdecken") : t("Karte aufdecken"), icon: ChevronsDown })
@@ -335,6 +342,7 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
           </div>
         )}
 
+        <CountdownOverlay seconds={timerLeft == null || paused ? null : leadIn > 0 ? leadIn : timerLeft} />
         {/* Zeit-Aufgabe */}
         {task && task.unit === "s" && (state.revealed || !hidden) && (task.kind !== "wahl" || state.pick) && (
           <div className="mt-4 text-center" aria-live="polite">

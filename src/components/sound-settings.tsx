@@ -16,7 +16,7 @@ export function SoundSettings() {
   const listen = (fn: () => void) => { void unlockSound().then(fn); };
   const rows: [keyof SoundPrefs, string, string, () => void][] = [
     ["welcome", t("Begrüßung & Wechsel"), p.style === "real"
-      ? t("Echte Raumklänge im Begrüßungsbildschirm (Büro: Tastaturen, Tasse, Lüftung · Studio: Hantelscheiben, Laufband, Musik durch die Wand) und ein „Whoosh“ mit Ortsklang beim Wechsel zwischen Büro und Studio.")
+      ? t("Klangszene in 3D im Begrüßungsbildschirm (Büro: Lüftung, Straße vor dem gekippten Fenster, Stimmen und Schritte hinter der Tür · Studio: große Halle, Laufband, Rudergerät, Hantelscheiben auf Gummiboden) und ein Ortsklang beim Wechsel zwischen Büro und Studio.")
       : t("Kurzes Kineo-Motiv beim Start und bei der Wahl oder dem Wechsel von Büro und Studio."), () => previewWelcome()],
     ["nudge", t("Pausen-Hinweis"), t("Sanftes „Ding-Dong“, wenn eine Pause fällig ist – nur wenn du gerade in einem anderen Programm arbeitest."), () => playNudge(true)],
     ["signals", t("Timer-Signale"), t("Leise Holz- und Klaviertöne für Countdown, Seitenwechsel und Ende im Player."), () => { playSignal("tick"); window.setTimeout(() => playSignal("go"), 420); window.setTimeout(() => playSignal("done"), 1100); }],
@@ -32,6 +32,13 @@ export function SoundSettings() {
           options={[{ value: 1, label: t("Leise") }, { value: 2, label: t("Mittel") }, { value: 3, label: t("Laut") }]} />
         <Segmented label={t("Klangstil für Begrüßung & Wechsel")} value={p.style} onChange={(v: "real" | "motif") => set({ style: v })}
           options={[{ value: "real", label: t("Atmosphäre (realistisch)") }, { value: "motif", label: t("Motiv (Klavier)") }]} />
+        {p.style === "real" && (
+          <div className="space-y-1">
+            <Segmented label={t("Raumklang")} value={p.space} onChange={(v: "3d" | "stereo") => { set({ space: v }); listen(() => previewWelcome()); }}
+              options={[{ value: "3d", label: t("3D (Kopfhörer)") }, { value: "stereo", label: t("Stereo (Lautsprecher)") }]} />
+            <p className="text-xs text-foreground/75">{t("3D: Jedes Geräusch kommt aus seiner Richtung – vorn, hinten, oben, nah oder fern. Am besten mit Kopfhörern; beim Neigen des Handys dreht sich der Kopf leicht mit.")}</p>
+          </div>
+        )}
         <ul className="grid gap-2 sm:grid-cols-3">
           {rows.map(([k, label, desc, demo]) => (
             <li key={k} className="flex flex-col gap-2 rounded-xl border border-line bg-sunken p-3">

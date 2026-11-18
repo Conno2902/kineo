@@ -48,6 +48,7 @@ import { GamesHub } from "@/components/training/games-hub";
 import { GameWizard } from "@/components/training/game-wizard";
 import { DeathBy } from "@/components/training/deathby";
 import { WorkoutBuilder } from "@/components/training/workout-builder";
+import { takeStudioRequest } from "@/lib/assistant-bridge";
 import { gameSpec, type GameConfig, type GameKind } from "@/lib/gym-games";
 import { DeckWizard } from "@/components/training/deck-wizard";
 import { BenchPicker } from "@/components/training/bench-picker";
@@ -232,6 +233,13 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     isAbs && abs.mat !== false ? t("Matte") : t("{n} Geräte", { n: prefs.equipment.filter((q) => q !== "koerper").length })].filter(Boolean).join(" · ");
   const createFromBuilder = () => { if (needHealth()) return; setBuilder(null); setPreview(build()); };
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
+  // „Frag Kineo“: geplantes Workout starten bzw. Baukasten öffnen (auch wenn die Anfrage vor dem Laden dieses Bereichs kam)
+  useEffect(() => {
+    const h = () => { const r = takeStudioRequest(); if (!r) return; if (r.kind === "builder") setBuilder(0); else if (!needHealth()) start(r.workout); };
+    h();
+    window.addEventListener("kineo:assistant-studio", h);
+    return () => window.removeEventListener("kineo:assistant-studio", h);
+  });
   const saveWorkout = (w: Workout) => {
     setGym((g) => ({ ...g, saved: [...(g.saved ?? []).filter((x) => x.name !== w.title), { id: `S-${Date.now().toString(36)}`, name: w.title, at: new Date().toISOString(), w }].slice(-12) }));
     toast.success(t("Als Favorit gespeichert"));

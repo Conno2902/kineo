@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Eyebrow, Panel } from "@/components/movelet-ui";
 import { t, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { isSpeaking, speak } from "@/lib/coach";
+import { wakeWordOn } from "@/lib/duck";
 import { GYM, MUSCLE_LABEL, gById, type GymEx, type Muscle } from "@/data/gym";
 import { e1rm, recentMuscles, weeklySets, type GymSession } from "@/lib/gym-gen";
 import { BodyOutline, ExerciseDetail, ExercisePhoto, gName, MUSCLE_SHAPES, ShapeEl } from "@/components/training/exercise-visual";
@@ -202,13 +205,21 @@ export function MuscleExplorer({ sessions, onStartMuscle }: { sessions: GymSessi
 type SR = { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; abort: () => void;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
+/** Ende der letzten Ansage (für die Echo-Sperre der Spracherkennung). */
+let lastSpoke = 0;
+if (typeof window !== "undefined") window.addEventListener("kineo-speech", (e) => { if ((e as CustomEvent<string | null>).detail == null) lastSpoke = Date.now(); });
 const getSR = (): (new () => SR) | undefined => {
   const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 };
 export const voiceSupported = () => typeof window !== "undefined" && !!getSR();
-export type VoiceCmd = "fertig" | "weiter" | "zurueck" | "pause" | "start" | "skip";
+export type VoiceCmd = "fertig" | "weiter" | "zurueck" | "pause" | "start" | "skip" | "mehrzeit" | "erklaer" | "status" | "leichter" | "schwerer";
 const MAP: [RegExp, VoiceCmd][] = [
+  // Reihenfolge = Vorrang: genauere Sätze zuerst („noch 30 Sekunden“ vor „weiter“, „wie viele noch“ vor „fertig“)
+  [/\b(noch|mehr|plus|extra)\s+(\d+|\w+)\s*(sek|sekunden|seconds?|s)\b|\bmehr zeit\b|\bmore time\b/i, "mehrzeit"],
+  [/\b(erklär|erklaer|erkläre|wie geht|wie funktioniert|explain|how do i)\b/i, "erklaer"],
+  [/\b(wie viele noch|wie lange noch|wie viel noch|status|how many left|how long left)\b/i, "status"],
+  [/\b(leichter|weniger gewicht|lighter|easier)\b/i, "leichter"], [/\b(schwerer|mehr gewicht|heavier|harder)\b/i, "schwerer"],
   [/\b(fertig|erledigt|geschafft|done|finished|check)\b/i, "fertig"], [/\b(weiter|nächste|naechste|next)\b/i, "weiter"],
   [/\b(zurück|zurueck|vorige|back|previous)\b/i, "zurueck"], [/\b(pause|stopp|stop|halt)\b/i, "pause"], [/\b(start|los|go|begin)\b/i, "start"],
   [/\b(überspringen|ueberspringen|skip)\b/i, "skip"],
@@ -218,7 +229,7 @@ const WORDS: Record<string, number> = { null: 0, zero: 0, eins: 1, ein: 1, eine:
   sechs: 6, six: 6, sieben: 7, seven: 7, acht: 8, eight: 8, neun: 9, nine: 9, zehn: 10, ten: 10, elf: 11, eleven: 11, zwölf: 12, zwoelf: 12, twelve: 12,
   dreizehn: 13, vierzehn: 14, fünfzehn: 15, sechzehn: 16, siebzehn: 17, achtzehn: 18, neunzehn: 19, zwanzig: 20, fifteen: 15, twenty: 20,
   dreißig: 30, dreissig: 30, vierzig: 40, fünfzig: 50, fuenfzig: 50, sechzig: 60, siebzig: 70, achtzig: 80, neunzig: 90, hundert: 100, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-export type VoiceValues = { kg?: number; reps?: number; rir?: number };
+export type VoiceValues = { kg?: number; reps?: number; rir?: number; sec?: number };
 /** Liest Gewicht, Wiederholungen und Reserve aus einem Satz wie „80 Kilo, 8 Wiederholungen, 2 drin“ oder „80 mal 8“. */
 export function parseVoiceValues(raw: string): VoiceValues | null {
   const s = ` ${raw.toLowerCase().replace(/(\d),(\d)/g, "$1.$2").replace(/\bkomma\b|\bpoint\b/g, ".").replace(/(\d)\s*\.\s*(\d)/g, "$1.$2")} `
@@ -232,8 +243,28 @@ export function parseVoiceValues(raw: string): VoiceValues | null {
   const rir = /(\d)\s*(?:in reserve|reserve|drin|übrig|uebrig|left|more)\b/.exec(s); if (rir) v.rir = Math.min(4, parseInt(rir[1], 10));
   if (v.kg != null && (v.kg <= 0 || v.kg > 500)) delete v.kg;
   if (v.reps != null && (v.reps <= 0 || v.reps > 200)) delete v.reps;
-  return v.kg != null || v.reps != null || v.rir != null ? v : null;
+  const sec = /(\d+)\s*(?:sek\w*|seconds?)\b/.exec(s); if (sec) v.sec = Math.min(180, parseInt(sec[1], 10));
+  const min = /(\d+)\s*(?:minute\w*|min)\b/.exec(s); if (min && !sec) v.sec = Math.min(180, parseInt(min[1], 10) * 60);
+  return v.kg != null || v.reps != null || v.rir != null || v.sec != null ? v : null;
 }
+/* ── Musik per Stimme (Spotify, falls verbunden) – unabhängig vom Player ── */
+const MUSIC: [RegExp, "leiser" | "lauter" | "pause" | "play" | "next" | "prev"][] = [
+  [/\bmusik\s+leiser\b|\bmusic\s+(down|quieter)\b/i, "leiser"], [/\bmusik\s+lauter\b|\bmusic\s+(up|louder)\b/i, "lauter"],
+  [/\b(musik\s+(pause|stopp|aus)|pause\s+musik|stop\s+music|pause\s+music)\b/i, "pause"], [/\b(musik\s+(an|weiter|play)|play\s+music|resume\s+music)\b/i, "play"],
+  [/\b(nächster|naechster|anderer)\s+(song|titel|track)\b|\bnext\s+(song|track)\b/i, "next"], [/\b(vorheriger|letzter)\s+(song|titel)\b|\bprevious\s+(song|track)\b/i, "prev"],
+];
+async function musicCmd(txt: string): Promise<boolean> {
+  const hit = MUSIC.find(([re]) => re.test(txt)); if (!hit) return false;
+  const sp = await import("@/lib/spotify");
+  if (!sp.spotifyConnected()) { speak(t("Spotify ist nicht verbunden. Du kannst es unter Stimme und Ansagen verbinden."), { prio: 1 }); return true; }
+  try {
+    const a = hit[1];
+    if (a === "leiser") await sp.spNudgeVolume(-15); else if (a === "lauter") await sp.spNudgeVolume(15);
+    else if (a === "pause") await sp.spPause(); else if (a === "play") await sp.spPlay(); else if (a === "next") await sp.spNext(); else await sp.spPrev();
+  } catch { toast.error(t("Spotify hat den Befehl nicht angenommen (Premium und aktives Gerät nötig).")); }
+  return true;
+}
+const WAKE = /^\s*(hey\s+)?(kineo|kinneo|kino|kineos|keneo|chineo)\b[\s,]*/i;
 /** Hört auf kurze Sprachbefehle, solange aktiv. */
 export function useVoiceCommands(on: boolean, onCmd: (c: VoiceCmd | null, heard: string, values?: VoiceValues | null) => void, onError: (e: string) => void) {
   const cb = useRef(onCmd); cb.current = onCmd;
@@ -245,13 +276,25 @@ export function useVoiceCommands(on: boolean, onCmd: (c: VoiceCmd | null, heard:
     let alive = true;
     const rec = new Ctor();
     rec.lang = getLang() === "en" ? "en-GB" : "de-DE"; rec.continuous = true; rec.interimResults = false;
+    try { (rec as unknown as { maxAlternatives: number }).maxAlternatives = 3; } catch { /* egal */ }
     rec.onresult = (e) => {
       for (let k = e.resultIndex; k < e.results.length; k++) {
         const r = e.results[k]; if (!r.isFinal) continue;
-        const txt = r[0].transcript.trim();
-        const hit = MAP.find(([re]) => re.test(txt));
-        const vals = parseVoiceValues(txt);
-        if (hit || vals) cb.current(hit ? hit[1] : null, txt, vals);
+        // Die eigene Ansage nicht als Befehl verstehen (Lautsprecher → Mikrofon)
+        if (isSpeaking() || Date.now() - lastSpoke < 700) continue;
+        // Mehrere Erkennungs-Varianten prüfen: die erste, die einen Befehl ergibt, gewinnt
+        const alts: string[] = [];
+        for (let a = 0; a < (r.length ?? 1); a++) { const tx = r[a]?.transcript?.trim(); if (tx) alts.push(tx); }
+        let done = false;
+        for (const raw of alts) {
+          let txt = raw;
+          if (wakeWordOn()) { if (!WAKE.test(txt)) continue; txt = txt.replace(WAKE, ""); }
+          if (MUSIC.some(([re]) => re.test(txt))) { void musicCmd(txt); done = true; break; }
+          const hit = MAP.find(([re]) => re.test(txt));
+          const vals = parseVoiceValues(txt);
+          if (hit || vals) { cb.current(hit ? hit[1] : null, txt, vals); done = true; break; }
+        }
+        void done;
       }
     };
     rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { alive = false; err.current(e.error); } };
@@ -265,7 +308,7 @@ export function VoiceButton({ on, setOn, listening }: { on: boolean; setOn: (v: 
   if (!voiceSupported()) return null;
   return (
     <Button variant={on ? "default" : "outline"} onClick={() => setOn(!on)} aria-pressed={on} data-tour="tr-voice"
-      title={t("Sprachbefehle: „fertig“, „weiter“, „zurück“, „Pause“, „Start“, „überspringen“ – oder Werte wie „80 Kilo, 8 Wiederholungen“")}>
+      title={t("Sprachbefehle: „fertig“, „weiter“, „zurück“, „Pause“, „Start“, „überspringen“, „noch 30 Sekunden“, „erklär die Übung“, „wie viele noch“, „leichter“/„schwerer“, „Musik leiser“, „nächster Song“ – oder Werte wie „80 Kilo, 8 Wiederholungen“")}>
       {on ? <Mic aria-hidden="true" className={cn(listening && "mv-mic-live")} /> : <MicOff aria-hidden="true" />}
       <span className="hidden sm:inline">{on ? t("Sprache an") : t("Sprachsteuerung")}</span>
     </Button>

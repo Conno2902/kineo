@@ -5,26 +5,23 @@
 //   keine Sinus-Pieptöne im empfindlichen 1–3-kHz-Bereich, weiche Einschwingzeiten, kurzer natürlicher Raum.
 // • Leise und kurz: Begrüßung ≈ 2 s, Hinweise < 1 s, Timer-Signale < 0,4 s. Kein Klang beim bloßen Darüberfahren.
 // • Ein Hauptschalter: „Klänge aus“ (auch oben rechts im Begrüßungsbildschirm) bringt die ganze App zum Schweigen.
-// • Zwei Klangstile für Begrüßung und Bereichswechsel: „Atmosphäre“ (realistische Raumklänge) oder „Motiv“.
-//   Raumklänge v2 (tools/sound/synth.py, physikalisch modelliert, lizenzfrei selbst erzeugt):
-//   Büro = Lüftung, zwei Tastaturen mit echtem Tipp-Rhythmus, Maus, Tasse und Löffel, Papier, Schritte, Kaffeemühle;
-//   Studio = große Halle, Musik aus der Anlage, Laufband, Rudergerät, Kabelzug, Hantelscheiben, abgesetzte Langhantel.
-//   Metall mit unharmonischen, schwebenden Teiltönen statt Glockentönen; nahtlose Loops mit Vor-/Nachlauf.
+// • Zwei Klangstile für Begrüßung und Bereichswechsel: „Atmosphäre“ (Klangszene 3D) oder „Motiv“.
+//   Klangszene 3D (v4, src/lib/soundscape.ts + tools/sound/scene3d.py): jede Quelle einzeln, physikalisch modelliert,
+//   live räumlich (HRTF) in einem berechneten Raum. Büro = Lüftung, Straße hinter dem gekippten Fenster links, Stimmen
+//   hinter der Tür, Schritte im Flur, Tür in der Ferne; Studio = große Halle, Laufband hinten links, Luft-Rudergerät
+//   rechts, Gummi-Hantelscheiben auf Gummiboden. Keine Tastatur-/Tassen-/Metallklänge (klangen wie Geschirr).
 // Browser spielen Ton erst nach einer Berührung/Taste.
-import ambBueroUrl from "@/assets/sound/amb-buero.m4a";
-import ambStudioUrl from "@/assets/sound/amb-studio.m4a";
-import goBueroUrl from "@/assets/sound/go-buero.m4a";
-import goStudioUrl from "@/assets/sound/go-studio.m4a";
+import { preloadScene, sceneFocus, sceneGo, sceneRunning, sceneStart, sceneStop, type SpaceMode } from "@/lib/soundscape";
 import cardFlipUrl from "@/assets/sound/card-flip.m4a";
 import cardShuffleUrl from "@/assets/sound/card-shuffle.m4a";
 
 export type SoundCat = "welcome" | "nudge" | "signals";
 export type SoundStyle = "real" | "motif";
-export interface SoundPrefs { on: boolean; vol: 1 | 2 | 3; welcome: boolean; nudge: boolean; signals: boolean; style: SoundStyle }
+export interface SoundPrefs { on: boolean; vol: 1 | 2 | 3; welcome: boolean; nudge: boolean; signals: boolean; style: SoundStyle; space: SpaceMode }
 const KEY = "kineo:sound";
 const OLD = "kineo:splashSound";
 export function soundPrefs(): SoundPrefs {
-  const d: SoundPrefs = { on: true, vol: 2, welcome: true, nudge: true, signals: true, style: "real" };
+  const d: SoundPrefs = { on: true, vol: 2, welcome: true, nudge: true, signals: true, style: "real", space: "3d" };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) return { ...d, ...JSON.parse(raw) };
@@ -33,11 +30,12 @@ export function soundPrefs(): SoundPrefs {
   return d;
 }
 export function setSoundPrefs(p: Partial<SoundPrefs>) {
-  const n = { ...soundPrefs(), ...p };
+  const before = soundPrefs();
+  const n = { ...before, ...p };
   try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* voll */ }
   window.dispatchEvent(new Event("kineo-sound"));
   if (bus) { bus.master.gain.value = VOL[n.vol]; bus.rec.gain.value = VOL[n.vol]; }
-  if (!n.on || !n.welcome || n.style !== "real") stopAmbience(0.25);
+  if (!n.on || !n.welcome || n.style !== "real" || n.space !== before.space) stopAmbience(0.25);
   return n;
 }
 const allowed = (cat: SoundCat) => { const p = soundPrefs(); return p.on && p[cat]; };
@@ -182,84 +180,39 @@ function load(c: Ctx, url: string): Promise<AudioBuffer | null> {
   return p;
 }
 export const soundStyle = (): SoundStyle => soundPrefs().style;
-/** Raumklänge schon vorladen (ohne Ton), damit sie beim ersten Tipp sofort da sind. */
+/** Klangszene schon vorladen (ohne Ton), damit sie beim ersten Tipp sofort da ist. */
 export function preloadAmbience() {
   if (!allowed("welcome") || soundStyle() !== "real") return;
   const c = get(); if (!c) return;
-  for (const u of [ambBueroUrl, ambStudioUrl, goBueroUrl, goStudioUrl]) void load(c, u);
+  preloadScene(c);
 }
 type Side = "buero" | "studio";
-/** Die Raumklang-Dateien enthalten 0,5 s Vor- und Nachlauf; der eigentliche Loop liegt bei [PRE, PRE + Länge).
- *  So bleibt die Naht sauber, egal wie der Browser den AAC-Vorlauf (Priming/Padding) beim Dekodieren behandelt. */
-const AMB_PRE = 0.5;
-const AMB_LEN: Record<Side, number> = { buero: 17, studio: 15.483871 };
-/** Lautstärke je Raum: im Leerlauf beide gleich leise, beim Darüberfahren tritt der andere Raum fast ganz zurück. */
-const AMB_IDLE = 0.5, AMB_FOCUS = 1, AMB_BACK = 0.07;
-let amb: { out: GainNode; side: Record<Side, GainNode>; srcs: AudioBufferSourceNode[] } | null = null;
-let ambToken = 0;
-const ramp = (g: GainNode, v: number, s: number) => {
-  const c = g.context; const now = c.currentTime;
-  g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(v, now + s);
-};
-/** Begrüßung „Atmosphäre“: Büro links, Studio rechts, beide leise im Hintergrund, sanft eingeblendet. */
+/** Begrüßung „Atmosphäre“: Klangszene 3D – Büro links, Studio rechts, beide leise, sanft eingeblendet. */
 export function startAmbience(): boolean {
   const c = ready("welcome"); if (!c || soundStyle() !== "real") return false;
-  if (amb) return true;
-  const my = ++ambToken;
-  void Promise.all([load(c, ambBueroUrl), load(c, ambStudioUrl)]).then(([b, s]) => {
-    if (my !== ambToken || !b || !s || !allowed("welcome")) return;
-    const { rec } = chain(c);
-    const out = c.createGain(); out.gain.value = 0; out.connect(rec);
-    const mk = (buf: AudioBuffer, p: number, side: Side) => {
-      const g = c.createGain(); g.gain.value = AMB_IDLE; const pn = pan(c, p); g.connect(pn); pn.connect(out);
-      const src = c.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(g);
-      const len = AMB_LEN[side];
-      const fits = buf.duration >= AMB_PRE + len - 0.01;
-      if (fits) { src.loopStart = AMB_PRE; src.loopEnd = AMB_PRE + len; }
-      src.start(c.currentTime + 0.02, fits ? AMB_PRE + len * (side === "buero" ? 0.37 : 0.12) : (buf.duration * 0.37) % buf.duration);
-      return { g, src };
-    };
-    const B = mk(b, -0.4, "buero"), S = mk(s, 0.4, "studio");
-    amb = { out, side: { buero: B.g, studio: S.g }, srcs: [B.src, S.src] };
-    ramp(out, 1, 1.6);
-  });
-  return true;
+  return sceneStart(c, chain(c).rec, soundPrefs().space);
 }
-/** Beim Darüberfahren rückt der Raum näher, der andere tritt zurück. */
-export function focusAmbience(side: Side | null) {
-  if (!amb) return;
-  ramp(amb.side.buero, side === "buero" ? AMB_FOCUS : side ? AMB_BACK : AMB_IDLE, side ? 0.6 : 0.9);
-  ramp(amb.side.studio, side === "studio" ? AMB_FOCUS : side ? AMB_BACK : AMB_IDLE, side ? 0.6 : 0.9);
-}
-export function stopAmbience(fade = 0.9) {
-  ambToken++;
-  const a = amb; if (!a) return; amb = null;
-  ramp(a.out, 0, fade);
-  window.setTimeout(() => { for (const s of a.srcs) { try { s.stop(); } catch { /* schon aus */ } } a.out.disconnect(); }, fade * 1000 + 80);
-}
+/** Beim Darüberfahren „betritt“ man den Raum (rundum), der andere rückt weg. */
+export function focusAmbience(side: Side | null) { if (sceneRunning()) sceneFocus(side); }
+export function stopAmbience(fade = 0.9) { sceneStop(fade); }
 /** „Anhören“ in den Einstellungen: erst Büro, dann Studio, je mit Wechselklang – danach wieder still. */
 let demoT: number[] = [];
 export function previewWelcome() {
   demoT.forEach((x) => window.clearTimeout(x)); demoT = [];
   if (soundStyle() !== "real") { playWelcome("motif"); return; }
   stopAmbience(0.1);
-  demoT.push(window.setTimeout(() => { startAmbience(); window.setTimeout(() => focusAmbience("buero"), 400); }, 150));
-  demoT.push(window.setTimeout(() => { focusAmbience("studio"); playSwitch("studio"); }, 4200));
-  demoT.push(window.setTimeout(() => stopAmbience(1.5), 8200));
+  demoT.push(window.setTimeout(() => { startAmbience(); window.setTimeout(() => focusAmbience("buero"), 1500); }, 200));
+  demoT.push(window.setTimeout(() => { focusAmbience("studio"); playSwitch("studio"); }, 9500));
+  demoT.push(window.setTimeout(() => stopAmbience(2), 17500));
 }
-/** Bereichswechsel: „Whoosh“ in Richtung des Ziels, dann ein echter Klang des Ortes
- *  (Büro: kurzes Tippen + Mausklick · Studio: Kurzhantel landet in der Ablage). */
+/** Bereichswechsel: ein echtes Geräusch des Ortes, nah und im Raum
+ *  (Büro: Bürostuhl rollt heran · Studio: Kettlebell wird auf dem Gummiboden abgesetzt). */
 export function playSwitch(to: Side) {
   if (!allowed("welcome")) return;
   const c = get(); if (!c) return;
   if (c.state !== "running") void c.resume().catch(() => undefined);
   if (soundStyle() !== "real") { if (c.state === "running") motifPick(c, to); return; }
-  void load(c, to === "studio" ? goStudioUrl : goBueroUrl).then((buf) => {
-    if (!buf || c.state !== "running" || !allowed("welcome")) return;
-    const { rec } = chain(c);
-    const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(); g.gain.value = to === "studio" ? 0.8 : 1;
-    src.connect(g); g.connect(rec); src.start(c.currentTime + 0.01);
-  });
+  sceneGo(c, chain(c).rec, to, soundPrefs().space);
 }
 /** Kartenspiel-Workout: Karte aufdecken bzw. Stapel mischen – echte Kartengeräusche, gehören zu den Timer-Signalen. */
 export function playCard(kind: "flip" | "shuffle") {
@@ -323,6 +276,38 @@ export function playSignal(kind: SignalKind) {
   else if (kind === "switch") { play(c, mallet(c, D4), t, { gain: 0.15, room: 0.1 }); play(c, mallet(c, A4), t + 0.11, { gain: 0.15, room: 0.1 }); }
   else if (kind === "stop") play(c, felt(c, A3, 1), t, { gain: 0.24, room: 0.15 });
   else { play(c, felt(c, D4), t, { gain: 0.22, room: 0.25 }); play(c, felt(c, Fs4), t + 0.09, { gain: 0.2, room: 0.25 }); play(c, felt(c, A4), t + 0.18, { gain: 0.2, room: 0.25 }); play(c, felt(c, D5), t + 0.27, { gain: 0.14, room: 0.3 }); }
+}
+
+/* ───────── Ansagen hervorheben („Ducking“) ─────────
+   Während Kineo spricht: eigene Klänge leiser; auf iPhone/iPad (Safari ≥ 16.4) meldet sich Kineo kurz als
+   „transient“ beim System an – dann senkt iOS fremde Musik (Spotify, Apple Music …) selbst ab. Damit die Absenkung
+   über die ganze Ansage hält, läuft solange ein unhörbarer Träger (−75 dB). Danach wieder „ambient“ (mischt nur mit). */
+let carrier: { src: AudioBufferSourceNode; g: GainNode } | null = null;
+type AS = { type: string };
+const audioSession = (): AS | null => { try { return (navigator as unknown as { audioSession?: AS }).audioSession ?? null; } catch { return null; } };
+export const canSystemDuck = () => !!audioSession();
+export function duckOwn(on: boolean) {
+  if (!bus) return;
+  const c = bus.master.context; const now = c.currentTime; const v = VOL[soundPrefs().vol] * (on ? 0.3 : 1);
+  for (const g of [bus.master, bus.rec]) { g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(v, now + (on ? 0.12 : 0.6)); }
+}
+export function systemDuck(on: boolean) {
+  const as = audioSession(); if (!as) return;
+  const c = get();
+  try { as.type = on ? "transient" : "ambient"; } catch { /* nicht unterstützt */ }
+  if (!c) return;
+  if (on && !carrier && c.state === "running") {
+    const b = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.00018;
+    const src = c.createBufferSource(); src.buffer = b; src.loop = true; const g = c.createGain(); g.gain.value = 1;
+    src.connect(g); g.connect(c.destination); src.start(); carrier = { src, g };
+  } else if (!on && carrier) { try { carrier.src.stop(); } catch { /* aus */ } carrier.g.disconnect(); carrier = null; }
+}
+/** Kurzer, freundlicher Hinweiston vor wichtigen Ansagen (hebt die Stimme aus der Musik heraus). */
+export function playCue() {
+  const c = get(); if (!c || c.state !== "running" || !soundPrefs().on) return;
+  const t = c.currentTime + 0.01;
+  play(c, mallet(c, D5), t, { gain: 0.22, room: 0.08 }); play(c, mallet(c, A4 * 2), t + 0.09, { gain: 0.16, room: 0.1 });
 }
 /** Alte Pieptöne (Frequenz/Länge) auf die neuen Signale abbilden. */
 export function signalFor(freq: number, ms: number): SignalKind {

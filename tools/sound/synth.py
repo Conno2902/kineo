@@ -819,6 +819,168 @@ def write(name, y, peak_db=-3.0, loop=False):
     wav.write(f"{name}.wav", SR, (y.T * 32767).astype(np.int16))
 
 
+
+# ═════════════ Raumklänge v3 (18.11.2026) – „hörbar echt statt vorgeführt“ ═════════════
+# Befund v2: zu viele, zu nahe, zu trockene Einzelgeräusche (Tastatur, Hantel, Musik im Sekundentakt) über einem
+# leisen Grundrauschen; 15–17-s-Schleifen mit markanten Ereignissen (Langhantel alle 15 s) -> wirkt wie ein Hörspiel.
+# Regeln v3, wie bei echten Atmo-Aufnahmen:
+# • Der Raum trägt: Grundgeräusch (Lüftung, Gebäude, Straße hinter dem Fenster) ist das Hauptsignal.
+# • Wenige Ereignisse, weiter weg, mit mehr Hall und Luftdämpfung – nichts direkt am Mikrofon.
+# • Keine synthetische Musik, kein Motor-Synth (Kaffeemühle), keine dramatischen Ereignisse (Langhantel-Abwurf).
+# • Gummiboden im Studio: Metall klingt gedämpft, der Aufprall ist ein dumpfes Plopp, kein Glockenton.
+# • 40-s-Schleifen, Ereignisse unregelmäßig verteilt, Pegel und Klangfarbe je Ereignis leicht variiert.
+
+def traffic_window(rng, n, side_pan=-0.75):
+    """Stadt hinter geschlossenem Fenster: tiefes Rauschen + gelegentliche Vorbeifahrten (nur < 900 Hz)."""
+    def city(f):
+        s = (f / 60) ** -1.1
+        s *= 1 / (1 + (f / 420) ** 3)
+        s *= 1 / (1 + (25 / f) ** 4)
+        return s
+    base = circ_noise(rng, n, city)
+    base /= np.sqrt(np.mean(base ** 2))
+    L = n / SR
+    t = np.arange(n) / SR
+    env = np.zeros(n)
+    for _ in range(int(L / 9)):
+        c = rng.uniform(0, L); w = rng.uniform(2.2, 4.5); a = rng.uniform(0.6, 1.4)
+        d = np.minimum(np.abs(t - c), L - np.abs(t - c))  # zirkulär -> nahtlos
+        env += a * np.exp(-(d / w) ** 2)
+    pas = circ_noise(rng, n, lambda f: 1 / (1 + (f / 650) ** 3) / (1 + (60 / f) ** 3))
+    pas /= np.sqrt(np.mean(pas ** 2))
+    return base * 0.55 + pas * env * 0.9
+
+
+def bed(rng, n, shape, lfo_period, lfo_db, corr=0.75):
+    a = circ_noise(rng, n, shape)
+    b = corr * a + np.sqrt(1 - corr ** 2) * circ_noise(rng, n, shape)
+    y = np.vstack([a, b]) * slow_lfo(rng, n, lfo_period, lfo_db)
+    return y / np.sqrt(np.mean(y ** 2))
+
+
+def office_v3(seed=307):
+    rng = np.random.default_rng(seed)
+    L = 40.0
+    sc = Scene(L, 2.0, rng)
+    n = sc.n
+    def hvac(f):
+        s = (f / 100) ** -0.6
+        s *= 1 + 1.2 * np.exp(-((np.log(f) - np.log(160)) ** 2) / 0.4)
+        s *= 1 / (1 + (f / 2200) ** 2.6)
+        s *= 1 / (1 + (35 / f) ** 4)
+        return s
+    room = bed(rng, n, hvac, 6.7, 1.0) * 0.010
+    tr = traffic_window(rng, n) * 0.0062
+    room[0] += tr * 1.0; room[1] += tr * 0.55        # Fenster links
+    # Kollegin am Nachbartisch: tippt in Absätzen, liest dazwischen
+    for t, k in typing_schedule(rng, 1.5, 9.5, wpm=52) + typing_schedule(rng, 21.0, 27.5, wpm=52):
+        sc.add(t, keystroke(rng, "board", k), dist=4.5, pan=0.45, gain=0.42 * rng.uniform(0.8, 1.0), wet=1.2)
+    # weiter weg zweite Tastatur, kaum hörbar
+    for t, k in typing_schedule(rng, 13.0, 18.0, wpm=44) + typing_schedule(rng, 31.0, 36.5, wpm=44):
+        sc.add(t, keystroke(rng, "laptop", k), dist=8.0, pan=-0.35, gain=0.45, wet=1.4, occl=4500)
+    for t in [10.4, 19.2, 19.5, 28.6, 37.8]:
+        sc.add(t, mouse_click(rng), dist=4.2, pan=0.4, gain=0.22, wet=1.2)
+    sc.add(16.3, mug_down(rng) * 0.6, dist=4.0, pan=0.3, gain=0.4, wet=1.2)
+    sc.add(24.8, paper(rng, 0.7), dist=5.0, pan=0.6, gain=0.2, wet=1.3, occl=3500)
+    sc.add(33.2, chair_roll(rng, 0.5), dist=6.0, pan=0.7, gain=0.25, wet=1.3)
+    # Schritte auf dem Flur, von rechts nach links vorbei (Pegelkurve statt Sprung)
+    st = footsteps_carpet(rng, 9, 0.54)
+    e = np.sin(np.linspace(0, np.pi, len(st))) ** 1.5
+    sc.add(4.0, st * e, dist=7.5, pan=0.1, gain=0.5, wet=1.5)
+    sc.add(29.4, door_far(rng) * 0.7, dist=14, pan=-0.6, gain=0.5, wet=1.8, occl=1400)
+    ir = room_ir(rng, 0.5, 0.4, 0.25, 1.3, [(0.0045, 0.45), (0.0078, 0.35), (0.0121, 0.28), (0.017, 0.22), (0.024, 0.16)])
+    y = sc.render(ir, 1.1)
+    return y + room, L
+
+
+def dumbbell_rubber(rng, heavy=1.0):
+    """Kurzhantel auf Gummiboden: dumpfer Aufprall, Metall nur kurz und gedämpft, kleiner Nachpraller."""
+    y = np.zeros(int(0.9 * SR))
+    h = thud(rng, [rng.uniform(55, 70) / heavy, rng.uniform(105, 130), rng.uniform(190, 240)], [0.06, 0.04, 0.025], [1.0, 0.6, 0.3], 0.5, click=0.35, noise_lp=700)
+    m = lp(dumbbell_head(rng, rng.uniform(780, 980), 0.035, 0.3), 5000) * 0.07  # Gummi dämpft: kein Nachklingen
+    put(y, 0, h); put(y, 0, m)
+    j = int(rng.uniform(0.08, 0.12) * SR)
+    put(y, j, h * 0.22); put(y, j, m * 0.25)
+    return y
+
+
+def stack_soft(rng):
+    """Kabelzug-Gewichtsblock setzt auf (Gummipuffer): Plopp + kurzes Klacken."""
+    h = thud(rng, [rng.uniform(85, 100), rng.uniform(170, 200), rng.uniform(330, 380)], [0.03, 0.02, 0.012], [1, 0.6, 0.3], 0.3, click=0.3, noise_lp=900)
+    c = modal(rng, [(rng.uniform(1300, 1600), 0.15, 0.012), (rng.uniform(2600, 3100), 0.08, 0.007)], 0.08)
+    return addz(h, c, 1.0)
+
+
+def gym_v3(seed=411):
+    rng = np.random.default_rng(seed)
+    L = 40.0
+    sc = Scene(L, 3.0, rng)
+    n = sc.n
+    def vent(f):
+        s = (f / 100) ** -0.75
+        s *= 1 + 2.0 * np.exp(-((np.log(f) - np.log(105)) ** 2) / 0.5)
+        s *= 1 / (1 + (f / 1900) ** 2.6)
+        s *= 1 / (1 + (28 / f) ** 4)
+        return s
+    room = bed(rng, n, vent, 7.3, 0.8, corr=0.6) * 0.011
+    # Laufband weit hinten links: Band + gleichmäßige Schritte (ganzzahlig im Loop)
+    steps = int(round(L / (60 / 158)))
+    per = L / steps
+    for s in range(steps):
+        sc.add(s * per + rng.uniform(-0.008, 0.008), footfall_tm(rng, s % 2 == 0) * rng.uniform(0.8, 1.0), dist=11, pan=-0.5, gain=0.3, wet=1.5, occl=1800)
+    # Band ohne Sinus-Pfeifton (der klang synthetisch): nur gefiltertes, leicht pulsierendes Rauschen
+    tt = np.arange(n) / SR
+    tm = circ_noise(rng, n, lambda f: (1 / (1 + (f / 700) ** 3)) * (1 / (1 + (110 / f) ** 4)))
+    tm *= 1 + 0.2 * np.sin(TAU2 * round(L * 1.3) / L * tt)
+    tm /= np.sqrt(np.mean(tm ** 2)) + 1e-12
+    room[0] += tm * 0.0022; room[1] += tm * 0.0012
+    # Rudergerät rechts hinten: ein Satz von ~15 s, dann Pause
+    for k in range(7):
+        sc.add(22.0 + k * 2.2, rower_stroke(rng, 2.2), dist=12, pan=0.65, gain=0.28, wet=1.5)
+    # Kabelzug: 8 ruhige Wiederholungen
+    for r in range(8):
+        tr = 3.0 + r * 2.6 + rng.uniform(-0.1, 0.1)
+        sc.add(tr, stack_soft(rng), dist=7.0, pan=0.3, gain=0.42 * rng.uniform(0.8, 1.0), wet=1.3)
+    # Kurzhanteln auf Gummiboden, Scheibe wird geladen (weit weg)
+    sc.add(14.6, dumbbell_rubber(rng, 1.0), dist=8.0, pan=-0.2, gain=0.6, wet=1.4)
+    sc.add(14.85, dumbbell_rubber(rng, 1.0), dist=8.0, pan=-0.15, gain=0.45, wet=1.4)
+    sc.add(34.1, dumbbell_rubber(rng, 1.2), dist=10.0, pan=0.45, gain=0.55, wet=1.5)
+    sc.add(27.3, plate_load(rng) * 0.5, dist=13, pan=0.0, gain=0.4, wet=1.6, occl=3000)
+    ir = room_ir(rng, 1.6, 1.25, 0.7, 3.2, [(0.011, 0.4), (0.021, 0.34), (0.033, 0.28), (0.047, 0.22), (0.064, 0.17), (0.085, 0.12)])
+    y = sc.render(ir, 1.0)
+    return y + room, L
+
+
+def go_buero_v3(seed=523):
+    """Büro gewählt: Stuhl rollt kurz heran, zwei, drei Tasten, ein Mausklick – im Raum, nicht am Ohr."""
+    rng = np.random.default_rng(seed)
+    sc = Scene(1.6, 0.01, rng); sc.L = 99
+    sc.add(0.02, chair_roll(rng, 0.42), dist=2.2, pan=0.0, gain=0.35)
+    t = 0.5
+    for k in ["char", "char", "char", "space"]:
+        sc.add(t, keystroke(rng, "board", k), dist=2.2, pan=-0.05, gain=0.45)
+        t += rng.uniform(0.09, 0.14)
+    sc.add(t + 0.2, mouse_click(rng), dist=2.0, pan=0.25, gain=0.3)
+    ir = room_ir(rng, 0.5, 0.4, 0.25, 1.0, [(0.0045, 0.45), (0.0078, 0.35), (0.012, 0.28)])
+    out = sc.dry.copy()
+    for ch in range(2):
+        out[ch] += fftconvolve(sc.send, ir[ch])[: sc.N] * 1.2
+    return out, None
+
+
+def go_studio_v3(seed=631):
+    """Studio gewählt: Kurzhantel wird auf dem Gummiboden abgesetzt – dumpf, kurz, große Halle."""
+    rng = np.random.default_rng(seed)
+    sc = Scene(1.8, 0.01, rng); sc.L = 99
+    sc.add(0.03, dumbbell_rubber(rng, 1.0), dist=2.6, pan=-0.05, gain=0.8, wet=1.2)
+    sc.add(0.21, dumbbell_rubber(rng, 1.0), dist=2.6, pan=0.08, gain=0.55, wet=1.2)
+    ir = room_ir(rng, 1.5, 1.15, 0.65, 1.8, [(0.011, 0.4), (0.021, 0.34), (0.033, 0.28), (0.047, 0.22)])
+    out = sc.dry.copy()
+    for ch in range(2):
+        out[ch] += fftconvolve(sc.send, ir[ch])[: sc.N] * 1.0
+    return out, None
+
+
 if __name__ == "__main__":
     import sys
     which = sys.argv[1:] or ["office", "gym", "go_buero", "go_studio", "card_flip", "card_shuffle"]

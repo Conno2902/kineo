@@ -9,6 +9,7 @@ import { Segmented } from "@/components/movelet-ui";
 import { getRatePref, getVoicePref, listVoices, onVoicesReady, setRatePref, setVoicePref, speak, speechSupported, stopSpeaking, type VoiceOpt } from "@/lib/coach";
 import { coachOn, setPref, setSoundOn, setTalkLevel, soundOn, talkLevel, type Talk } from "@/components/training/training-shared";
 import { t } from "@/i18n";
+import { MusicVoiceSettings } from "@/components/training/music-voice-settings";
 
 const AUTO = "__auto";
 const isIOS = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -85,6 +86,7 @@ export function VoiceSettings({ onCoach, onSound, everywhere, onChange }: { onCo
           )}
         </>
       )}
+      <MusicVoiceSettings />
     </div>
   );
 }

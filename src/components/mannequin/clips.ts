@@ -483,6 +483,13 @@ export const CLIPS: Record<string, Clip> = {
 
 Object.assign(CLIPS, FLOOR_CLIPS);
 
+/** Jubel zum Abschluss (keine Übung): Anlauf mit leichtem Wippen, dann Arme in V-Form nach oben, kurz nachfedern. */
+export const CHEER_CLIP: Clip = { base: "stand", view: "front", dur: [0.45, 0.35, 0.35], ground: true, keys: [
+  { j: { ...hips([-14, 0, 4], 26), lAnkle: [12, 0, 0], rAnkle: [12, 0, 0], ...arms([-20, 0, 24], [-60, 0, 0]), spine: [8, 0, 0] } },
+  { j: { ...arms([-12, 0, 152], [0, 0, 22]), chest: [-8, 0, 0], neck: [-6, 0, 0], head: [-12, 0, 0] } },
+  { j: { ...hips([-8, 0, 4], 14), lAnkle: [6, 0, 0], rAnkle: [6, 0, 0], ...arms([-8, 0, 140], [0, 0, 34]), chest: [-5, 0, 0], head: [-8, 0, 0] } },
+] };
+
 /** Sitzend ausführbare Übungen, die als Steh-Clip definiert sind, im Sitz-Modus auf den Stuhl setzen. */
 export const SEATED_OK = new Set(["EX-102", "EX-089", "EX-070", "EX-071", "EX-072", "EX-080", "EX-081", "EX-082", "EX-084", "EX-045", "EX-046", "EX-048", "EX-049", "EX-050", "EX-006", "EX-009", "EX-010", "EX-011", "EX-012", "EX-013", "EX-014", "EX-016", "EX-020", "EX-024", "EX-025", "EX-026", "EX-038", "EX-039", "EX-040", "EX-042"]);
 

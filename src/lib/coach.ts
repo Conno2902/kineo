@@ -3,6 +3,7 @@ import { getLang } from "@/i18n";
 // Sprachansagen (Web Speech API) und Signaltöne (über die zentrale Klangwelt) für den Player. Alles lokal im Browser.
 
 import { playSignal, signalFor } from "@/lib/splash-sound";
+import { speechBegin, speechCaption, speechEnd } from "@/lib/duck";
 
 /** Signalton im Player – jetzt aus der zentralen Kineo-Klangwelt (warm, leise, Hauptschalter gilt). */
 export function beep(freq = 880, ms = 140, _vol = 0.08) { void _vol; playSignal(signalFor(freq, ms)); }
@@ -139,15 +140,21 @@ function schedule(ms = 0) {
   if (pumpTimer != null) return;
   pumpTimer = window.setTimeout(() => { pumpTimer = null; pump(); }, Math.max(ms, quietUntil - now(), 0));
 }
+let waiting = false;
 function pump() {
-  if (!speechSupported() || cur) return;
+  if (!speechSupported() || cur || waiting) return;
   if (now() < quietUntil) { schedule(); return; }
   const s = window.speechSynthesis;
   let q: QItem | undefined;
   while ((q = queue.shift())) { if (q.group === liveGroup || q.expires >= now()) break; }
-  if (!q) return;
+  if (!q) { speechEnd(); speechCaption(null); return; }
   if (s.paused) { try { s.resume(); } catch { /* egal */ } }
+  const fresh = q.group !== liveGroup;
   liveGroup = q.group;
+  // Neue Ansage: Musik/Klänge absenken (und ggf. Hinweiston) – erst danach sprechen
+  const wait = fresh ? speechBegin(q.prio) : 0;
+  const item = q;
+  if (wait > 0) { waiting = true; const tk = token; window.setTimeout(() => { waiting = false; if (tk !== token) { schedule(); return; } if (!cur) start(item.text, item.prio, false); else { queue.unshift(item); schedule(); } }, wait); return; }
   start(q.text, q.prio, false);
 }
 function start(text: string, prio: SpeakPrio, retried: boolean) {
@@ -163,10 +170,10 @@ function start(text: string, prio: SpeakPrio, retried: boolean) {
   const my = ++token;
   const est = estimateSpeech(text, rate);
   cur = { u, prio, queuedAt: now(), startedAt: 0, est, token: my, retried, text };
-  const finish = () => { if (!cur || cur.token !== my) return; cur = null; clearWatch(); schedule(40); };
+  const finish = () => { if (!cur || cur.token !== my) return; cur = null; clearWatch(); if (!queue.length) { speechEnd(); speechCaption(null); } schedule(40); };
   u.onstart = () => {
     if (!cur || cur.token !== my) return;
-    cur.startedAt = now(); clearWatch();
+    cur.startedAt = now(); clearWatch(); speechCaption(text);
     // Hängt die Ausgabe (onend kommt nie), geht es nach großzügiger Zeit weiter
     watch = window.setTimeout(() => { if (cur?.token === my) { hardCancel(); schedule(); } }, est * 2200 + 4000);
   };
@@ -232,4 +239,4 @@ if (typeof document !== "undefined" && speechSupported()) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { unlocked = false; if (window.speechSynthesis.paused) window.speechSynthesis.resume(); } });
 }
 
-export function stopSpeaking() { if (!speechSupported()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); }
+export function stopSpeaking() { if (!speechSupported()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); speechEnd(); speechCaption(null); }

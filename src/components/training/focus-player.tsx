@@ -11,7 +11,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RingTimer } from "@/components/movelet-ui";
+import { Celebration3D } from "@/components/celebration-3d";
+import { CountdownOverlay } from "@/components/countdown-overlay";
 import { ExercisePhoto, MuscleMap, StepGraphic, prefetchPhotos } from "@/components/training/exercise-visual";
+import { SpotifyMini } from "@/components/speech-caption";
 import { PlateCalc, useVoiceCommands, type VoiceCmd, type VoiceValues } from "@/components/training/gym-extras";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { speak, speechSupported, stopSpeaking } from "@/lib/coach";
@@ -150,12 +153,15 @@ function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () 
   );
 }
 
-export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions, experience, equipment, skip, onSkip, onTour, studio, notes, onNote, hr }: {
+export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorkout, exclusions, experience, equipment, skip, onSkip, onTour, studio, notes, onNote, hr }: {
   hr?: Zones | null; studio: Studio; notes: Record<string, string>; onNote: (exId: string, txt: string) => void;
   onTour?: () => void; active: Active; setActive: (a: Active | null) => void; sessions: GymSession[]; onFinish: (w: Workout) => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; onSkip?: (id: string) => void;
 }) {
   const { w, idx } = active;
   const it = w.items[idx];
+  /* Abschluss: erst kurze Feier, danach die bestehende Auswertung */
+  const [cheer, setCheer] = useState<Workout | null>(null);
+  const onFinish = useCallback((wk: Workout) => { stopSpeaking(); setCheer(wk); }, []);
   /* Ziel-Puls für Ausdauer-/Intervallteile (aus Profil › Über dich) */
   const zone = zoneBpm(hr, zoneSpan(it, w.goal, (id) => gById(id)?.pattern === "kondition"));
   const [now, setNow] = useState(Date.now());
@@ -578,6 +584,23 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
       vibrate(15); return;
     }
     if (c == null) return;
+    if (c === "mehrzeit") {
+      const add = (vals?.sec ?? 30) * 1000;
+      if (rest) { setRest({ ...rest, until: rest.until + add, total: rest.total + add / 1000 }); say(t("Okay, {n} Sekunden mehr Pause.", { n: Math.round(add / 1000) })); }
+      else if (tm && tm.left == null) { setTm({ ...tm, until: tm.until + add }); say(t("Okay, {n} Sekunden mehr.", { n: Math.round(add / 1000) })); }
+      return;
+    }
+    if (c === "erklaer") { if (ex) say(`${gName(ex)}. ${gCue(ex)}`); return; }
+    if (c === "status") {
+      if (rest) say(t("Noch {n} Sekunden Pause.", { n: Math.max(0, Math.ceil((rest.until - Date.now()) / 1000)) }));
+      else if (tm) say(t("Noch {n} Sekunden.", { n: Math.max(0, tmLeft) }));
+      else if (sets && cur) say(t("Satz {a} von {b}. Danach noch {c} Übungen.", { a: workNo(curSi), b: workTotal, c: Math.max(0, w.items.length - idx - 1) }));
+      return;
+    }
+    if ((c === "leichter" || c === "schwerer") && sets && cur && !rest && cur.kg != null && ex?.unit === "kg") {
+      const kg = Math.max(0, Math.round((cur.kg + (c === "leichter" ? -2.5 : 2.5)) * 4) / 4);
+      updSet(curSi, { kg }); vibrate(15); say(t("{n} Kilo.", { n: String(kg).replace(".", ",") })); return;
+    }
     if (c === "weiter") step(1);
     else if (c === "zurueck") step(-1);
     else if (c === "skip") { if (rest) setRest({ ...rest, until: Date.now() }); else go(idx + 1); }
@@ -742,6 +765,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
           </div>
           <Button variant="ghost" size="icon" className="size-11" onClick={() => setSheet("list")} aria-label={t("Ablauf anzeigen")}><List aria-hidden="true" /></Button>
         </div>
+        <SpotifyMini className="mx-auto mt-1 w-fit" />
       </header>
 
       {/* Inhalt: eine Übung, ein Satz – alles Weitere hinter „i“ */}
@@ -898,6 +922,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <span key={getReady} className="mv-count-pop text-[9rem] font-bold leading-none text-primary tabular-nums">{getReady}</span>
           </div>
         )}
+        <CountdownOverlay seconds={rest ? restLeft : tm && tm.left == null ? tmLeft : null} />
       </div>
 
       {/* Hauptaktion im Daumenbereich – immer sichtbar */}
@@ -1134,13 +1159,15 @@ export function FocusPlayer({ active, setActive, sessions, onFinish, exclusions,
             <h2 id="pe-title" className="text-xl font-semibold">{t("Workout beenden?")}</h2>
             <p id="pe-desc" className="mt-1 text-sm text-foreground/80">{t("Erledigte Sätze werden gespeichert. Du kannst auch abbrechen, ohne zu speichern.")}</p>
             <div className="mt-4 grid gap-2">
-              <Button className="h-14 rounded-2xl text-base" onClick={() => { setConfirmEnd(false); stopSpeaking(); onFinish(w); }}><Check aria-hidden="true" />{t("Beenden & speichern")}</Button>
+              <Button className="h-14 rounded-2xl text-base" onClick={() => { setConfirmEnd(false); stopSpeaking(); finishWorkout(w); }}><Check aria-hidden="true" />{t("Beenden & speichern")}</Button>
               <Button autoFocus variant="outline" className="h-12 rounded-2xl" onClick={() => setConfirmEnd(false)}>{t("Weitertrainieren")}</Button>
               <Button variant="ghost" className="h-12 rounded-2xl text-destructive hover:text-destructive" onClick={() => { setConfirmEnd(false); stopSpeaking(); setActive(null); }}><Trash2 aria-hidden="true" />{t("Verwerfen, nicht speichern")}</Button>
             </div>
           </div>
         </div>
       )}
+      <Celebration3D open={!!cheer} variant="studio" title={t("Workout geschafft!")} subtitle={t("Stark – gleich siehst du deine Auswertung.")}
+        onDone={() => { const wk = cheer; setCheer(null); if (wk) finishWorkout(wk); }} />
     </section>,
     document.body,
   );
