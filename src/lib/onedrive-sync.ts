@@ -1,6 +1,8 @@
 // Geräte-Sync über die eigene OneDrive: eine JSON-Datei, die Laptop und Smartphone teilen.
 import { OneDriveforBusinessService } from "../../generated";
 import { applyAppearance, readAppearance } from "@/lib/appearance";
+import { IS_WEB } from "@/lib/platform";
+import { LoginRequired, webDeleteSync, webReadSync, webWriteSync } from "@/lib/web-account";
 
 const FOLDER = "/Apps/Kineo";
 const NAME = "kineo-sync.json";
@@ -84,6 +86,14 @@ function isNotFound(err: unknown): boolean {
 
 /** Liest die Sync-Datei. `null` nur, wenn sie sicher noch nicht existiert – jeder andere Fehler bricht ab. */
 export async function pullDoc<T>(): Promise<SyncDoc<T> | null> {
+  if (IS_WEB) {
+    let txt: string | null;
+    try { txt = await webReadSync(); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "read"); }
+    if (txt == null) return null;
+    const doc = decode(txt) as SyncDoc<T> | null;
+    if (!doc || doc.app !== "kineo" || !doc.store) throw new Error("format");
+    return doc;
+  }
   const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);
   if (!meta.success) { if (isNotFound(meta.error)) { localStorage.removeItem(ID_KEY); return null; } throw new Error("read-meta"); }
   if (!meta.data?.Id) throw new Error("read-meta");
@@ -98,6 +108,10 @@ export async function pullDoc<T>(): Promise<SyncDoc<T> | null> {
 export async function pushDoc<T>(store: T, meta: SyncMeta, settings?: SharedSettings): Promise<string> {
   const doc: SyncDoc<T> = { app: "kineo", v: 2, savedAt: new Date().toISOString(), device: deviceLabel(), store, meta, settings };
   const body = JSON.stringify(doc);
+  if (IS_WEB) {
+    try { await webWriteSync(body); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "write"); }
+    return doc.savedAt;
+  }
   const id = localStorage.getItem(ID_KEY);
   if (id) {
     const u = await OneDriveforBusinessService.UpdateFile(id, body);
@@ -113,6 +127,7 @@ export async function pushDoc<T>(store: T, meta: SyncMeta, settings?: SharedSett
 
 /** Entfernt die Sync-Datei (für „Alles löschen“). */
 export async function deleteRemote(): Promise<void> {
+  if (IS_WEB) { try { await webDeleteSync(); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "delete"); } return; }
   let id = localStorage.getItem(ID_KEY);
   if (!id) {
     const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);

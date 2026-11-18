@@ -4,6 +4,7 @@
 // • Einstellungen und „Später“ (Schlummern) lokal auf dem Gerät.
 import { MicrosoftTeamsService } from "../../generated";
 import { APP_URL } from "@/lib/brand";
+import { IS_WEB } from "@/lib/platform";
 
 export interface NudgeCfg { sound: boolean; teams: boolean; companionHint: boolean; vibrate: boolean; autoBook: boolean }
 const CFG = "kineo:nudge";
@@ -49,6 +50,7 @@ export function clearStartParams() {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /** Teams-Hinweis über den Workflows-Bot (erzeugt eine echte Teams-Benachrichtigung, anders als „Notizen an mich“). */
 export async function sendTeamsPing(to: string, title: string, text: string, link: { href: string; label: string }) {
+  if (IS_WEB) throw new Error("web");
   const html = `<p><b>${esc(title)}</b><br>${esc(text)}</p><p><a href="${esc(link.href)}">▶ ${esc(link.label)}</a></p>`;
   const r = await MicrosoftTeamsService.PostMessageToConversation({ recipient: to, messageBody: html }, "Flow bot", "Chat with Flow bot");
   if (!r.success) { console.warn("teams ping failed"); throw new Error("teams"); }

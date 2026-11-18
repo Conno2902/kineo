@@ -84,6 +84,9 @@ import { SpotlightTour, tourForTab, type TourId } from "@/components/spotlight-t
 import { addBreakToOutlook, readEvents, useBusyDay, writeEvents } from "@/lib/outlook-calendar";
 import { inviteHtml, inviteLocation, inviteSubject } from "@/lib/break-invite";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
+import { IS_WEB } from "@/lib/platform";
+import { completeWebLogin, webAccount, webSignOut, webSignedIn } from "@/lib/web-account";
+import { LegalDialog, OwnerGuard, SYNC_AFTER_LOGIN, WebConnectDialog, WebWelcome } from "@/components/web-edition";
 import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
 import { APP_URL } from "@/lib/brand";
@@ -140,7 +143,7 @@ function useStore() {
 }
 
 type SyncState = { status: "aus" | "sync" | "ok" | "fehler"; at?: string; from?: string; step?: string };
-const SYNC_STEP: Record<string, string> = { "read-meta": "Datei suchen", read: "Datei lesen", format: "Inhalt prüfen", write: "Speichern", delete: "Löschen" };
+const SYNC_STEP: Record<string, string> = { "read-meta": "Datei suchen", read: "Datei lesen", format: "Inhalt prüfen", write: "Speichern", delete: "Löschen", login: "Anmeldung nötig" };
 /** Gleicht den Verlauf über eine Datei in der eigenen OneDrive zwischen Geräten ab. */
 function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAction<Store>>) {
   const [on, setOnState] = useState(() => localStorage.getItem("movelet:sync") === "1");
@@ -187,6 +190,21 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
   }, [setStore]);
   const setOn = (v: boolean) => { localStorage.setItem("movelet:sync", v ? "1" : "0"); onRef.current = v; setOnState(v); if (!v) setState((x) => ({ ...x, status: "aus" })); };
   useEffect(() => { if (on) void syncNow(); }, [on, syncNow]);
+  /* Web-Ausgabe: Rückkehr von der Microsoft-Anmeldung abschließen und – falls gewünscht – den Sync einschalten */
+  const [webAcc, setWebAcc] = useState(() => (IS_WEB ? webAccount() : null));
+  useEffect(() => {
+    if (!IS_WEB) return;
+    void completeWebLogin().then((acc) => {
+      if (!acc) return;
+      setWebAcc(acc);
+      if (localStorage.getItem(SYNC_AFTER_LOGIN)) {
+        localStorage.removeItem(SYNC_AFTER_LOGIN);
+        localStorage.setItem("movelet:sync", "1"); onRef.current = true; setOnState(true);
+      }
+      toast.success(tr("Angemeldet als {n}", { n: acc.mail || acc.name || "" }));
+    }).catch(() => { toast.error(tr("Anmeldung nicht abgeschlossen. Bitte erneut versuchen.")); });
+  }, []);
+  const signOut = () => { webSignOut(); setWebAcc(null); setOn(false); };
   /* Lokale Änderungen merken (inkl. Löschungen) und nach kurzer Ruhe hochladen */
   useEffect(() => {
     const prev = prevRef.current; prevRef.current = store;
@@ -232,7 +250,7 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
     localStorage.removeItem("movelet:syncMeta"); localStorage.removeItem("movelet:localAt"); localStorage.removeItem("movelet:syncAt"); localStorage.removeItem("movelet:settingsSynced");
     if (was) await deleteRemote();
   };
-  return { on, setOn, state, syncNow, wipe };
+  return { on, setOn, state, syncNow, wipe, webAcc, signOut };
 }
 
 function durLabel(ms: number) { const m = Math.round(ms / 60_000); const h = Math.floor(m / 60); return h ? (m % 60 ? tr("{h} h {m} Min", { h, m: m % 60 }) : tr("{h} h", { h })) : tr("{n} Min", { n: m }); }
@@ -1346,8 +1364,13 @@ export function HomePage() {
     e.currentTarget.style.setProperty("--rx", `${-((e.clientY - r.top) / r.height - 0.5) * 10}deg`);
   };
   const untilt = (e: React.MouseEvent<HTMLElement>) => { e.currentTarget.style.setProperty("--rx", "0deg"); e.currentTarget.style.setProperty("--ry", "0deg"); };
-  const [calOn, setCalOnState] = useState(() => localStorage.getItem("movelet:calendar") === "1");
-  const setCalOn = (v: boolean) => { localStorage.setItem("movelet:calendar", v ? "1" : "0"); setCalOnState(v); };
+  const [calOn, setCalOnState] = useState(() => !IS_WEB && localStorage.getItem("movelet:calendar") === "1");
+  const setCalOn = (v: boolean) => {
+    if (IS_WEB && v) { toast.info(tr("Der Outlook-Kalender ist nur in der Firmen-Ausgabe verfügbar. Nutze im Wochenplaner die Kalenderdatei (.ics) für Handy- oder Google-Kalender.")); return; }
+    localStorage.setItem("movelet:calendar", v ? "1" : "0"); setCalOnState(v);
+  };
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
   const [minuteTick, setMinuteTick] = useState(() => Date.now());
   useEffect(() => { const i = setInterval(() => setMinuteTick(Date.now()), 60_000); return () => clearInterval(i); }, []);
   const todayNoon = useMemo(() => { const d = new Date(minuteTick); d.setHours(12, 0, 0, 0); return d; }, [minuteTick]);
@@ -1962,6 +1985,10 @@ export function HomePage() {
       {shared && <div className="mv-shared-band" aria-hidden="true" />}
       {wipe && <div key={wipe.k} className={cn("mv-wipe", wipe.m === "studio" ? "mv-wipe-studio" : "mv-wipe-buero")} aria-hidden="true"><span>{tr(wipe.m === "studio" ? "Studio" : "Büro")}</span></div>}
       <span className="sr-only" role="status">{mode === "studio" ? tr("Studio-Modus") : tr("Büro-Modus")}</span>
+      <WebWelcome onConnect={() => setConnectOpen(true)} />
+      <WebConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
+      <LegalDialog open={legalOpen} onOpenChange={setLegalOpen} />
+      <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
@@ -2055,7 +2082,7 @@ export function HomePage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" aria-pressed={nudgeCfg.sound} onClick={() => { void unlockSound(); setNudgeCfg({ sound: !nudgeCfg.sound }); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.sound ? "bg-fill text-foreground" : "text-foreground/70")}>{nudgeCfg.sound ? <Volume2 className="size-3.5" aria-hidden="true" /> : <VolumeX className="size-3.5" aria-hidden="true" />}{tr("Ton")}</button>
-              <button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>
+              {!IS_WEB && (<button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>)}
               {companion.active
                 ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
                 : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
@@ -2405,13 +2432,16 @@ export function HomePage() {
                   <Button variant="ghost" className="h-10" onClick={() => { void unlockSound().then(() => playNudge(true)); }}>{tr("Anhören")}</Button>
                   <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(); setNudgeCfg({ sound: v }); }} />
                 </li>
-                <li className="flex flex-wrap items-center gap-3 py-3">
+                {!IS_WEB && (
+<li className="flex flex-wrap items-center gap-3 py-3">
                   <Send className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-teams" className="font-medium">{tr("Teams-Hinweis")}</Label><p className="text-xs text-foreground/75">{tr("Eine kurze Nachricht vom „Workflows“-Bot mit Startlink. Teams zeigt sie als Benachrichtigung – auch wenn der Browser minimiert ist.")}</p></div>
                   <Button variant="ghost" className="h-10" onClick={() => void teamsPing(tr("So sieht dein Hinweis aus, wenn eine Pause fällig ist."), true)}>{tr("Test senden")}</Button>
                   <Switch id="nd-teams" checked={nudgeCfg.teams} onCheckedChange={(v) => setNudgeCfg({ teams: v })} />
                 </li>
-                <li className="flex flex-wrap items-center gap-3 py-3">
+)}
+                {!IS_WEB && (
+<li className="flex flex-wrap items-center gap-3 py-3">
                   <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Outlook-Termine mit Startknopf")}</p><p className="text-xs text-foreground/75">{tr("Kineo legt Pausen in deine Kalenderlücken – direkt nach langen Terminen. Die Erinnerung kommt auch, wenn Kineo geschlossen ist; ein Klick auf „▶ Jetzt starten“ im Termin startet die Pause.")}</p></div>
                   <Button variant="outline" className="h-10" onClick={() => document.getElementById("planer")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{tr("Zum Wochenplaner")}</Button>
@@ -2421,6 +2451,7 @@ export function HomePage() {
                     <Switch id="nd-auto" checked={nudgeCfg.autoBook} onCheckedChange={(v) => { setNudgeCfg({ autoBook: v }); if (v && !calOn) setCalOn(true); if (v) try { localStorage.removeItem(`kineo:autoBooked:${new Date().toDateString()}`); } catch { /* egal */ } }} />
                   </div>
                 </li>
+)}
                 <li className="flex flex-wrap items-start gap-3 py-3">
                   <Smartphone className="mt-0.5 size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1">
@@ -2434,7 +2465,7 @@ export function HomePage() {
                     <p className="mt-1.5 text-xs text-foreground/70">{tr("Tipp: In der Outlook-App unter Einstellungen › Benachrichtigungen › Kalender Ton und Vibration für Erinnerungen einschalten.")}</p>
                   </div>
                   <div className="flex flex-col items-end gap-2">
-                    <Button variant="outline" className="h-10" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link aufs Handy")}</Button>
+                    {!IS_WEB && <Button variant="outline" className="h-10" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link aufs Handy")}</Button>}
                     <div className="flex items-center gap-2"><Label htmlFor="nd-vib" className="text-xs">{tr("Vibration")}</Label><Switch id="nd-vib" checked={nudgeCfg.vibrate} onCheckedChange={(v) => { setNudgeCfg({ vibrate: v }); if (v) buzz(); }} /></div>
                   </div>
                 </li>
@@ -2872,11 +2903,20 @@ export function HomePage() {
                 <div className="flex items-start gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Cloud className="size-5" /></span>
                   <div className="min-w-0 flex-1">
-                    <Label htmlFor="sync-sw" className="text-base font-semibold">{tr("Geräte-Sync über OneDrive")}</Label>
+                    <Label htmlFor="sync-sw" className="text-base font-semibold">{IS_WEB ? tr("Geräte-Sync mit Microsoft-Konto") : tr("Geräte-Sync über OneDrive")}</Label>
                     <p className="text-sm text-foreground/80">{tr("Verlauf, Favoriten, eigene Pausen, Workouts und Einstellungen auf Laptop und Smartphone gleich halten. Gespeichert als eine Datei in deiner OneDrive unter Apps/Kineo.")}</p>
                   </div>
-                  <Switch id="sync-sw" checked={sync.on} onCheckedChange={sync.setOn} />
+                  <Switch id="sync-sw" checked={sync.on} onCheckedChange={(v) => { if (IS_WEB && v && !webSignedIn()) { setConnectOpen(true); return; } sync.setOn(v); }} />
                 </div>
+                {IS_WEB && sync.webAcc && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="min-w-0 flex-1 truncate text-foreground/85">{tr("Angemeldet als {n}", { n: sync.webAcc.mail || sync.webAcc.name || "" })}</span>
+                    <Button variant="ghost" size="sm" onClick={sync.signOut}>{tr("Abmelden")}</Button>
+                  </div>
+                )}
+                {IS_WEB && sync.on && sync.state.status === "fehler" && sync.state.step === "Anmeldung nötig" && (
+                  <Button variant="outline" size="sm" onClick={() => setConnectOpen(true)}>{tr("Erneut anmelden")}</Button>
+                )}
                 {sync.on && (
                   <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2 text-sm" role="status">
                     <span className={cn("size-2 rounded-full", sync.state.status === "ok" ? "bg-primary shadow-[0_0_8px_var(--primary)]" : sync.state.status === "fehler" ? "bg-danger-fg" : "animate-pulse bg-[var(--mv-warn)]")} aria-hidden="true" />
@@ -2896,19 +2936,19 @@ export function HomePage() {
                   <div className="min-w-0"><p className="text-base font-semibold">{tr("Auf dem Smartphone nutzen")}</p><p className="text-sm text-foreground/80">{tr("Schick dir den Link aufs Handy und lege ihn auf den Startbildschirm.")}</p></div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => void sendLinkToTeams()}><Send aria-hidden="true" />{tr("Link per Teams an mich")}</Button>
-                  <Button variant="outline" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link per Mail an mich")}</Button>
+                  {!IS_WEB && <Button variant="outline" onClick={() => void sendLinkToTeams()}><Send aria-hidden="true" />{tr("Link per Teams an mich")}</Button>}
+                  {!IS_WEB && <Button variant="outline" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link per Mail an mich")}</Button>}
                   <Button variant="ghost" onClick={() => { void navigator.clipboard?.writeText(APP_URL).then(() => toast.success(tr("Link kopiert")), () => toast.error(tr("Kopieren nicht möglich"))); }}><Copy aria-hidden="true" />{tr("Link kopieren")}</Button>
                 </div>
                 <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground/85">
                   <li>{tr("iPhone: Link in Safari öffnen → Teilen → „Zum Home-Bildschirm“.")}</li>
                   <li>{tr("Android: Link in Chrome öffnen → Menü ⋮ → „Zum Startbildschirm hinzufügen“.")}</li>
-                  <li>{tr("Erinnerungen aufs Handy: Im Planer „Ganze Woche in Outlook eintragen“ – die Outlook-App meldet sich 1 Minute vor jeder Pause.")}</li>
+                  {!IS_WEB && <li>{tr("Erinnerungen aufs Handy: Im Planer „Ganze Woche in Outlook eintragen“ – die Outlook-App meldet sich 1 Minute vor jeder Pause.")}</li>}
                 </ol>
               </Panel>
             </div>
             </ProfSection>
-            <p className="flex items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{tr("Kineo ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.")}</p>
+            <p className="flex flex-wrap items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1">{tr("Kineo ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.")}</span><Button variant="link" size="sm" className="h-auto p-0" onClick={() => setLegalOpen(true)}>{tr("Rechtliches")}</Button></p>
             <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
               <DialogContent>
                 <DialogHeader>

@@ -1,6 +1,8 @@
 // Microsoft-365-Anbindungen: Profil (Begrüßung) und Teams-Notiz an mich selbst.
 import { useQuery } from "@tanstack/react-query";
 import { MicrosoftTeamsService, Office365OutlookService, Office365UsersService } from "../../generated";
+import { IS_WEB } from "@/lib/platform";
+import { webAccount } from "@/lib/web-account";
 
 export interface MyProfile { givenName?: string; displayName?: string; mail?: string }
 
@@ -11,6 +13,7 @@ export function useMyProfile() {
     staleTime: 6 * 60 * 60 * 1000,
     retry: 0,
     queryFn: async (): Promise<MyProfile> => {
+      if (IS_WEB) { const a = webAccount(); return a ? { givenName: a.givenName, displayName: a.name, mail: a.mail } : {}; }
       const r = await Office365UsersService.MyProfile_V2("givenName,displayName,mail,userPrincipalName");
       if (!r.success || !r.data) { console.warn("profile unavailable"); return {}; }
       return { givenName: r.data.givenName, displayName: r.data.displayName, mail: r.data.mail || r.data.userPrincipalName };
@@ -30,6 +33,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** Schreibt eine Nachricht in den eigenen Teams-Chat („Notizen an mich“). */
 export async function sendTeamsSelfNote(title: string, lines: string[], link?: { href: string; label: string }) {
+  if (IS_WEB) throw new Error("web");
   const html = `<p><b>${esc(title)}</b></p><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
     (link ? `<p><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : "");
   const r = await MicrosoftTeamsService.PostMessageToSelf({ body: { contentType: "html", content: html } });
@@ -38,6 +42,7 @@ export async function sendTeamsSelfNote(title: string, lines: string[], link?: {
 
 /** Schickt eine E-Mail an die eigene Adresse (z. B. Wochenrückblick, App-Link fürs Smartphone). */
 export async function sendMailToSelf(to: string, subject: string, lines: string[], link?: { href: string; label: string }) {
+  if (IS_WEB) throw new Error("web");
   const html = `<p>${lines.map(esc).join("<br>")}</p>` + (link ? `<p><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : "");
   const r = await Office365OutlookService.SendEmailV2({ To: to, Subject: subject, Body: html, Importance: "Low" });
   if (!r.success) { console.warn("mail failed"); throw new Error("mail"); }

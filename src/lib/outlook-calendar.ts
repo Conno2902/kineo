@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Office365OutlookService } from "../../generated";
 import type { GraphCalendarEventClientReceive } from "../../generated/models/Office365OutlookModel";
 import type { Busy } from "./slots";
+import { IS_WEB } from "@/lib/platform";
 
 const PAGE = 200;
 
@@ -29,6 +30,7 @@ function toBusy(e: GraphCalendarEventClientReceive): Busy | null {
 
 /** Standard-Kalender des Nutzers (für einzelne Einträge außerhalb der Kalender-Ansicht). */
 export async function getCalendarId(): Promise<string> {
+  if (IS_WEB) throw new Error("web");
   const r = await Office365OutlookService.CalendarGetTables();
   if (!r.success) { console.error("connector error", r.error); throw r.error; }
   const list = r.data?.value ?? [];
@@ -40,7 +42,7 @@ export async function getCalendarId(): Promise<string> {
 export function useCalendarId(enabled: boolean) {
   return useQuery({
     queryKey: ["outlook", "calendarId"],
-    enabled,
+    enabled: enabled && !IS_WEB,
     staleTime: 60 * 60_000,
     queryFn: async () => {
       const r = await Office365OutlookService.CalendarGetTables();
@@ -96,6 +98,7 @@ export function useBusyDay(enabled: boolean, day: Date) {
 
 /** Eine Bewegungspause als freien Termin eintragen (nur auf ausdrücklichen Klick). */
 export async function addBreakToOutlook(calendarId: string, startMs: number, endMs: number, subject: string, body?: string, opts?: { showAs?: "free" | "busy"; reminder?: number; location?: string; categories?: string[] }) {
+  if (IS_WEB) throw new Error("web");
   const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 19);
   const r = await Office365OutlookService.V4CalendarPostItem(calendarId, {
     subject, body, start: fmt(startMs), end: fmt(endMs), timeZone: "(UTC) Coordinated Universal Time",
