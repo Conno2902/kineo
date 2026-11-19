@@ -1,14 +1,15 @@
 // Web-Ausgabe für Externe: Begrüßung, Einwilligung für den Geräte-Sync, Rechtliches (Datenschutz, Impressum,
 // Gesundheitshinweis) und der Schutz vor vermischten Daten, wenn sich mehrere Personen ein Gerät teilen.
 import { useEffect, useState } from "react";
-import { Cloud, HeartPulse, Scale, ShieldCheck, Smartphone } from "lucide-react";
+import { Cloud, Download, HeartPulse, RefreshCw, Scale, Share, ShieldCheck, Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t as tr } from "@/i18n";
 import { IS_WEB, webConfig, type WebConfig } from "@/lib/platform";
-import { startWebLogin, webLoginAvailable } from "@/lib/web-account";
+import { renewWebLogin, startWebLogin, webLoginAvailable } from "@/lib/web-account";
+import { backupReminderDue, canInstall, ensurePersistentStorage, isIos, isMobile, isStandalone, onInstallChange, promptInstall, snoozeBackup } from "@/lib/web-care";
 import { BRAND } from "@/lib/brand";
 
 const WELCOME = "kineo:webWelcome";
@@ -132,7 +133,7 @@ export function WebWelcome({ onConnect }: { onConnect: () => void }) {
   const [open, setOpen] = useState(() => { try { return IS_WEB && !localStorage.getItem(WELCOME) && !new URLSearchParams(window.location.search).get("code"); } catch { return false; } });
   const [legal, setLegal] = useState(false);
   const { loginAvailable } = useWebConfig();
-  const close = () => { try { localStorage.setItem(WELCOME, new Date().toISOString()); } catch { /* egal */ } setOpen(false); };
+  const close = () => { try { localStorage.setItem(WELCOME, new Date().toISOString()); } catch { /* egal */ } setOpen(false); void ensurePersistentStorage(); };
   if (!IS_WEB) return null;
   return (
     <>
@@ -193,5 +194,70 @@ export function OwnerGuard({ owner, label, onFresh }: { owner?: string; label?: 
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const A2HS = "kineo:a2hsDone";
+
+/** Hinweis-Streifen der Web-Ausgabe: höchstens EIN Hinweis zur Zeit, wichtigster zuerst.
+ *  1. Geräte-Sync pausiert → Anmeldung erneuern  2. ohne Konto → an Sicherung erinnern  3. iPhone → Zum Home-Bildschirm  4. Android → App installieren */
+export function WebCareBanner({ syncOn, needLogin, items, onBackup, onConnect }: {
+  syncOn: boolean; needLogin: boolean; items: number; onBackup: () => Promise<boolean>; onConnect: () => void;
+}) {
+  const { loginAvailable } = useWebConfig();
+  const [, force] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [a2hsDone, setA2hsDone] = useState(() => { try { return !!localStorage.getItem(A2HS); } catch { return true; } });
+  useEffect(() => onInstallChange(() => force((n) => n + 1)), []);
+  /* Sobald es Daten gibt: den Browser bitten, sie dauerhaft zu behalten */
+  useEffect(() => { if (IS_WEB && items > 0) void ensurePersistentStorage(); }, [items]);
+  if (!IS_WEB) return null;
+  const doneA2hs = () => { try { localStorage.setItem(A2HS, new Date().toISOString()); } catch { /* egal */ } setA2hsDone(true); };
+  const backup = async () => { setBusy(true); try { await onBackup(); } finally { setBusy(false); force((n) => n + 1); } };
+
+  let kind: "login" | "backup" | "ios" | "install" | null = null;
+  if (needLogin) kind = "login";
+  else if (backupReminderDue(syncOn, items)) kind = "backup";
+  else if (!a2hsDone && isIos() && !isStandalone()) kind = "ios";
+  else if (!a2hsDone && canInstall() && isMobile() && !isStandalone()) kind = "install";
+  if (!kind) return null;
+
+  const Icon = kind === "login" ? RefreshCw : kind === "backup" ? ShieldCheck : Smartphone;
+  const title = kind === "login" ? tr("Geräte-Sync pausiert")
+    : kind === "backup" ? tr("Sichere deine Daten")
+    : kind === "ios" ? tr("Tipp: Kineo als App aufs iPhone")
+    : tr("Kineo als App installieren");
+  return (
+    <section aria-label={title} className="mb-4 flex flex-col gap-3 rounded-2xl border border-primary/35 bg-primary/10 p-4 sm:flex-row sm:items-center">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Icon className="size-5" /></span>
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-semibold">{title}</p>
+        {kind === "login" && <p className="text-foreground/85">{tr("Die Microsoft-Anmeldung muss kurz bestätigt werden – meist ohne Passwort. Deine Daten auf diesem Gerät bleiben erhalten und werden danach abgeglichen.")}</p>}
+        {kind === "backup" && <p className="text-foreground/85">{tr("Ohne Konto liegen Verlauf, Workouts und Werte nur in diesem Browser. Löscht jemand die Browserdaten oder geht das Gerät verloren, sind sie weg. Speichere eine Sicherung – oder melde dich an, dann sichert Kineo automatisch.")}</p>}
+        {kind === "ios" && (
+          <p className="text-foreground/85">
+            {tr("In Safari auf Teilen tippen")} <Share className="inline size-4 align-text-bottom" aria-label={tr("Teilen-Symbol")} /> {tr("und „Zum Home-Bildschirm“ wählen. Dann startet Kineo wie eine App, und Safari löscht deine Daten nicht nach 7 Tagen ohne Besuch.")}
+            {items > 0 && ` ${tr("Die App auf dem Home-Bildschirm hat einen eigenen Speicher: Speichere vorher eine Sicherung und spiele sie dort unter Profil › Daten & Datenschutz ein – oder melde dich mit deinem Microsoft-Konto an.")}`}
+          </p>
+        )}
+        {kind === "install" && <p className="text-foreground/85">{tr("Startet direkt vom Startbildschirm, ohne Browserleiste – und der Browser behält deine Daten dauerhaft.")}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {kind === "login" && <Button size="sm" disabled={busy} onClick={() => { setBusy(true); void renewWebLogin().catch(() => setBusy(false)); }}><RefreshCw aria-hidden="true" />{tr("Jetzt erneuern")}</Button>}
+        {kind === "backup" && (<>
+          <Button size="sm" disabled={busy} onClick={() => void backup()}><Download aria-hidden="true" />{tr("Sicherung speichern")}</Button>
+          {loginAvailable && <Button size="sm" variant="outline" onClick={onConnect}><Cloud aria-hidden="true" />{tr("Mit Microsoft-Konto")}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => { snoozeBackup(); force((n) => n + 1); }}>{tr("Später")}</Button>
+        </>)}
+        {kind === "ios" && (<>
+          {items > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => void backup()}><Download aria-hidden="true" />{tr("Sicherung speichern")}</Button>}
+          <Button size="sm" onClick={doneA2hs}>{tr("Verstanden")}</Button>
+        </>)}
+        {kind === "install" && (<>
+          <Button size="sm" onClick={() => void promptInstall().then((ok) => { if (ok) doneA2hs(); else force((n) => n + 1); })}><Smartphone aria-hidden="true" />{tr("Installieren")}</Button>
+          <Button size="icon" variant="ghost" className="size-9" aria-label={tr("Hinweis ausblenden")} onClick={doneA2hs}><X aria-hidden="true" /></Button>
+        </>)}
+      </div>
+    </section>
   );
 }

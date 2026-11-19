@@ -89,8 +89,9 @@ import { addBreakToOutlook, readEvents, useBusyDay, writeEvents } from "@/lib/ou
 import { inviteHtml, inviteLocation, inviteSubject } from "@/lib/break-invite";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
 import { IS_WEB } from "@/lib/platform";
-import { completeWebLogin, webAccount, webSignOut, webSignedIn } from "@/lib/web-account";
-import { LegalDialog, OwnerGuard, SYNC_AFTER_LOGIN, WebConnectDialog, WebWelcome } from "@/components/web-edition";
+import { completeWebLogin, renewWebLogin, renewWebLoginIfDue, webAccount, webReauthNeeded, webSignOut, webSignedIn, webTokenUsable } from "@/lib/web-account";
+import { LegalDialog, OwnerGuard, SYNC_AFTER_LOGIN, WebCareBanner, WebConnectDialog, WebWelcome } from "@/components/web-edition";
+import { applySettings, lastBackup, parseBackup, saveBackup, storageProtected } from "@/lib/web-care";
 import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
 import { APP_URL } from "@/lib/brand";
@@ -196,19 +197,31 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
   useEffect(() => { if (on) void syncNow(); }, [on, syncNow]);
   /* Web-Ausgabe: Rückkehr von der Microsoft-Anmeldung abschließen und – falls gewünscht – den Sync einschalten */
   const [webAcc, setWebAcc] = useState(() => (IS_WEB ? webAccount() : null));
+  const [reauth, setReauth] = useState(() => IS_WEB && webReauthNeeded());
   useEffect(() => {
     if (!IS_WEB) return;
-    void completeWebLogin().then((acc) => {
-      if (!acc) return;
-      setWebAcc(acc);
+    // Rückkehr von einer Anmeldung (Microsoft oder Spotify)? Dann beim Start nicht gleich wieder umleiten.
+    const returning = /[?&](code|error)=/.test(window.location.search);
+    void completeWebLogin().then((r) => {
+      setReauth(webReauthNeeded());
+      if (!r) {
+        /* Microsoft lässt die Anmeldung von Web-Apps nach 24 Stunden ablaufen. Kurz vorher beim Start still erneuern
+           (ein kurzes Neuladen, keine Eingabe) – so läuft der Geräte-Sync ohne Unterbrechung weiter. */
+        if (!returning && localStorage.getItem("movelet:sync") === "1") void renewWebLoginIfDue();
+        return;
+      }
+      setWebAcc(r.account);
       if (localStorage.getItem(SYNC_AFTER_LOGIN)) {
         localStorage.removeItem(SYNC_AFTER_LOGIN);
         localStorage.setItem("movelet:sync", "1"); onRef.current = true; setOnState(true);
       }
-      toast.success(tr("Angemeldet als {n}", { n: acc.mail || acc.name || "" }));
-    }).catch(() => { toast.error(tr("Anmeldung nicht abgeschlossen. Bitte erneut versuchen.")); });
-  }, []);
-  const signOut = () => { webSignOut(); setWebAcc(null); setOn(false); };
+      if (onRef.current) void syncNow();
+      if (!r.silent) toast.success(tr("Angemeldet als {n}", { n: r.account.mail || r.account.name || "" }));
+    }).catch(() => { setReauth(webReauthNeeded()); toast.error(tr("Anmeldung nicht abgeschlossen. Bitte erneut versuchen.")); });
+  }, [syncNow]);
+  const signOut = () => { webSignOut(); setWebAcc(null); setReauth(false); setOn(false); };
+  /** Muss die Anmeldung erneuert werden, damit der Geräte-Sync weiterläuft? */
+  const needLogin = IS_WEB && !!webAcc && on && ((state.status === "fehler" && state.step === "Anmeldung nötig") || (reauth && !webTokenUsable()));
   /* Lokale Änderungen merken (inkl. Löschungen) und nach kurzer Ruhe hochladen */
   useEffect(() => {
     const prev = prevRef.current; prevRef.current = store;
@@ -254,7 +267,7 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
     localStorage.removeItem("movelet:syncMeta"); localStorage.removeItem("movelet:localAt"); localStorage.removeItem("movelet:syncAt"); localStorage.removeItem("movelet:settingsSynced");
     if (was) await deleteRemote();
   };
-  return { on, setOn, state, syncNow, wipe, webAcc, signOut };
+  return { on, setOn, state, syncNow, wipe, webAcc, signOut, needLogin };
 }
 
 function durLabel(ms: number) { const m = Math.round(ms / 60_000); const h = Math.floor(m / 60); return h ? (m % 60 ? tr("{h} h {m} Min", { h, m: m % 60 }) : tr("{h} h", { h })) : tr("{n} Min", { n: m }); }
@@ -1501,6 +1514,10 @@ export function HomePage() {
   const [swaps, setSwaps] = useState<Record<number, Item>>({});
   const [preview, setPreview] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
+  /* Web-Ausgabe: Schutz der Daten im Browser und letzte Sicherung (Profil › Daten & Datenschutz) */
+  const [backupAt, setBackupAt] = useState(() => lastBackup());
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  useEffect(() => { if (IS_WEB) void storageProtected().then(setPersisted); }, []);
   const [stopToday, setStopToday] = useState<string | null>(null);
   const [notifState, setNotifState] = useState<string>(() => (typeof Notification === "undefined" ? "unsupported" : Notification.permission));
 
@@ -2068,6 +2085,10 @@ export function HomePage() {
               className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
           </div>
         </div>
+        {IS_WEB && !splash && (
+          <WebCareBanner syncOn={sync.on} needLogin={sync.needLogin} onConnect={() => setConnectOpen(true)} onBackup={() => saveBackup(store)}
+            items={store.history.length + (store.gym?.sessions.length ?? 0) + (store.gym?.tests?.length ?? 0) + (store.gym?.body?.length ?? 0)} />
+        )}
         <div key={tab} className="mv-enter">
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
@@ -2891,22 +2912,25 @@ export function HomePage() {
                   <dt className="text-foreground/75">{tr("Kalenderzugriff")}</dt><dd className="flex flex-wrap items-center gap-2">{calOn ? tr("Outlook: nur Frei/Gebucht") : tr("nicht erteilt")}<Button variant="link" className="h-auto p-0 text-sm" onClick={() => setCalOn(!calOn)}>{calOn ? tr("Zugriff beenden") : tr("Outlook-Kalender verwenden")}</Button></dd>
                   <dt className="text-foreground/75">{tr("Favoriten")}</dt><dd className="tabular-nums">{store.favorites.length}</dd>
                   <dt className="text-foreground/75">{tr("Eigene Pausen")}</dt><dd className="tabular-nums">{store.customRoutines.length}</dd>
+                  {IS_WEB && (<>
+                    <dt className="text-foreground/75">{tr("Speicher im Browser")}</dt>
+                    <dd>{persisted === true ? tr("dauerhaft geschützt") : persisted === false ? tr("Browser darf bei Platzmangel löschen – Sicherung empfohlen") : tr("keine Angabe des Browsers")}</dd>
+                    <dt className="text-foreground/75">{tr("Letzte Sicherung")}</dt>
+                    <dd>{backupAt ? new Date(backupAt).toLocaleString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : sync.on ? tr("automatisch über deine OneDrive") : tr("noch keine")}</dd>
+                  </>)}
                 </dl>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => {
-                    const a = document.createElement("a");
-                    a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(store, null, 2))}`;
-                    a.download = "kineo-daten.json"; a.click();
-                  }}><Download aria-hidden="true" />{tr("Exportieren")}</Button>
+                  <Button variant="outline" onClick={() => { void saveBackup(store).then((ok) => { if (ok) { setBackupAt(lastBackup()); toast.success(tr("Sicherung gespeichert")); } }); }}><Download aria-hidden="true" />{tr("Sicherung speichern")}</Button>
                   <Button variant="outline" onClick={exportCsv} disabled={!store.history.length}><Download aria-hidden="true" />{tr("Verlauf als CSV (Excel)")}</Button>
                   <Button variant="outline" onClick={() => importRef.current?.click()}><Upload aria-hidden="true" />{tr("Sicherung einspielen")}</Button>
                   <input ref={importRef} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={async (e) => {
                     const f = e.target.files?.[0]; e.target.value = "";
                     if (!f) return;
                     try {
-                      const data = JSON.parse(await f.text());
-                      if (!data || typeof data !== "object" || !("profile" in data) || !Array.isArray(data.history)) throw new Error("format");
-                      setStore({ ...DEFAULT, ...data }); toast.success(tr("Sicherung eingespielt"));
+                      const b = parseBackup(await f.text());
+                      setStore({ ...DEFAULT, ...(b.store as Partial<Store>) });
+                      const n = b.settings ? applySettings(b.settings) : 0;
+                      toast.success(tr("Sicherung eingespielt"), { description: n ? tr("Mit {n} Einstellungen (Stimme, Töne, Aussehen, Zeiten).", { n }) : undefined });
                     } catch { toast.error(tr("Die Datei ist keine gültige Kineo-Sicherung.")); }
                   }} />
                   <Button variant="outline" onClick={() => { setStore((s) => ({ ...s, history: [] })); toast(tr("Verlauf gelöscht")); }}><Trash2 aria-hidden="true" />{tr("Verlauf löschen")}</Button>
@@ -2944,8 +2968,11 @@ export function HomePage() {
                     <Button variant="ghost" size="sm" onClick={sync.signOut}>{tr("Abmelden")}</Button>
                   </div>
                 )}
-                {IS_WEB && sync.on && sync.state.status === "fehler" && sync.state.step === "Anmeldung nötig" && (
-                  <Button variant="outline" size="sm" onClick={() => setConnectOpen(true)}>{tr("Erneut anmelden")}</Button>
+                {IS_WEB && sync.needLogin && (
+                  <div className="space-y-2 rounded-xl border border-primary/35 bg-primary/10 p-3 text-sm">
+                    <p>{tr("Die Microsoft-Anmeldung muss kurz bestätigt werden – meist ohne Passwort. Deine Daten auf diesem Gerät bleiben erhalten und werden danach abgeglichen.")}</p>
+                    <Button variant="outline" size="sm" onClick={() => void renewWebLogin().catch(() => setConnectOpen(true))}>{tr("Erneut anmelden")}</Button>
+                  </div>
                 )}
                 {sync.on && (
                   <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2 text-sm" role="status">
