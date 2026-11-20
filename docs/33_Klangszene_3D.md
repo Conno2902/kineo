@@ -1,3 +1,5 @@
+> **Abgelöst am 20.11.2026 durch die Klangwelt v5 (docs/34_Klangwelt_v5.md).** Die hier beschriebenen Dateien wurden entfernt.
+
 # Klangszene 3D – Bewertung durch das Expertengremium und Umsetzung (18.11.2026)
 
 Auftrag: Die Geräusche im Begrüßungsbildschirm klingen „wie klirrendes Geschirr“. Der Ansatz soll grundlegend neu

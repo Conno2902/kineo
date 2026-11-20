@@ -1,4 +1,5 @@
 import { UI_EN_AUDIO } from "./ui-en-audio";
+import { UI_EN_WOW } from "./ui-en-wow";
 import { UI_EN_P1 } from "./ui-en-p1";
 import { UI_EN_P3 } from "./ui-en-p3";
 import { UI_EN_P4 } from "./ui-en-p4";
@@ -2582,8 +2583,6 @@ export const UI_EN: Record<string, string> = {
   "Begrüßung & Wechsel": "Welcome & switching",
   "Kurzes Kineo-Motiv beim Start und bei der Wahl oder dem Wechsel von Büro und Studio.": "Short Kineo motif at start and when choosing or switching between Office and Gym.",
   "Klangstil für Begrüßung & Wechsel": "Sound style for welcome & switching",
-  "Atmosphäre (realistisch)": "Ambience (realistic)",
-  "Motiv (Klavier)": "Motif (piano)",
   "Stimme an.": "Voice on.",
   "Das ist schon die schwerste Stufe für diese Pause.": "This is already the hardest level for this break.",
   "Das ist schon die leichteste Stufe für diese Pause.": "This is already the easiest level for this break.",
@@ -3396,6 +3395,7 @@ export const UI_EN: Record<string, string> = {
   "Für mich neu beginnen": "Start fresh for me",
   "Anmeldung nötig": "Sign-in required",
   ...UI_EN_AUDIO,
+  ...UI_EN_WOW,
   ...UI_EN_P1,
   ...UI_EN_P3,
   ...UI_EN_P4,

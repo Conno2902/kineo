@@ -2,6 +2,9 @@
 // Zwei fotorealistische Bilder mit eigenen Lichteffekten (Sonnenstrahlen, Staub, Linsenreflex bzw. Dunst, Funken, LED-Puls).
 // Darüberfahren öffnet die Szene, die andere tritt zurück; Antippen wählt den Bereich. Bleibt stehen, bis du wählst.
 // Oben links: Frau/Mann auf den Bildern direkt umschalten.
+// Wow-Ebene (20.11.): Die Musik wird sichtbar – Handpan = Lichtwelle aus dem Logo, Kalimba = Funkeln im Büro-Licht,
+// Trommel = Herzschlag-Glühen im Studio. Mit Maus: Tiefe (Ebenen verschieben sich) und ein Lichtkegel folgt dem Zeiger.
+// Am Handy wandert der Klang von selbst zwischen Büro und Studio (nur Ton und Licht, nichts verschiebt sich).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Briefcase, Dumbbell, Volume2, VolumeX } from "lucide-react";
@@ -21,6 +24,8 @@ import officeTinyW from "@/assets/splash/office-w-tiny.webp";
 import gymTinyW from "@/assets/splash/gym-w-tiny.webp";
 import { figure, setFigurePref } from "@/lib/figure";
 import logo3d from "@/assets/splash/logo-3d.webp";
+import { kwOnNote } from "@/lib/klangwelt";
+import { BAR } from "@/lib/klangwelt-score";
 
 const KEY = "movelet:splash";
 const SESSION = "movelet:splashShown";
@@ -72,11 +77,76 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   const ready = loaded >= 2;
 
   useEffect(() => { markShown(); }, []);
+  const root = useRef<HTMLDivElement | null>(null);
+  const fx = useRef<{ buero: HTMLSpanElement | null; studio: HTMLSpanElement | null; ring: HTMLSpanElement | null }>({ buero: null, studio: null, ring: null });
+
+  /* Musik sichtbar machen: jede Note löst genau zum Anschlag einen Lichteffekt aus (Web Animations, ohne React-Neuzeichnen) */
+  useEffect(() => {
+    if (calm) return;
+    let alive = true; let live = 0;
+    const timers = new Set<number>();
+    const fire = (layer: string, v: number, inst: string) => {
+      if (!alive || live > 10) return;
+      const host = layer === "mitte" ? fx.current.ring : layer === "buero" ? fx.current.buero : fx.current.studio;
+      if (!host || typeof host.animate !== "function") return;
+      const el = document.createElement("i");
+      let anim: Animation;
+      if (layer === "mitte") {
+        el.className = "mv-sp-ripple";
+        anim = el.animate([{ transform: "translate(-50%,-50%) scale(.55)", opacity: 0.18 + v * 0.5 }, { transform: "translate(-50%,-50%) scale(3.4)", opacity: 0 }], { duration: 1500 + v * 900, easing: "cubic-bezier(.15,.7,.3,1)" });
+      } else if (layer === "buero") {
+        el.className = "mv-sp-glint";
+        el.style.left = `${6 + Math.random() * 62}%`; el.style.top = `${8 + Math.random() * 52}%`;
+        const sc = 0.6 + v * 0.9;
+        anim = el.animate([{ transform: "translate(-50%,-50%) scale(0) rotate(0deg)", opacity: 0 }, { transform: `translate(-50%,-50%) scale(${sc}) rotate(45deg)`, opacity: 1, offset: 0.18 }, { transform: "translate(-50%,-50%) scale(0) rotate(90deg)", opacity: 0 }], { duration: 900 + v * 500, easing: "ease-out" });
+      } else {
+        el.className = "mv-sp-beat"; void inst;
+        anim = el.animate([{ opacity: 0 }, { opacity: Math.min(0.85, 0.25 + v * 0.7), offset: 0.08 }, { opacity: 0 }], { duration: 750 + v * 400, easing: "cubic-bezier(.2,.7,.3,1)" });
+      }
+      host.appendChild(el); live += 1;
+      anim.onfinish = anim.oncancel = () => { el.remove(); live -= 1; };
+    };
+    const off = kwOnNote((layer, v, inst, inS) => {
+      const id = window.setTimeout(() => { timers.delete(id); fire(layer, v, inst); }, inS * 1000);
+      timers.add(id);
+    });
+    return () => { alive = false; off(); for (const id of timers) window.clearTimeout(id); };
+  }, [calm]);
+
+  /* Tiefe mit der Maus: Bild, Partikel, Schriftzug und Text liegen auf verschiedenen Ebenen; ein Lichtkegel folgt dem Zeiger */
+  useEffect(() => {
+    const el = root.current;
+    if (calm || !el || !window.matchMedia("(pointer: fine)").matches) return;
+    let raf = 0, mx = 0, my = 0, lx = 50, ly = 40;
+    const apply = () => { raf = 0; el.style.setProperty("--mx", mx.toFixed(3)); el.style.setProperty("--my", my.toFixed(3)); el.style.setProperty("--lx", `${lx.toFixed(1)}%`); el.style.setProperty("--ly", `${ly.toFixed(1)}%`); };
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      mx = (e.clientX / window.innerWidth) * 2 - 1; my = (e.clientY / window.innerHeight) * 2 - 1;
+      lx = (e.clientX / window.innerWidth) * 100; ly = (e.clientY / window.innerHeight) * 100;
+      el.dataset.px = "1";
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    const leave = () => { mx = 0; my = 0; delete el.dataset.px; if (!raf) raf = requestAnimationFrame(apply); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerleave", leave);
+    return () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerleave", leave); if (raf) cancelAnimationFrame(raf); };
+  }, [calm]);
   /* Klang: Begrüßung sofort, falls der Browser Ton schon erlaubt – sonst nach dem ersten Tipp auf den Lautsprecher, eine Taste oder die Wahl */
   const [snd, setSnd] = useState(() => splashSoundOn());
   const [live, setLive] = useState(false);
   const welcomed = useRef(false);
-  const welcome = () => { if (welcomed.current) return; welcomed.current = true; playWelcome(); };
+  const welcome = () => { if (welcomed.current) return; welcomed.current = true; playWelcome(); if (touch) wander(); };
+  /* Am Handy gibt es kein Darüberfahren: der Klang wandert von selbst Büro → Studio → beide; dazu nur sanftes Licht */
+  const wanderTimers = useRef<number[]>([]);
+  const wander = () => {
+    for (const id of wanderTimers.current) window.clearTimeout(id);
+    const at = (bars: number, side: SplashSide | null) => window.setTimeout(() => {
+      if (user.current || pick) return;
+      focusAmbience(side);
+      const el = root.current; if (el) { if (side) el.dataset.wander = side; else delete el.dataset.wander; }
+    }, (0.3 + bars * BAR) * 1000);
+    wanderTimers.current = [at(3, "buero"), at(6, "studio"), at(9, null)];
+  };
+  useEffect(() => () => { for (const id of wanderTimers.current) window.clearTimeout(id); }, []);
   useEffect(() => () => stopAmbience(1.4), []);
   useEffect(() => {
     if (!splashSoundOn()) return;
@@ -92,6 +162,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   };
   const choose = (s: SplashSide) => {
     if (pick) return;
+    user.current = true; if (root.current) delete root.current.dataset.wander;
     setPick(s); setHover(s);
     void wake().then((ok) => { if (ok) playPick(s); });
     window.setTimeout(() => onDone(s), calm ? 120 : touch ? 700 : 1250);
@@ -122,7 +193,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
   ];
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={t("Willkommen bei {brand}", { brand: BRAND })}
+    <div ref={root} role="dialog" aria-modal="true" aria-label={t("Willkommen bei {brand}", { brand: BRAND })}
       className={cn("mv-sp dark fixed inset-0 z-[90] overflow-hidden bg-black text-white", calm && "mv-sp-calm", ready && "mv-sp-ready", pick && "mv-sp-picked")}
       data-hover={hover ?? undefined} data-pick={pick ?? undefined}>
       <SplashKeys onPick={() => choose(hover ?? last)} onMove={move} onLast={() => choose(last)} />
@@ -144,7 +215,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
 
             {/* Lichteffekte je Szene */}
             {s.id === "buero" ? (
-              <span className="pointer-events-none absolute inset-0" aria-hidden="true">
+              <span className="mv-sp-fx pointer-events-none absolute inset-0" aria-hidden="true">
                 <span className="mv-sp-rays absolute inset-0" />
                 <span className="mv-sp-sun absolute" />
                 <span className="mv-sp-flare absolute inset-0"><i /><i /><i /><i /></span>
@@ -152,7 +223,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
                 <span className="mv-sp-leak absolute inset-0" />
               </span>
             ) : (
-              <span className="pointer-events-none absolute inset-0" aria-hidden="true">
+              <span className="mv-sp-fx pointer-events-none absolute inset-0" aria-hidden="true">
                 <span className="mv-sp-haze absolute inset-0" />
                 <span className="mv-sp-haze mv-sp-haze2 absolute inset-0" />
                 <span className="mv-sp-led absolute" />
@@ -165,6 +236,8 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
             {/* Farbe und Lesbarkeit */}
             <span className="mv-sp-shade pointer-events-none absolute inset-0" aria-hidden="true" />
             <span className="mv-sp-word pointer-events-none absolute select-none font-black uppercase" aria-hidden="true">{s.eyebrow}</span>
+            {/* Musik sichtbar: Funkeln (Büro) bzw. Herzschlag-Glühen (Studio) – über dem Schatten, unter dem Text */}
+            <span ref={(el) => { fx.current[s.id] = el; }} className="mv-sp-notes pointer-events-none absolute inset-0" aria-hidden="true" />
 
             {/* Inhalt */}
             <span className="mv-sp-copy absolute inset-x-0 bottom-0 flex flex-col gap-2 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-10 lg:p-14">
@@ -185,7 +258,8 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
       {/* Kopf: Glas-Logo, Schriftzug, Begrüßung – am Handy als eigenes Band über den Szenen, damit nichts überlappt */}
       <div className="mv-sp-head pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center px-6 pt-[calc(1rem+env(safe-area-inset-top))] text-center sm:pt-10">
         <span className="mv-sp-logo relative block size-12 sm:size-20">
-          <img src={logo3d} alt="" className="size-full drop-shadow-[0_12px_30px_rgb(255_150_80/0.5)]" draggable={false} />
+          <span ref={(el) => { fx.current.ring = el; }} className="mv-sp-ripples pointer-events-none absolute left-1/2 top-1/2 size-0" aria-hidden="true" />
+          <img src={logo3d} alt="" className="mv-sp-logo-img relative size-full drop-shadow-[0_12px_30px_rgb(255_150_80/0.5)]" draggable={false} />
           <span className="mv-sp-logo-shine absolute inset-[6%] overflow-hidden rounded-[28%]" aria-hidden="true" />
         </span>
         <h1 className="mt-2 flex gap-[0.04em] pl-[0.42em] text-xl font-semibold uppercase tracking-[0.42em] sm:mt-3 sm:text-3xl" aria-label={BRAND}>
@@ -211,6 +285,7 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
           </button>
         ))}
       </div>
+      <span className="mv-sp-torch pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-grain pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-bars pointer-events-none absolute inset-0" aria-hidden="true" />
       <span className="mv-sp-flash pointer-events-none absolute inset-0" aria-hidden="true" />

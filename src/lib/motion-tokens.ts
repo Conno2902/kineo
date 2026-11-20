@@ -27,21 +27,32 @@ export const T_SLOW = { duration: DUR_S.slow, ease: EASE_OUT } as const;
 export const cssTransition = (prop = "all", d: keyof typeof DUR = "base", curve: "out" | "spring" = "out") =>
   `${prop} ${DUR[d]}ms ${curve === "spring" ? SPRING_CSS : EASE_OUT_CSS}`;
 
-type VtDoc = Document & { startViewTransition?: (cb: () => void) => unknown };
+type VtDoc = Document & { startViewTransition?: (cb: () => void) => { finished?: Promise<unknown> } | undefined };
 
 /**
  * Führt eine Zustandsänderung als View-Transition aus (weicher Überblend-Wechsel), sofern der Browser das kann
  * und keine reduzierte Bewegung gewünscht ist – sonst direkt.
+ * Mit `from` (Bildschirmpunkt, z. B. Mitte des angetippten Knopfs) öffnet sich die neue Ansicht als wachsender Kreis
+ * genau von dort – der Wechsel Büro ↔ Studio fühlt sich an wie ein Lichtschalter in eine andere Welt.
  */
-export function viewTransition(fn: () => void): void {
+export function viewTransition(fn: () => void, from?: { x: number; y: number }): void {
   const doc = typeof document !== "undefined" ? (document as VtDoc) : null;
   let reduced = true;
   try { reduced = prefersReduced(); } catch { /* kein Fenster */ }
   if (!doc || typeof doc.startViewTransition !== "function" || reduced) { fn(); return; }
+  const html = doc.documentElement;
+  if (from) {
+    html.style.setProperty("--vt-x", `${Math.round(from.x)}px`);
+    html.style.setProperty("--vt-y", `${Math.round(from.y)}px`);
+    html.classList.add("mv-vt-reveal");
+  }
   try {
     // flushSync: React schreibt das DOM sofort, damit der Browser den neuen Zustand erfasst
-    doc.startViewTransition.call(doc, () => { flushSync(fn); });
+    const vt = doc.startViewTransition.call(doc, () => { flushSync(fn); });
+    const done = () => html.classList.remove("mv-vt-reveal");
+    if (vt && vt.finished && typeof vt.finished.then === "function") vt.finished.then(done, done); else window.setTimeout(done, 900);
   } catch {
+    html.classList.remove("mv-vt-reveal");
     fn();
   }
 }

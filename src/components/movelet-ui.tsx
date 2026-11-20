@@ -51,11 +51,11 @@ export function Toggle({ pressed, onClick, children, disabled }: { pressed: bool
     <button
       type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick}
       className={cn(
-        "min-h-9 rounded-full border px-3.5 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50",
+        "inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50",
         pressed ? "border-primary bg-primary/15 text-foreground shadow-[inset_0_0_0_1px_var(--primary)]" : "border-line-bold text-foreground/90 hover:border-line-bold hover:bg-glass",
       )}
     >
-      {pressed && <span aria-hidden="true" className="mr-1.5 inline-block size-1.5 -translate-y-0.5 rounded-full bg-primary" />}
+      {pressed && <span aria-hidden="true" className="inline-block size-1.5 shrink-0 rounded-full bg-primary" />}
       {children}
     </button>
   );

@@ -34,7 +34,9 @@ import { energyBase, kcalSession, kcalWorkout } from "@/lib/energy";
 import { ageOf, hrZones, mergeCheckProfile, personOf, zoneBpm, zoneSpan, type Zones } from "@/lib/person";
 import { PersonProfile } from "@/components/person-profile";
 import { WeightPanel } from "@/components/training/weight-panel";
-import { rememberProfileSex } from "@/lib/figure";
+import { figure, rememberProfileSex } from "@/lib/figure";
+import recoGym from "@/assets/splash/gym.webp";
+import recoGymW from "@/assets/splash/gym-w.webp";
 import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
@@ -96,7 +98,7 @@ function SyncChip({ s }: { s: SyncInfo }) {
   if (!s.on) return (
     <button type="button" onClick={s.onEnable} className="mv-press inline-flex items-center gap-1.5 rounded-full border border-dashed border-line px-2.5 py-1 text-xs text-foreground/75"
       title={t("Trainings, Gewichte und Checks über deine OneDrive zwischen Handy und Rechner abgleichen")}>
-      <CloudOff className="size-3.5" aria-hidden="true" />{t("Nur hier gespeichert · Sync an")}
+      <CloudOff className="size-3.5" aria-hidden="true" /><span className="hidden sm:inline">{t("Nur hier gespeichert · Sync an")}</span><span className="sm:hidden">{t("Sync an")}</span>
     </button>
   );
   return (
@@ -264,12 +266,12 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
 
   return (
     <section aria-labelledby="tr-h" className="mv-train mx-auto max-w-5xl space-y-4">
-      <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 shrink-0">
           <Eyebrow>{t("Studio")}</Eyebrow>
-          <h1 id="tr-h" className="mv-page-title">{t(SUB_TITLE[sub])}</h1>
+          <h1 id="tr-h" className="mv-page-title whitespace-nowrap">{t(SUB_TITLE[sub])}</h1>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {sync && <SyncChip s={sync} />}
           <Button variant="ghost" size="sm" className="min-h-10" onClick={() => setMine(true)} aria-label={t("Mein Studio")}><Settings2 aria-hidden="true" /><span className="hidden sm:inline">{t("Mein Studio")}</span></Button>
           {onTour && <Button variant="ghost" size="sm" onClick={onTour} aria-label={t("Tour")}><Compass aria-hidden="true" /><span className="hidden sm:inline">{t("Tour")}</span></Button>}
@@ -293,7 +295,10 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
       {sub === "start" && (
         <div className="mv-sub-in space-y-4">
           {/* Heute: EIN Vorschlag (Coach-Plan + Tagesform), EIN Startknopf. Alles andere ist optional. */}
-          <div data-tour="tr-reco" className="mv-glow-card relative overflow-hidden rounded-3xl border border-line bg-glass p-5 md:p-6">
+          <div data-tour="tr-reco" className="mv-glow-card relative isolate overflow-hidden rounded-3xl border border-line bg-glass p-5 md:p-6">
+            {/* Bühne: dasselbe Studio-Licht wie auf der Begrüßung – rechts das Foto, nach links in die Karte auslaufend */}
+            <img src={figure() === "w" ? recoGymW : recoGym} alt="" decoding="async" draggable={false} className="mv-reco-photo pointer-events-none absolute inset-y-0 right-0 h-full w-full select-none object-cover sm:w-[68%]" aria-hidden="true" />
+            <span className="mv-reco-led pointer-events-none absolute inset-x-0 top-0 h-px" aria-hidden="true" />
             <span className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-primary opacity-25 blur-3xl" aria-hidden="true" />
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
@@ -311,9 +316,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               <div className="grid grid-cols-3 gap-1.5">
                 {FEEL.map((f) => (
                   <button key={f.lv} type="button" aria-pressed={feel === f.lv} onClick={() => setFeel(f.lv)}
-                    className={cn("mv-press flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
+                    className={cn("mv-press flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
                       feel === f.lv ? (f.lv === 1 ? "border-[var(--mv-warn)] bg-[var(--mv-warn)]/12" : "border-primary bg-primary/10") : "border-line bg-sunken")}>
-                    <f.icon className={cn("size-4 shrink-0", feel === f.lv ? (f.lv === 1 ? "text-warn" : "text-primary") : "text-foreground/60")} aria-hidden="true" />{t(f.label)}
+                    <f.icon className={cn("hidden size-4 shrink-0 min-[400px]:block", feel === f.lv ? (f.lv === 1 ? "text-warn" : "text-primary") : "text-foreground/60")} aria-hidden="true" />{t(f.label)}
                   </button>
                 ))}
               </div>

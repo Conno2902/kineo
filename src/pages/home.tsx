@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   Activity, AlertTriangle, Award, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
-  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap,
+  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -23,6 +23,8 @@ import { AudioToggles } from "@/components/audio-toggles";
 import { VoiceSettings } from "@/components/training/voice-settings";
 import { personOf } from "@/lib/person";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useNarrow } from "@/hooks/use-narrow";
+import { detectDevice } from "@/lib/device";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { B_MOTTOS, S_MOTTOS, bueroForcesDark, useAppearance } from "@/lib/appearance";
 import atriumBg from "@/assets/motto/atrium.webp";
@@ -855,7 +857,7 @@ function Player({
       )}
 
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-3 md:overflow-visible md:p-6 lg:content-stretch lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div ref={stageRef} className="mv-fs dark relative min-h-[36dvh] text-foreground md:min-h-[48vh] lg:min-h-0">
+        <div ref={stageRef} className="mv-fs dark relative min-h-[50dvh] text-foreground md:min-h-[48vh] lg:min-h-0">
           {fs && (
             <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line-strong bg-black/50 px-3 py-2 backdrop-blur">
               <span className="px-2 text-2xl font-semibold tabular-nums">{fmt(Math.max(0, left))}</span>
@@ -876,10 +878,17 @@ function Player({
           ) : (
             <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={setReps} />
           )}
-          <div className="pointer-events-none absolute left-4 top-4 max-w-[70%]">
+          <div className="mv-stage-scrim pointer-events-none absolute inset-x-0 top-0 h-28 rounded-t-2xl md:h-32" aria-hidden="true" />
+          <div className="pointer-events-none absolute left-4 top-3.5 max-w-[78%] md:top-4 md:max-w-[70%]">
             <Eyebrow>{tr("Übung {a} von {b}", { a: idx + 1, b: r.items.length })} · {tr(ROLE_LABEL[item.role])}</Eyebrow>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl" aria-live="polite">{exName(item.ex)}</h1>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight drop-shadow md:text-3xl" aria-live="polite">{exName(item.ex)}</h1>
           </div>
+          {/* Restzeit der Übung als leuchtende Kante am Bild – am Handy ersetzt sie den großen Ring */}
+          {phase === "work" && !pipWin && (
+            <div className="pointer-events-none absolute inset-x-3 bottom-1.5 z-10 h-1 overflow-hidden rounded-full bg-white/10 md:hidden" aria-hidden="true">
+              <div className="h-full rounded-full bg-primary shadow-[0_0_12px_var(--primary)] transition-[width] duration-1000 ease-linear" style={{ width: `${Math.max(0, Math.min(1, left / Math.max(1, phaseTotal))) * 100}%` }} />
+            </div>
+          )}
           {intro && !pipWin && <StartCountdown onDone={() => setIntro(false)} />}
           {!intro && !pipWin && item.ex.id === "EX-042" && phase === "work" && !still && <BreathOrb running={running} />}
           {phase === "transition" && (
@@ -900,8 +909,8 @@ function Player({
             const t = e.changedTouches[0]; const dx = t.clientX - s0.x, dy = t.clientY - s0.y;
             if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) goto(dx < 0 ? idx + 1 : idx - 1);
           }}>
-          <div className="flex justify-center">
-            <RingTimer left={Math.max(0, left)} total={phaseTotal} size={mobile ? 150 : 210}>
+          <div className={cn("justify-center", mobile ? "hidden" : "flex")}>
+            <RingTimer left={Math.max(0, left)} total={phaseTotal} size={210}>
               <span aria-hidden="true" className="block text-5xl font-semibold tabular-nums tracking-tight">{fmt(Math.max(0, left))}</span>
               <span className="sr-only">{tr("Noch {n} Sekunden", { n: Math.max(0, left) })}</span>
               <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? tr("Übergang") : item.ex.bilateral ? tr("beide Seiten") : running ? tr("läuft") : tr("pausiert")}</span>
@@ -950,7 +959,9 @@ function Player({
       <div className="space-y-2 border-t border-line bg-background/95 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
       {intensity(true)}
       <div className="flex items-center gap-2">
-        <span className="w-14 text-center text-lg font-semibold tabular-nums" aria-hidden="true">{fmt(Math.max(0, left))}</span>
+        <span className="relative grid size-14 shrink-0 place-items-center" aria-hidden="true">
+          <RingTimer left={Math.max(0, left)} total={phaseTotal} size={56}><span className="text-sm font-semibold tabular-nums">{fmt(Math.max(0, left))}</span></RingTimer>
+        </span>
         <div className="flex flex-1 items-center justify-center gap-3">
           <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
           <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")}>
@@ -1140,8 +1151,8 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
             <Segmented label={tr("Dauer")} value={fLen} onChange={setFLen} options={[{ value: "alle", label: tr("Alle") }, { value: "kurz", label: "≤ 30 s" }, { value: "mittel", label: "≤ 60 s" }, { value: "lang", label: "> 60 s" }]} />
           </div>
         </details>
-        <div className="mt-3 flex items-center justify-between">
-          <p className="text-xs tabular-nums text-foreground/75" role="status">{list.length} {tr("Übungen")}</p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+          <p className="mv-nowrap text-xs tabular-nums text-foreground/75" role="status">{list.length} {tr("Übungen")}</p>
           <span className="flex gap-1.5">
           <Toggle pressed={discreetOnly} onClick={() => setDiscreetOnly((v) => !v)}><Eye className="size-3.5" aria-hidden="true" />{tr("Meeting-tauglich")}</Toggle>
           <Toggle pressed={favOnly} onClick={() => setFavOnly((v) => !v)}><Heart className={cn("size-3.5", favOnly && "fill-current")} aria-hidden="true" />{tr("Favoriten")}</Toggle>
@@ -1233,12 +1244,15 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
 
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
 type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
+/** Tageszeit für den Himmel im Heldenbereich. */
+const dayPart = (h: number) => (h >= 5 && h < 11 ? "morgen" : h >= 11 && h < 17 ? "tag" : h >= 17 && h < 21 ? "abend" : "nacht");
+
 /* Zwei Welten, ein Zuhause: „Büro“ (Bewegungspausen) und „Studio“ (Training) mit gleicher Navigationslogik –
    1–2 = Einstieg, 3 = Übungen, 4 = Planen, 5 = Fortschritt, 6 = Profil (gemeinsam für beide). */
 type Mode = "buero" | "studio";
 type NavId = Tab | `tr-${TrainSub}`;
 const NAV_BUERO: { id: NavId; label: string; icon: typeof Zap }[] = [
-  { id: "heute", label: "Heute", icon: Zap },
+  { id: "heute", label: "Heute", icon: House },
   { id: "uebungen", label: "Übungen", icon: BookOpen },
   { id: "planen", label: "Planen", icon: CalendarClock },
   { id: "fortschritt", label: "Fortschritt", icon: Activity },
@@ -1302,14 +1316,14 @@ function ScopeChip({ k }: { k: "buero" | "studio" | "both" }) {
 }
 
 /** Umschalter Büro/Studio – oben in der Seitenleiste (Desktop) bzw. über dem Inhalt (mobil). */
-function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mode) => void; vertical?: boolean }) {
+function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mode, from?: { x: number; y: number }) => void; vertical?: boolean }) {
   const opts: { id: Mode; label: string; icon: typeof Zap }[] = [{ id: "buero", label: "Büro", icon: Briefcase }, { id: "studio", label: "Studio", icon: Dumbbell }];
   return (
     <div role="radiogroup" aria-label={tr("Modus")} data-tour="mode" className={cn("relative grid rounded-2xl border border-line bg-sunken p-1", vertical ? "w-[76px] grid-rows-2 gap-1" : "grid-cols-2 gap-1")}>
       {opts.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={mode === o.id} onClick={() => onChange(o.id)}
+        <button key={o.id} type="button" role="radio" aria-checked={mode === o.id} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onChange(o.id, { x: r.left + r.width / 2, y: r.top + r.height / 2 }); }}
           className={cn("mv-press flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-            vertical ? "flex-col py-2 text-[10px]" : "h-9 px-4 text-sm",
+            vertical ? "flex-col py-2 text-[10px]" : "h-9 whitespace-nowrap px-3 text-sm min-[400px]:px-4",
             mode === o.id ? (o.id === "studio" ? "mv-mode-studio" : "mv-mode-buero") : "text-foreground/70 hover:text-foreground")}>
           <o.icon className="size-4" aria-hidden="true" />{tr(o.label)}
         </button>
@@ -1320,6 +1334,8 @@ function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mo
 
 export function HomePage() {
   const [store, setStore] = useStore();
+  const phone = useNarrow(640);
+  const devKind = useMemo(detectDevice, []);
   const sync = useOneDriveSync(store, setStore);
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem("movelet:lang") === "en" ? "en" : "de"));
   setLang(lang);
@@ -1432,7 +1448,7 @@ export function HomePage() {
   }, [setMode]);
   const setTab = go;
   const showTab = useCallback((x: Tab) => go(x), [go]);
-  const switchMode = (m: Mode) => { if (m === mode) return; viewTransition(() => { if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); }); };
+  const switchMode = (m: Mode, from?: { x: number; y: number }) => { if (m === mode) return; viewTransition(() => { if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); }, from); };
   const navItems = mode === "studio" ? NAV_STUDIO : NAV_BUERO;
   const splashEnd = useRef(0);
   const endSplash = useCallback((s?: Mode) => { splashEnd.current = Date.now(); setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
@@ -1474,12 +1490,16 @@ export function HomePage() {
       studio: last == null ? tr("Bereit für dein erstes Workout") : last === 0 ? tr("Heute schon trainiert") : last === 1 ? tr("Letztes Workout gestern") : tr("Letztes Workout vor {d} Tagen", { d: last }),
     };
   }, [store.history, store.gym?.sessions]);
-  /* Beim ersten Besuch eines Bereichs dessen Tour einmalig anbieten (nach der Einführungstour) */
+  /* Beim ersten Besuch eines Bereichs dessen Tour einmalig ANBIETEN (kleiner Hinweis unten) statt sie ungefragt zu starten –
+     wer sich umsehen will, wird nicht unterbrochen. Angeboten ist angeboten: nach dem Hinweis gilt der Bereich als gesehen. */
+  const [tourOffer, setTourOffer] = useState<TourId | null>(null);
   useEffect(() => {
+    setTourOffer(null);
     if (!store.onboarded || tab === "heute" || localStorage.getItem("movelet:tour") !== "1" || localStorage.getItem(`movelet:tour:${tab}`) === "1") return;
-    const id = window.setTimeout(() => setTourId((cur) => cur ?? tab), 1200);
+    const id = window.setTimeout(() => { setTourOffer(tab); try { localStorage.setItem(`movelet:tour:${tab}`, "1"); } catch { /* voll */ } }, 1400);
     return () => window.clearTimeout(id);
   }, [tab, store.onboarded]);
+  useEffect(() => { if (!tourOffer) return; const id = window.setTimeout(() => setTourOffer(null), 14_000); return () => window.clearTimeout(id); }, [tourOffer]);
   const [view, setView] = useState<View>({ kind: "home" });
   /** Kurze Feier nach einer vollständig erledigten Pause (vor dem Feedback). */
   const [pauseCheer, setPauseCheer] = useState(false);
@@ -1952,6 +1972,11 @@ export function HomePage() {
   const inWork = store.workdays.includes(new Date(minuteTick).getDay()) && minuteTick >= workStart && minuteTick <= workEnd;
   const lastMove = Math.max(workStart, ...todayDone.map((h) => new Date(h.at).getTime()));
   const sitMin = Math.max(0, Math.round((minuteTick - lastMove) / 60_000));
+  const sitText = !inWork ? tr("Außerhalb deiner Arbeitszeit – Kineo hält sich zurück.")
+    : sitMin >= 60 ? tr("Über eine Stunde ohne Bewegung. Jetzt ist ein guter Moment.")
+      : sitMin >= 45 ? tr("Bald Zeit für Bewegung – spätestens nach 60 Minuten.")
+        : sitMin >= 25 ? tr("Gut im Fluss. Die nächste Pause kommt bald.")
+          : tr("Frisch bewegt. Weiter so.");
   /* Meeting-Marathons (≥ 2 h am Stück) erkennen */
   const runs = calOn ? meetingRuns(calToday.busy) : [];
   const justEnded = runs.find((r) => r.end <= minuteTick && minuteTick - r.end < 45 * 60_000);
@@ -2032,14 +2057,22 @@ export function HomePage() {
       {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} /></Suspense>}
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
+      {tourOffer && !tourId && !splash && (
+        <div role="status" className="mv-tour-offer fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-[min(92vw,26rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-line-strong bg-background/90 p-2.5 pl-3.5 shadow-2xl backdrop-blur-xl md:bottom-6 md:left-auto md:right-6 md:translate-x-0">
+          <Compass className="size-5 shrink-0 text-primary" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-sm leading-snug">{tr("Neu hier? Kurze Tour durch diesen Bereich.")}</p>
+          <Button size="sm" className="h-9 shrink-0" onClick={() => { setTourId(tourOffer); setTourOffer(null); }}>{tr("Zeigen")}</Button>
+          <Button size="icon" variant="ghost" className="size-9 shrink-0" onClick={() => setTourOffer(null)} aria-label={tr("Schließen")}><X aria-hidden="true" /></Button>
+        </div>
+      )}
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
       <nav ref={navRef} aria-label={tr("Bereiche")} className="mv-mainnav fixed inset-x-0 bottom-0 z-30 flex pb-[env(safe-area-inset-bottom)] border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
         <div className="mb-4 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
         <div className="mb-4 hidden md:block"><ModeSwitch mode={mode} onChange={switchMode} vertical /></div>
         {mode === "buero" && <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
           className="group relative hidden min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:flex md:w-[76px] md:flex-none md:rounded-xl md:py-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
-            <Zap className="size-5" aria-hidden="true" />
+          <span className="mv-now-btn grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
+            <Play className="size-5 translate-x-px" fill="currentColor" aria-hidden="true" />
           </span>
           {tr("Jetzt")}
           <span id="quick-desc" className="sr-only">{quickFocus !== "ganzkoerper" ? tr("Startet sofort eine 3-Minuten-Pause mit Fokus {focus}.", { focus: regionLabel(quickFocus) }) : tr("Startet sofort eine 3-Minuten-Pause.")}</span>
@@ -2076,7 +2109,7 @@ export function HomePage() {
 
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:px-6 md:pb-8">
         <div className="mb-4 flex items-center justify-between gap-3 md:hidden">
-          <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></button>
+          <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark hidden text-[10px] font-semibold uppercase tracking-[0.3em] min-[420px]:inline">{BRAND}</span></button>
           <div className="flex items-center gap-2">
             <ModeSwitch mode={mode} onChange={switchMode} />
             <button type="button" onClick={() => setAssistOpen(true)} aria-label={tr("Frag Kineo")}
@@ -2111,7 +2144,7 @@ export function HomePage() {
                     : { title: tr("Pause in etwa {n} Min", { n: Math.max(5, 60 - sitMin) }), sub: tr("Spätestens nach 60 Minuten Sitzen") };
             return (
               <section aria-label={tr("Als Nächstes")} className="grid gap-2 sm:grid-cols-2">
-                <button type="button" onClick={() => startNow(3, { discreet: !!cMeeting })} disabled={blockedToday} className="mv-scope-buero mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                <button type="button" onClick={() => startNow(3, { discreet: !!cMeeting })} disabled={blockedToday} className="mv-scope-buero mv-press hidden min-h-14 sm:flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)] text-white" aria-hidden="true"><Briefcase className="size-5" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Büro")} · {tr("Als Nächstes")}</span><span className="block truncate font-semibold text-foreground">{bu.title}</span><span className="block truncate text-xs text-foreground/75">{bu.sub}</span></span>
                   <span className="hidden shrink-0 text-xs font-semibold sm:inline">{cMeeting ? tr("Diskret starten") : tr("Jetzt starten")}</span><Play className="size-5 shrink-0" aria-hidden="true" />
@@ -2124,8 +2157,8 @@ export function HomePage() {
               </section>
             );
           })()}
-          {/* Damit Kineo dich erreicht, während du in der Arbeit versunken bist */}
-          <section aria-label={tr("Pausen-Begleiter")} className={cn("mv-scope-buero flex flex-wrap items-center gap-3 rounded-2xl border px-3 py-2.5", companion.active ? "border-line bg-glass" : "border-[var(--mv-buero)]/50 bg-[color-mix(in_oklab,var(--mv-buero)_12%,transparent)]")}>
+          {/* Damit Kineo dich erreicht, während du in der Arbeit versunken bist – nur am Rechner sinnvoll (schwebt über Outlook/Teams) */}
+          {(companion.active || (companion.supported && devKind !== "phone")) && <section aria-label={tr("Pausen-Begleiter")} className={cn("mv-scope-buero flex flex-wrap items-center gap-3 rounded-2xl border px-3 py-2.5", companion.active ? "border-line bg-glass" : "border-[var(--mv-buero)]/50 bg-[color-mix(in_oklab,var(--mv-buero)_12%,transparent)]")}>
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)]/15 text-[var(--mv-buero)]" aria-hidden="true"><PictureInPicture2 className="size-5" /></span>
             <div className="min-w-[12rem] flex-1">
               <p className="font-semibold leading-tight">{companion.active ? tr("Begleiter ist angeheftet") : tr("Pausen-Begleiter anheften")}</p>
@@ -2138,36 +2171,37 @@ export function HomePage() {
                 ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
                 : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
             </div>
-          </section>
+          </section>}
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
-            <div data-tour="hero" className="mv-glow-card relative col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
+            <div data-tour="hero" className="mv-glow-card relative isolate col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
+              {/* Lebendiger Himmel: Farben der Tageszeit, langsam ziehend (ruhig auf Tablet/Handy) */}
+              <span className="mv-hero-sky pointer-events-none absolute inset-0" data-part={dayPart(new Date(minuteTick).getHours())} aria-hidden="true"><i /><i /><i /></span>
               <span className={cn("pointer-events-none absolute -right-16 -top-20 size-64 rounded-full opacity-25 blur-3xl transition-colors duration-700", sitMin >= 60 && inWork ? "bg-danger-fg" : sitMin >= 45 && inWork ? "bg-[var(--mv-warn)]" : "bg-primary")} aria-hidden="true" />
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-foreground/70">{new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</p>
                 <h1 className="mt-0.5 text-2xl font-semibold tracking-tight md:text-3xl">{myName ? tr(`${greet}, {name}`, { name: myName }) : tr(greet)}</h1>
               </div>
-              <div className="flex flex-1 flex-wrap items-center gap-5">
+              <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-5">
+                <div className="flex items-center gap-4 sm:contents">
                 <div className={cn("shrink-0", sitMin >= 60 && inWork && "mv-sit-alert rounded-full")}>
-                  <RingTimer left={inWork ? Math.min(sitMin, 60) : 0} total={60} size={140}>
+                  <RingTimer left={inWork ? Math.min(sitMin, 60) : 0} total={60} size={phone ? 112 : 140}>
                     <Hourglass className="mx-auto size-3.5 text-foreground/70" aria-hidden="true" />
                     <span className="block text-[26px] font-semibold leading-none tabular-nums">{inWork ? sitMin : "–"}</span>
                     <span className="mt-1 block text-[10px] leading-tight text-foreground/75">{tr("Min")}<br />{tr("ohne Bewegung")}</span>
                   </RingTimer>
                 </div>
+                <p className="min-w-0 flex-1 text-[15px] leading-snug sm:hidden">{sitText}</p>
+                </div>
                 <div className="min-w-0 flex-1 space-y-3">
-                  <p className="text-[15px] leading-snug" aria-live="polite">
-                    {!inWork ? tr("Außerhalb deiner Arbeitszeit – Kineo hält sich zurück.")
-                      : sitMin >= 60 ? tr("Über eine Stunde ohne Bewegung. Jetzt ist ein guter Moment.")
-                        : sitMin >= 45 ? tr("Bald Zeit für Bewegung – spätestens nach 60 Minuten.")
-                          : sitMin >= 25 ? tr("Gut im Fluss. Die nächste Pause kommt bald.")
-                            : tr("Frisch bewegt. Weiter so.")}
-                  </p>
+                  <p className="hidden text-[15px] leading-snug sm:block" aria-live="polite">{sitText}</p>
                   {gymBridge && inWork && <p className="text-xs text-foreground/75">{gymBridge.text}</p>}
-                  <div className="flex flex-wrap gap-2">
-                    <Button className="mv-cta h-11 rounded-xl" disabled={blockedToday} onClick={quickStart}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Jetzt 3 Min bewegen")}</Button>
-                    <Button variant="outline" className="h-11 rounded-xl" disabled={blockedToday} onClick={() => startNow(2, { discreet: true })}><Eye aria-hidden="true" />{tr("Im Meeting · 2 Min diskret")}</Button>
-                    <Button variant="ghost" className="h-11 rounded-xl" disabled={blockedToday} onClick={startPuls}><Zap aria-hidden="true" />{tr("Kreislauf-Kick · 3 Min")}</Button>
+                  <div className="grid gap-2 sm:flex sm:flex-wrap">
+                    <Button className="mv-cta h-12 w-full rounded-xl text-base sm:h-11 sm:w-auto sm:text-sm" disabled={blockedToday} onClick={quickStart}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Jetzt 3 Min bewegen")}</Button>
+                    <div className="grid grid-cols-2 gap-2 sm:contents">
+                      <Button variant="outline" className="h-11 rounded-xl px-2 sm:px-4" disabled={blockedToday} onClick={() => startNow(2, { discreet: true })}><Eye aria-hidden="true" /><span className="sm:hidden">{tr("Diskret · 2 Min")}</span><span className="hidden sm:inline">{tr("Im Meeting · 2 Min diskret")}</span></Button>
+                      <Button variant="ghost" className="h-11 rounded-xl border border-line px-2 sm:border-transparent sm:px-4" disabled={blockedToday} onClick={startPuls}><Zap aria-hidden="true" /><span className="sm:hidden">{tr("Puls · 3 Min")}</span><span className="hidden sm:inline">{tr("Kreislauf-Kick · 3 Min")}</span></Button>
+                    </div>
                   </div>
                 </div>
               </div>

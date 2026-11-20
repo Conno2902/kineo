@@ -657,8 +657,14 @@ html[data-font="rund"] :is(body, .font-sans, .font-heading) { font-family: ui-ro
 /* ───────── Mobil: Texte passen sich an ───────── */
 /* Lange deutsche Wörter trennen statt überlaufen; keine seitliche Verschiebung der ganzen Seite */
 body { overflow-x: clip; }
-:is(h1, h2, h3, h4, p, li, label, legend, dd, dt, td, th, button, a, [role="radio"], [role="tab"]) { overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+/* Silbentrennung nur, wo sie hilft: Fließtext am Handy. Überschriften, Knöpfe, Reiter und Marken nie trennen
+   („KI-NEO“, „Stu-dio“, „dei-nen“ sahen unruhig wirken); Überschriften brechen ausgewogen um. */
+:is(h1, h2, h3, h4, p, li, label, legend, dd, dt, td, th, button, a, [role="radio"], [role="tab"]) { overflow-wrap: break-word; hyphens: manual; -webkit-hyphens: manual; }
+:is(h1, h2, h3, h4, .mv-page-title, .mv-section-title) { text-wrap: balance; }
+p { text-wrap: pretty; }
+.mv-wordmark, .mv-nowrap { white-space: nowrap; hyphens: manual; }
 @media (max-width: 639px) {
+  :is(p, li, label, dd, td) { hyphens: auto; -webkit-hyphens: auto; }
   .mv-page-title { font-size: clamp(1.4rem, 6.4vw, 1.625rem); line-height: 1.12; }
   .mv-section-title { font-size: 1.05rem; }
   /* Zahlen und Kennzahlen dürfen nicht trennen */
@@ -906,7 +912,8 @@ html.dark .mv-world-buero::after { opacity: .35; }
 :root.mv-studio .mv-mainnav { background: linear-gradient(180deg, oklch(.17 .02 var(--st-h) / .94), oklch(.1 .01 var(--st-h) / .97)); border-color: oklch(.72 .15 var(--st-h) / .28); }
 @media (max-width: 767px) { :root.mv-studio:not([data-st-glow="0"]) .mv-mainnav { box-shadow: 0 -1px 0 oklch(.76 .15 var(--st-h) / .45), 0 -14px 40px -16px oklch(.66 .2 var(--st-h3) / .45); } }
 @media (min-width: 768px) { :root.mv-studio:not([data-st-glow="0"]) .mv-mainnav { box-shadow: 1px 0 0 oklch(.76 .15 var(--st-h) / .4), 14px 0 50px -24px oklch(.66 .2 var(--st-h3) / .5); } }
-:root.mv-studio:not([data-st-type="schlicht"]) .mv-mainnav > button { text-transform: uppercase; letter-spacing: .06em; }
+/* Studio-Signatur bleibt in Titeln; die Navigation bleibt lesbar (Versalien kürzten „Fortschritt“ zu „FORTSCHR…“) */
+:root.mv-studio:not([data-st-type="schlicht"]) .mv-mainnav > button { letter-spacing: .01em; font-weight: 600; }
 :root.mv-studio .mv-nav-ind { background: linear-gradient(135deg, oklch(.78 .15 var(--st-h) / .28), oklch(.66 .2 var(--st-h3) / .22)); border-color: oklch(.76 .15 var(--st-h) / .75); box-shadow: 0 0 22px oklch(.68 .2 var(--st-h) / .65); }
 :root.mv-studio[data-st-glow="0"] .mv-nav-ind { box-shadow: none; }
 :root.mv-studio:not([data-st-type="schlicht"]) .mv-page-title { text-transform: uppercase; font-style: italic; font-weight: 850; letter-spacing: .01em; background: linear-gradient(90deg, #fff 0%, oklch(.88 .08 var(--st-h2)) 45%, oklch(.72 .19 var(--st-h)) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -1168,3 +1175,81 @@ html[data-input="touch"] input:not([type="checkbox"]):not([type="radio"]):not([t
 /* Vollbild-Spieler: kein Gummiband/Pull-to-Refresh, Inhalt scrollt nur in sich */
 .mv-player, [role="dialog"] { overscroll-behavior: contain; }
 html[data-input="touch"] .mv-player { -webkit-user-select: none; user-select: none; }
+
+/* ───────── Seitenleiste: passt auch auf niedrige Bildschirme (Laptop 800 px) ───────── */
+@media (min-width: 768px) {
+  .mv-mainnav { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  .mv-mainnav::-webkit-scrollbar { display: none; }
+}
+@media (min-width: 768px) and (max-height: 900px) {
+  .mv-mainnav { padding-top: .75rem; padding-bottom: .75rem; }
+  .mv-mainnav > button { padding-top: .375rem; padding-bottom: .375rem; }
+  .mv-mainnav > div { margin-bottom: .5rem; }
+}
+
+/* ───────── Begrüßung: Musik wird sichtbar, Tiefe mit der Maus (20.11.) ───────── */
+.mv-sp-ripple { position: absolute; left: 0; top: 0; width: 9rem; height: 9rem; border-radius: 50%; border: 1.5px solid rgb(255 214 170 / .6);
+  box-shadow: 0 0 26px 2px rgb(255 170 100 / .28), inset 0 0 20px rgb(255 200 150 / .22); pointer-events: none; will-change: transform, opacity; }
+@media (max-width: 639px) { .mv-sp-ripple { width: 6rem; height: 6rem; } }
+.mv-sp-glint { position: absolute; width: 14px; height: 14px; border-radius: 50%; pointer-events: none; will-change: transform, opacity;
+  background: radial-gradient(circle, #fff 0 18%, rgb(255 236 200 / .85) 30%, transparent 64%); filter: drop-shadow(0 0 6px rgb(255 220 170 / .9)); }
+.mv-sp-glint::before, .mv-sp-glint::after { content: ""; position: absolute; left: 50%; top: 50%; background: linear-gradient(var(--g-dir, 180deg), transparent, rgb(255 246 228 / .95), transparent); }
+.mv-sp-glint::before { width: 1.5px; height: 360%; transform: translate(-50%, -50%); }
+.mv-sp-glint::after { --g-dir: 90deg; height: 1.5px; width: 360%; transform: translate(-50%, -50%); }
+.mv-sp-beat { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen; opacity: 0; will-change: opacity;
+  background: radial-gradient(80% 48% at 50% 104%, oklch(.72 .19 var(--st-h) / .62), transparent 70%), radial-gradient(130% 70% at 50% 40%, oklch(.7 .16 var(--st-h) / .12), transparent 75%); }
+.mv-sp-notes { overflow: hidden; }
+/* Tiefe: Ebenen verschieben sich unterschiedlich stark mit dem Zeiger */
+.mv-sp-img { translate: calc(var(--mx, 0) * -14px) calc(var(--my, 0) * -9px); transition: transform 1.6s cubic-bezier(.2,.8,.2,1), filter 1s ease, translate .7s cubic-bezier(.2,.8,.2,1); }
+.mv-sp-fx { translate: calc(var(--mx, 0) * -26px) calc(var(--my, 0) * -15px); transition: translate .8s cubic-bezier(.2,.8,.2,1); }
+.mv-sp-word { translate: calc(var(--mx, 0) * 32px) calc(var(--my, 0) * 16px); transition: opacity .8s ease, transform 1.2s cubic-bezier(.2,.8,.2,1), -webkit-text-stroke-color .8s, translate .9s cubic-bezier(.2,.8,.2,1); }
+.mv-sp-copy { translate: calc(var(--mx, 0) * 8px) calc(var(--my, 0) * 5px); transition: transform .9s cubic-bezier(.2,.8,.2,1), opacity .6s ease, translate .6s cubic-bezier(.2,.8,.2,1); }
+.mv-sp-logo-img { transform: perspective(520px) rotateX(calc(var(--my, 0) * -16deg)) rotateY(calc(var(--mx, 0) * 18deg)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+.mv-sp-torch { z-index: 4; opacity: 0; transition: opacity .7s ease; mix-blend-mode: screen;
+  background: radial-gradient(circle at var(--lx, 50%) var(--ly, 40%), rgb(255 238 214 / .17), rgb(255 200 150 / .05) 22%, transparent 36%); }
+.mv-sp[data-px] .mv-sp-torch { opacity: 1; }
+/* Am Handy: der Klang wandert – das Licht der jeweiligen Szene geht mit */
+.mv-sp[data-wander="buero"] .mv-sp-buero .mv-sp-sun { opacity: 1; transform: scale(1.14); }
+.mv-sp[data-wander="buero"] .mv-sp-buero .mv-sp-rays { opacity: .95; }
+.mv-sp[data-wander="buero"] .mv-sp-buero .mv-sp-word { opacity: .9; -webkit-text-stroke-color: rgb(255 255 255 / .55); }
+.mv-sp[data-wander="studio"] .mv-sp-studio .mv-sp-haze { opacity: 1; }
+.mv-sp[data-wander="studio"] .mv-sp-studio .mv-sp-word { opacity: .9; -webkit-text-stroke-color: oklch(.82 .13 var(--st-h2) / .75); }
+@media (prefers-reduced-motion: reduce) { .mv-sp-img, .mv-sp-fx, .mv-sp-word, .mv-sp-copy { translate: none; } .mv-sp-logo-img { transform: none; } .mv-sp-torch { display: none; } }
+.mv-sp-calm :is(.mv-sp-img, .mv-sp-fx, .mv-sp-word, .mv-sp-copy) { translate: none; }
+/* Player: Titel bleibt auf hellen Bildern lesbar */
+.mv-stage-scrim { background: linear-gradient(to bottom, rgb(0 0 0 / .5), rgb(0 0 0 / .18) 55%, transparent); }
+
+/* ───────── Weltenwechsel Büro ↔ Studio: neue Welt öffnet sich als Kreis vom angetippten Knopf ───────── */
+html.mv-vt-reveal::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+html.mv-vt-reveal::view-transition-new(root) { animation: mv-vt-reveal .72s cubic-bezier(.65,0,.35,1) both; mix-blend-mode: normal; }
+html.mv-vt-reveal::view-transition-group(root) { animation-duration: .72s; }
+@keyframes mv-vt-reveal { from { clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 50%)); } to { clip-path: circle(150vmax at var(--vt-x, 50%) var(--vt-y, 50%)); } }
+
+/* ───────── Heute: lebendiger Himmel im Heldenbereich ───────── */
+.mv-hero-sky { z-index: -1; overflow: hidden; border-radius: inherit; opacity: .9; }
+.mv-hero-sky i { position: absolute; border-radius: 50%; filter: blur(48px); opacity: .55; animation: mv-sky-drift 26s ease-in-out infinite alternate; will-change: transform; }
+.mv-hero-sky i:nth-child(1) { width: 62%; aspect-ratio: 1; right: -18%; top: -38%; background: var(--sky-a); }
+.mv-hero-sky i:nth-child(2) { width: 48%; aspect-ratio: 1; left: -14%; bottom: -36%; background: var(--sky-b); animation-duration: 33s; animation-direction: alternate-reverse; }
+.mv-hero-sky i:nth-child(3) { width: 30%; aspect-ratio: 1; left: 38%; top: 18%; background: var(--sky-c); opacity: .3; animation-duration: 41s; }
+@keyframes mv-sky-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-8%, 6%, 0) scale(1.18); } }
+.mv-hero-sky[data-part="morgen"] { --sky-a: oklch(.82 .13 70); --sky-b: oklch(.78 .1 20); --sky-c: oklch(.9 .08 95); }
+.mv-hero-sky[data-part="tag"] { --sky-a: oklch(.8 .11 215); --sky-b: oklch(.82 .12 165); --sky-c: oklch(.92 .06 95); }
+.mv-hero-sky[data-part="abend"] { --sky-a: oklch(.72 .17 50); --sky-b: oklch(.55 .17 305); --sky-c: oklch(.78 .14 20); }
+.mv-hero-sky[data-part="nacht"] { --sky-a: oklch(.45 .15 275); --sky-b: oklch(.4 .12 230); --sky-c: oklch(.6 .12 300);
+  background-image: radial-gradient(1px 1px at 18% 22%, rgb(255 255 255 / .7), transparent), radial-gradient(1px 1px at 72% 14%, rgb(255 255 255 / .55), transparent), radial-gradient(1.5px 1.5px at 84% 40%, rgb(255 255 255 / .6), transparent), radial-gradient(1px 1px at 40% 10%, rgb(255 255 255 / .45), transparent), radial-gradient(1px 1px at 58% 30%, rgb(255 255 255 / .4), transparent); }
+html:not(.dark) .mv-hero-sky { opacity: .55; }
+html[data-fx="ruhig"] .mv-hero-sky i { animation: none; filter: blur(36px); }
+@media (prefers-reduced-motion: reduce) { .mv-hero-sky i { animation: none; } }
+html.mv-reduce .mv-hero-sky i { animation: none; }
+
+/* ───────── Studio „Heute dran“: Foto-Bühne statt leerer Fläche ───────── */
+.mv-reco-photo { z-index: -1; object-position: 62% 30%; opacity: .74; filter: saturate(1.08) contrast(1.05);
+  -webkit-mask-image: linear-gradient(to left, #000 20%, rgb(0 0 0 / .55) 55%, transparent 92%); mask-image: linear-gradient(to left, #000 20%, rgb(0 0 0 / .55) 55%, transparent 92%);
+  animation: mv-reco-kb 24s ease-in-out infinite alternate; transform-origin: 70% 40%; }
+@media (max-width: 639px) { .mv-reco-photo { opacity: .38; -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / .5) 45%, transparent 85%); mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / .5) 45%, transparent 85%); } }
+@keyframes mv-reco-kb { from { transform: scale(1.02); } to { transform: scale(1.1) translate3d(-1.5%, 0, 0); } }
+.mv-reco-led { background: linear-gradient(90deg, transparent, oklch(.85 .13 var(--st-h2, 60) / .9) 40%, #fff 55%, oklch(.72 .19 var(--st-h, 40) / .9) 70%, transparent); box-shadow: 0 0 16px 2px oklch(.72 .19 var(--st-h, 40) / .55); opacity: .8; }
+html:not(.dark) .mv-reco-photo { opacity: .35; }
+html[data-fx="ruhig"] .mv-reco-photo { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mv-reco-photo { animation: none; } }
+html.mv-reduce .mv-reco-photo { animation: none; }

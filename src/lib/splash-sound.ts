@@ -1,30 +1,35 @@
-// Kineo-Klangwelt – eine zentrale Stelle für ALLE erzeugten Klänge (Begrüßung, Pausen-Hinweis, Timer-Signale, Karten).
+// Kineo-Klangwelt – eine zentrale Stelle für ALLE Klänge (Begrüßung, Pausen-Hinweis, Timer-Signale, Karten).
 // Gestaltungsregeln (Sonic Branding wie bei professionellen Apps):
 // • Ein Motiv: aufsteigende Quarte + Sekunde (A–D–E) – erkennbar, offen, ruhig. Alle Klänge sind Varianten davon.
-// • Warm statt grell: Filzklavier und weiche Marimba im Bereich 220–700 Hz; Höhen über 3,5 kHz gedämpft,
-//   keine Sinus-Pieptöne im empfindlichen 1–3-kHz-Bereich, weiche Einschwingzeiten, kurzer natürlicher Raum.
-// • Leise und kurz: Begrüßung ≈ 2 s, Hinweise < 1 s, Timer-Signale < 0,4 s. Kein Klang beim bloßen Darüberfahren.
+// • Warm statt grell: Klänge im Bereich 150–2000 Hz, weiche Anschläge, keine Pieptöne, kein Rauschen.
 // • Ein Hauptschalter: „Klänge aus“ (auch oben rechts im Begrüßungsbildschirm) bringt die ganze App zum Schweigen.
-// • Zwei Klangstile für Begrüßung und Bereichswechsel: „Atmosphäre“ (Klangszene 3D) oder „Motiv“.
-//   Klangszene 3D (v4, src/lib/soundscape.ts + tools/sound/scene3d.py): jede Quelle einzeln, physikalisch modelliert,
-//   live räumlich (HRTF) in einem berechneten Raum. Büro = Lüftung, Straße hinter dem gekippten Fenster links, Stimmen
-//   hinter der Tür, Schritte im Flur, Tür in der Ferne; Studio = große Halle, Laufband hinten links, Luft-Rudergerät
-//   rechts, Gummi-Hantelscheiben auf Gummiboden. Keine Tastatur-/Tassen-/Metallklänge (klangen wie Geschirr).
+// • Begrüßung & Bereichswechsel = Klangwelt v5 „Musik statt Kulisse“ (20.11.2026, src/lib/klangwelt*.ts,
+//   tools/sound/klangwelt.py, docs/34): ein kurzes Stück aus drei echten Instrumenten im Raum – Handpan in der Mitte
+//   (Motiv), Kalimba links = Büro, Rahmentrommel rechts = Studio (Herzschlag). Zeigen auf einen Bereich holt ihn nach
+//   vorn, Wählen spielt seinen Schluss. Stil „Kurz“ = nur Motiv und Schluss. Die frühere Raumgeräusch-Szene
+//   (Lüftung, Straße, Laufband …) ist entfernt: nachgebaute Geräusche klangen wie Rauschen bzw. Geschirr.
 // Browser spielen Ton erst nach einer Berührung/Taste.
-import { preloadScene, sceneFocus, sceneGo, sceneRunning, sceneStart, sceneStop, type SpaceMode } from "@/lib/soundscape";
+import { kwCadence, kwFocus, kwPick, kwPreload, kwRunning, kwStart, kwStop, type SpaceMode } from "@/lib/klangwelt";
 import cardFlipUrl from "@/assets/sound/card-flip.m4a";
 import cardShuffleUrl from "@/assets/sound/card-shuffle.m4a";
 
 export type SoundCat = "welcome" | "nudge" | "signals";
-export type SoundStyle = "real" | "motif";
+/** music = ganzes Begrüßungsstück (≈ 35 s, endet von selbst) · short = nur Motiv und Schluss. */
+export type SoundStyle = "music" | "short";
 export interface SoundPrefs { on: boolean; vol: 1 | 2 | 3; welcome: boolean; nudge: boolean; signals: boolean; style: SoundStyle; space: SpaceMode }
 const KEY = "kineo:sound";
 const OLD = "kineo:splashSound";
 export function soundPrefs(): SoundPrefs {
-  const d: SoundPrefs = { on: true, vol: 2, welcome: true, nudge: true, signals: true, style: "real", space: "3d" };
+  const d: SoundPrefs = { on: true, vol: 2, welcome: true, nudge: true, signals: true, style: "music", space: "3d" };
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...d, ...JSON.parse(raw) };
+    if (raw) {
+      const p = { ...d, ...JSON.parse(raw) } as SoundPrefs & { style: string };
+      // frühere Stile: „Atmosphäre“ (real) → Musik, „Motiv“ (motif) → Kurz
+      if (p.style !== "music" && p.style !== "short") p.style = p.style === "motif" ? "short" : "music";
+      if (p.space !== "3d" && p.space !== "stereo") p.space = "3d";
+      return p;
+    }
     if (localStorage.getItem(OLD) === "0") return { ...d, welcome: false };
   } catch { /* privat */ }
   return d;
@@ -35,7 +40,7 @@ export function setSoundPrefs(p: Partial<SoundPrefs>) {
   try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* voll */ }
   window.dispatchEvent(new Event("kineo-sound"));
   if (bus) { bus.master.gain.value = VOL[n.vol]; bus.rec.gain.value = VOL[n.vol]; }
-  if (!n.on || !n.welcome || n.style !== "real" || n.space !== before.space) stopAmbience(0.25);
+  if (!n.on || !n.welcome || n.style !== before.style || n.space !== before.space) stopAmbience(0.25);
   return n;
 }
 const allowed = (cat: SoundCat) => { const p = soundPrefs(); return p.on && p[cat]; };
@@ -95,7 +100,7 @@ function chain(c: Ctx) {
   const conv = c.createConvolver(); conv.buffer = ir;
   const room = c.createGain(); room.gain.value = 1;
   room.connect(conv); conv.connect(master);
-  // Aufnahmen (Raumklänge) sind schon fertig gemischt: nur Lautstärke und Begrenzer, kein Filter, kein Hall
+  // Fertige Klänge (Klangwelt mit eigenem Hall, Kartengeräusche): nur Lautstärke und Begrenzer, kein Filter
   const rec = c.createGain(); rec.gain.value = VOL[soundPrefs().vol]; rec.connect(comp);
   bus = { master, room, rec };
   return bus;
@@ -133,41 +138,61 @@ const felt = (c: Ctx, f: number, len = 1.6) => sample(c, `felt${f.toFixed(1)}-${
 });
 /** Weiche Marimba (Holz, Grundton + 4. Teilton), kurz. */
 const mallet = (c: Ctx, f: number) => sample(c, `mallet${f.toFixed(1)}`, 0.6, (d, sr) => { addMode(d, sr, f, 1, 0.16, 0.004); addMode(d, sr, f * 3.98, 0.18, 0.03, 0.002); });
-/** Weicher, tiefer Impuls (für Studio): kurzer Tonhöhenfall 110 → 48 Hz, ohne Klick. */
-const thump = (c: Ctx) => sample(c, "thump", 0.45, (d, sr) => {
-  let ph = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; ph += 2 * Math.PI * (48 + 62 * Math.exp(-t / 0.04)) / sr; d[i] = Math.sin(ph) * Math.exp(-t / 0.11) * Math.min(1, t / 0.004); }
-});
-/** Luft: sehr leises, gefiltertes Rauschen als „Atem“ des Raums. */
-const air = (c: Ctx) => sample(c, "air", 0.9, (d, sr) => {
-  let y1 = 0, y2 = 0; const r = 0.97, th = 2 * Math.PI * 900 / sr;
-  for (let i = 0; i < d.length; i++) { const x = i / d.length; const w = Math.random() * 2 - 1; const y = w * (1 - r) + 2 * r * Math.cos(th) * y1 - r * r * y2; y2 = y1; y1 = y; d[i] = y * Math.sin(Math.PI * x) ** 2; }
-});
-
 /** Klangproben in Leerlaufzeit vorbereiten, damit der erste Klang pünktlich und ohne Ruckeln kommt. */
 function warm(c: Ctx) {
-  const jobs = [() => felt(c, D3, 2.4), () => felt(c, A3), () => felt(c, D4), () => felt(c, E4, 2.2), () => mallet(c, A4 * 2), () => air(c), () => felt(c, A4), () => thump(c), () => mallet(c, D4), () => mallet(c, A4), () => felt(c, A3, 2), () => felt(c, E4)];
+  const jobs = [() => felt(c, A3), () => felt(c, D4), () => felt(c, E4, 2.2), () => mallet(c, A4 * 2), () => felt(c, A4), () => mallet(c, D4), () => mallet(c, A4), () => felt(c, A3, 2), () => felt(c, E4)];
   const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 40));
   const next = () => { const j = jobs.shift(); if (!j) return; j(); idle(next); };
   idle(next);
 }
 
 // Motiv in D-Dur: A3 – D4 – E4 (+ Oktaven als Glanz)
-const D3 = 146.83, A3 = 220, D4 = 293.66, E4 = 329.63, Fs4 = 369.99, A4 = 440, D5 = 587.33;
+const A3 = 220, D4 = 293.66, E4 = 329.63, Fs4 = 369.99, A4 = 440, D5 = 587.33;
 const ready = (cat: SoundCat) => { if (!allowed(cat)) return null; const c = get(); return c && c.state === "running" ? c : null; };
 
-/** Begrüßung (~2 s): das Kineo-Motiv auf Filzklavier, getragen von einem leisen Grundton. */
+export const soundStyle = (): SoundStyle => soundPrefs().style;
+const space = (): SpaceMode => soundPrefs().space;
+/** Begrüßung: Klangwelt-Stück (Stil „Musik“) bzw. nur das Motiv (Stil „Kurz“) – Handpan, Kalimba, Trommel im Raum. */
 export function playWelcome(style: SoundStyle = soundStyle()) {
-  if (style === "real") { startAmbience(); return; }
   const c = ready("welcome"); if (!c) return;
-  const t = c.currentTime + 0.05;
-  play(c, felt(c, D3, 2.4), t, { gain: 0.16, room: 0.25 });
-  play(c, felt(c, A3), t + 0.0, { gain: 0.22, p: -0.2, room: 0.25 });
-  play(c, felt(c, D4), t + 0.16, { gain: 0.24, p: 0, room: 0.25 });
-  play(c, felt(c, E4, 2.2), t + 0.32, { gain: 0.24, p: 0.2, room: 0.3 });
-  play(c, mallet(c, A4 * 2), t + 0.62, { gain: 0.04, p: 0.3, room: 0.45 });
-  play(c, air(c), t, { gain: 0.03, room: 0.1 });
+  kwStart(c, chain(c).rec, { mode: space(), full: style === "music" });
 }
-/* ───────── Atmosphäre: realistische Raumklänge aus kleinen Audiodateien ───────── */
+/** Klänge schon vorladen (ohne Ton), damit sie beim ersten Tipp sofort da sind. */
+export function preloadAmbience() {
+  if (!allowed("welcome")) return;
+  const c = get(); if (!c) return;
+  void kwPreload(c);
+}
+type Side = "buero" | "studio";
+/** Kompatibel: startet die Begrüßung im eingestellten Stil. */
+export function startAmbience(): boolean { playWelcome(); return kwRunning(); }
+/** Zeigen auf Büro/Studio: dessen Instrument rückt nach vorn, der Puls bzw. die Melodie passt sich an. */
+export function focusAmbience(side: Side | null) { kwFocus(side); }
+export function stopAmbience(fade = 0.9) { kwStop(fade); }
+/** „Anhören“ in den Einstellungen: Auftakt, dann Büro, dann Studio, dann Schluss Studio (≈ 22 s) – bzw. kurz: Motiv + Schluss. */
+let demoT: number[] = [];
+export function previewWelcome() {
+  demoT.forEach((x) => window.clearTimeout(x)); demoT = [];
+  stopAmbience(0.1);
+  const c = get(); if (!c || !soundPrefs().on) return;
+  if (soundStyle() === "short") {
+    demoT.push(window.setTimeout(() => kwStart(c, chain(c).rec, { mode: space(), full: false }), 150));
+    demoT.push(window.setTimeout(() => kwCadence(c, chain(c).rec, "studio", space(), 0.9), 3600));
+    return;
+  }
+  demoT.push(window.setTimeout(() => kwStart(c, chain(c).rec, { mode: space(), full: true }), 150));
+  demoT.push(window.setTimeout(() => kwFocus("buero"), 6500));
+  demoT.push(window.setTimeout(() => kwFocus("studio"), 13500));
+  demoT.push(window.setTimeout(() => kwPick(c, chain(c).rec, "studio", space()), 20800));
+}
+/** Bereichswechsel in der App: der kurze Schluss des Ziels (Büro hell aufsteigend · Studio mit Herzschlag). */
+export function playSwitch(to: Side) {
+  if (!allowed("welcome")) return;
+  const c = get(); if (!c) return;
+  if (c.state !== "running") void c.resume().catch(() => undefined);
+  if (c.state === "running") kwCadence(c, chain(c).rec, to, space(), 0.7);
+}
+/* ───────── kleine Audiodateien (Kartengeräusche) ───────── */
 const files = new Map<string, Promise<AudioBuffer | null>>();
 function load(c: Ctx, url: string): Promise<AudioBuffer | null> {
   let p = files.get(url);
@@ -178,41 +203,6 @@ function load(c: Ctx, url: string): Promise<AudioBuffer | null> {
     files.set(url, p);
   }
   return p;
-}
-export const soundStyle = (): SoundStyle => soundPrefs().style;
-/** Klangszene schon vorladen (ohne Ton), damit sie beim ersten Tipp sofort da ist. */
-export function preloadAmbience() {
-  if (!allowed("welcome") || soundStyle() !== "real") return;
-  const c = get(); if (!c) return;
-  preloadScene(c);
-}
-type Side = "buero" | "studio";
-/** Begrüßung „Atmosphäre“: Klangszene 3D – Büro links, Studio rechts, beide leise, sanft eingeblendet. */
-export function startAmbience(): boolean {
-  const c = ready("welcome"); if (!c || soundStyle() !== "real") return false;
-  return sceneStart(c, chain(c).rec, soundPrefs().space);
-}
-/** Beim Darüberfahren „betritt“ man den Raum (rundum), der andere rückt weg. */
-export function focusAmbience(side: Side | null) { if (sceneRunning()) sceneFocus(side); }
-export function stopAmbience(fade = 0.9) { sceneStop(fade); }
-/** „Anhören“ in den Einstellungen: erst Büro, dann Studio, je mit Wechselklang – danach wieder still. */
-let demoT: number[] = [];
-export function previewWelcome() {
-  demoT.forEach((x) => window.clearTimeout(x)); demoT = [];
-  if (soundStyle() !== "real") { playWelcome("motif"); return; }
-  stopAmbience(0.1);
-  demoT.push(window.setTimeout(() => { startAmbience(); window.setTimeout(() => focusAmbience("buero"), 1500); }, 200));
-  demoT.push(window.setTimeout(() => { focusAmbience("studio"); playSwitch("studio"); }, 9500));
-  demoT.push(window.setTimeout(() => stopAmbience(2), 17500));
-}
-/** Bereichswechsel: ein echtes Geräusch des Ortes, nah und im Raum
- *  (Büro: Bürostuhl rollt heran · Studio: Kettlebell wird auf dem Gummiboden abgesetzt). */
-export function playSwitch(to: Side) {
-  if (!allowed("welcome")) return;
-  const c = get(); if (!c) return;
-  if (c.state !== "running") void c.resume().catch(() => undefined);
-  if (soundStyle() !== "real") { if (c.state === "running") motifPick(c, to); return; }
-  sceneGo(c, chain(c).rec, to, soundPrefs().space);
 }
 /** Kartenspiel-Workout: Karte aufdecken bzw. Stapel mischen – echte Kartengeräusche, gehören zu den Timer-Signalen. */
 export function playCard(kind: "flip" | "shuffle") {
@@ -231,24 +221,10 @@ export function playCard(kind: "flip" | "shuffle") {
 export function preloadCards() { const c = get(); if (!c) return; void load(c, cardFlipUrl); void load(c, cardShuffleUrl); }
 /** Kein Klang beim Darüberfahren (professioneller Standard) – nur noch für Tastatur-Wechsel ein leiser Holzklick. */
 export function playHover(_side: "buero" | "studio") { void _side; }
-/** Bereich gewählt: Büro = Motiv-Schluss leicht und luftig; Studio = gleicher Schluss mit tiefem, weichem Impuls. */
+/** Bereich gewählt: laufendes Begrüßungsstück endet mit dem Schluss des Bereichs (sonst der Schluss allein). */
 export function playPick(side: "buero" | "studio") {
   const c = ready("welcome"); if (!c) return;
-  if (soundStyle() === "real") { focusAmbience(side); playSwitch(side); return; }
-  motifPick(c, side);
-}
-function motifPick(c: Ctx, side: Side) {
-  const t = c.currentTime + 0.02;
-  if (side === "buero") {
-    play(c, felt(c, D4), t, { gain: 0.22, p: -0.1, room: 0.3 });
-    play(c, felt(c, A4), t + 0.12, { gain: 0.2, p: 0.1, room: 0.3 });
-    play(c, air(c), t, { gain: 0.035, room: 0.15 });
-  } else {
-    play(c, thump(c), t, { gain: 0.5, room: 0.05 });
-    play(c, felt(c, D3), t + 0.01, { gain: 0.2, room: 0.15 });
-    play(c, felt(c, A3), t + 0.01, { gain: 0.18, room: 0.15 });
-    play(c, mallet(c, D4), t + 0.1, { gain: 0.1, room: 0.2 });
-  }
+  kwPick(c, chain(c).rec, side, space());
 }
 /** Wechsel Frau/Mann: ein leiser Holzklick. */
 export function playFigure(v: "w" | "m") {
