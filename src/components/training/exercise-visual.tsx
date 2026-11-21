@@ -11,6 +11,8 @@ import { t, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
 import type { Region } from "@/data/movelet";
+import { figLook } from "@/lib/figure";
+import { useFigLook } from "@/lib/use-fig-look";
 
 /** 3D-Bewegungsmuster als Ersatz, solange es für eine Übung noch kein Foto gibt (nur für Übungen im Stand). */
 const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
@@ -27,7 +29,12 @@ const PHOTOS = import.meta.glob("../../assets/gym/*.webp", { eager: true, query:
 const photo = (id: string, b = false) => PHOTOS[`../../assets/gym/${id.toLowerCase()}${b ? "-b" : ""}.webp`];
 /** Ohne Foto: Standbilder der 3D-Figur (Start = <id>.webp, Endposition = <id>-b.webp) – klar als 3D-Darstellung gekennzeichnet. */
 const RENDERS = import.meta.glob("../../assets/gym3d/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-const render = (id: string, b = false) => RENDERS[`../../assets/gym3d/${id.toLowerCase()}${b ? "-b" : ""}.webp`];
+/** Dieselben Standbilder mit der Premium-Figur (ohne Gesicht) – je nach Einstellung „3D-Figur“, sonst klassisch. */
+const RENDERS_P = import.meta.glob("../../assets/gym3d-p/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const render = (id: string, b = false) => {
+  const f = `${id.toLowerCase()}${b ? "-b" : ""}.webp`;
+  return (figLook() === "premium" ? RENDERS_P[`../../assets/gym3d-p/${f}`] : undefined) ?? RENDERS[`../../assets/gym3d/${f}`];
+};
 export const hasPhoto = (ex: GymEx) => !!photo(ex.id);
 /** Bild je Phase: echtes Foto, sonst 3D-Standbild. */
 const still = (id: string, b = false) => (photo(id) ? photo(id, b) : render(id, b));
@@ -126,6 +133,7 @@ export function StepGraphic({ ex }: { ex: GymEx }) {
 
 /** Fotorealistische Bewegungsdarstellung: Start- und Endposition blenden weich ineinander über. */
 export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; className?: string; compact?: boolean; motion?: boolean }) {
+  useFigLook(); // Standbilder wechseln sofort mit der Einstellung „3D-Figur“
   const real = !!photo(ex.id);
   const a = still(ex.id), b = still(ex.id, true);
   const regions = useMemo(() => [...new Set(ex.muscles.map((m) => REGION_OF[m]))], [ex.muscles]);

@@ -7,7 +7,7 @@ import type React from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
-  HeartPulse,
+  HeartPulse, Flame, Wind, Route, Dumbbell,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RingTimer } from "@/components/movelet-ui";
@@ -29,6 +29,9 @@ import { zoneBpm, zoneSpan, type Zones } from "@/lib/person";
 import { getLang } from "@/i18n";
 import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
 import { estItem, lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
+import { useWakeLock } from "@/lib/wake-lock";
+import { useTempoClock } from "@/lib/tempo";
+import { WakeChip } from "@/components/wake-chip";
 import { coachOn, setPref, setSoundOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, sound, soundOn, talkLevel, vibrate, type Active } from "@/components/training/training-shared";
 import { VoiceSettings } from "@/components/training/voice-settings";
 import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCue, pushCue, restStart, restTip, tenSeconds } from "@/lib/gym-voice";
@@ -36,6 +39,15 @@ import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCu
 /** done: der gerade beendete Arbeitssatz (Übung i, Satz si) – in der Pause noch korrigierbar; auto: Folgegewicht stammt vom Coach. */
 type Rest = { id?: number; until: number; total: number; then?: number; label: string; coach?: string; done?: { i: number; si: number; auto: boolean } };
 type Tm = { k: number; phase: "work" | "rest"; until: number; left?: number };
+/** Phase des Players: steuert Farbe, Wort, Symbol und den Übergang („Phasenwelle“). */
+export type PlayerPhase = "ready" | "work" | "set" | "rest" | "switch" | "paused" | "done";
+/** Geschätztes Maximum (Epley, bis 15 Wdh. gedeckelt) – für „Neue Bestleistung“ im Satz. */
+const e1rm = (kg: number, reps: number) => kg * (1 + Math.min(reps, 15) / 30);
+function bestE1(exId: string, sessions: GymSession[]): number {
+  let b = 0;
+  for (const se of sessions) for (const li of se.items ?? []) if (li.exId === exId) for (const q of li.sets ?? []) if (q.done !== false && !q.warm && q.kg && q.kg > 0 && q.reps) b = Math.max(b, e1rm(q.kg, q.reps));
+  return b;
+}
 type TimedIt = Extract<WItem, { kind: "timed" }>;
 
 /* Laufende Uhren (Satzpause, Intervall, Hyrox-Abschnitt) überleben ein Neuladen der Seite –
@@ -87,11 +99,29 @@ function EndKeys({ onClose }: { onClose: () => void }) {
 }
 
 /** Große Zahl mit Plus/Minus – für Daumen gemacht. Eine volle Zeile je Wert, damit auch dreistellige Zahlen mit Komma lesbar bleiben. */
-function BigStepper({ label, value, step, unit, onChange, ghost, stepFn, min = 0 }: { label: string; value: number | null; step: number; unit: string; onChange: (v: number | null) => void; ghost?: number | null; stepFn?: (base: number | null, dir: 1 | -1) => number; min?: number }) {
+function BigStepper({ label, value, step, unit, onChange, ghost, stepFn, min = 0, compact }: { label: string; value: number | null; step: number; unit: string; onChange: (v: number | null) => void; ghost?: number | null; stepFn?: (base: number | null, dir: 1 | -1) => number; min?: number; compact?: boolean }) {
   const [txt, setTxt] = useState(value == null ? "" : String(value).replace(".", ","));
   useEffect(() => { setTxt(value == null ? "" : String(value).replace(".", ",")); }, [value]);
   const base = value ?? ghost ?? 0;
   const bump = (d: number) => { onChange(stepFn ? stepFn(value ?? ghost ?? null, d > 0 ? 1 : -1) : Math.max(min, Math.round((base + d) * 100) / 100)); vibrate(10); };
+  /* Kompakt: Beschriftung oben, darunter − Wert + – zwei davon passen nebeneinander (Gewicht | Wiederholungen) */
+  if (compact) return (
+    <div className="mv-stepper min-w-0 rounded-2xl border border-line bg-sunken/70 p-1.5" role="group" aria-label={label}>
+      <p className="truncate px-1 text-[11px] font-semibold uppercase leading-tight tracking-[0.08em] text-foreground/70">{label} <span className="font-normal normal-case tracking-normal text-foreground/55">{unit}</span></p>
+      <div className="mt-1 flex items-center gap-1">
+        <button type="button" onClick={() => bump(-step)} aria-label={t("{l} verringern", { l: label })}
+          className="mv-press grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-background/60 active:bg-primary/20 focus-visible:outline-2 focus-visible:outline-ring"><Minus className="size-5" aria-hidden="true" /></button>
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">{label}</span>
+          <input inputMode="decimal" data-noswipe value={txt} placeholder={ghost != null ? String(ghost).replace(".", ",") : "–"}
+            onChange={(e) => { setTxt(e.target.value); const n = parseFloat(e.target.value.replace(",", ".")); onChange(Number.isFinite(n) ? n : null); }}
+            className="mv-stepper-val h-11 w-full min-w-0 rounded-xl bg-transparent text-center font-semibold tabular-nums outline-none placeholder:text-foreground/35 focus-visible:ring-2 focus-visible:ring-ring" />
+        </label>
+        <button type="button" onClick={() => bump(step)} aria-label={t("{l} erhöhen", { l: label })}
+          className="mv-press grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-background/60 active:bg-primary/20 focus-visible:outline-2 focus-visible:outline-ring"><Plus className="size-5" aria-hidden="true" /></button>
+      </div>
+    </div>
+  );
   return (
     <div className="flex items-center gap-2 rounded-2xl border border-line bg-sunken/70 p-1.5" role="group" aria-label={label}>
       <div className="w-[5.25rem] shrink-0 pl-1.5">
@@ -121,11 +151,31 @@ function SideBadge({ side, className }: { side: 1 | 2; className?: string }) {
   );
 }
 
-/** „Als Nächstes“ – mit Bild, damit man es aus dem Augenwinkel erkennt. */
-function NextCard({ ex, title, sub, label, strong }: { ex?: GymEx; title: string; sub?: string; label: string; strong?: boolean }) {
+/** Phase als Wort + Symbol + Farbe – nie nur Farbe (Barrierefreiheit). */
+function PhaseChip({ phase, label, big, className }: { phase: PlayerPhase; label: string; big?: boolean; className?: string }) {
+  const Icon = phase === "work" ? Flame : phase === "rest" ? Wind : phase === "switch" ? Route : phase === "paused" ? Pause : phase === "done" ? Check : phase === "set" ? Dumbbell : Hourglass;
+  return <span className={cn("mv-ph-chip", big && "mv-ph-chip-big", className)} data-ph={phase}><Icon aria-hidden="true" />{label}</span>;
+}
+
+/** Blockwechsel: die Strecke des Workouts – erledigte Blöcke gefüllt, der nächste leuchtet. */
+function BlockRoute({ items, next }: { items: WItem[]; next: number }) {
+  const n = items.length;
+  const pct = n > 1 ? (next / (n - 1)) * 100 : 100;
   return (
-    <div className={cn("flex items-center gap-3 rounded-2xl border p-2", strong ? "border-primary/40 bg-primary/[0.07]" : "border-line bg-sunken/50")}>
-      {ex ? <ExercisePhoto ex={ex} compact className="aspect-[4/3] w-[4.5rem] shrink-0 rounded-xl" /> : <span className="grid aspect-[4/3] w-[4.5rem] shrink-0 place-items-center rounded-xl bg-sunken"><ChevronRight className="size-5" aria-hidden="true" /></span>}
+    <div className="mv-route w-full" role="img" aria-label={t("Block {a} von {b}", { a: next + 1, b: n })}>
+      <div className="mv-route-track"><span className="mv-route-fill" style={{ width: `${pct}%` }} /></div>
+      <ol className="mv-route-dots" aria-hidden="true">
+        {items.map((x, k) => <li key={k} data-s={k < next ? "done" : k === next ? "next" : "todo"} style={{ left: `${n > 1 ? (k / (n - 1)) * 100 : 50}%` }}>{k < next ? <Check /> : null}</li>)}
+      </ol>
+    </div>
+  );
+}
+
+/** „Als Nächstes“ – mit Bild, damit man es aus dem Augenwinkel erkennt. */
+function NextCard({ ex, title, sub, label, strong, slim, className }: { ex?: GymEx; title: string; sub?: string; label: string; strong?: boolean; slim?: boolean; className?: string }) {
+  return (
+    <div className={cn("mv-next flex items-center rounded-2xl border", slim ? "gap-2.5 p-1.5" : "gap-3 p-2", strong ? "border-[color-mix(in_oklch,var(--ph,var(--primary))_45%,transparent)] bg-[color-mix(in_oklch,var(--ph,var(--primary))_8%,transparent)]" : "border-line bg-sunken/50", className)}>
+      {ex ? <ExercisePhoto ex={ex} compact className={cn("aspect-[4/3] shrink-0 rounded-xl", slim ? "w-14" : "w-[4.5rem]")} /> : <span className="grid aspect-[4/3] w-[4.5rem] shrink-0 place-items-center rounded-xl bg-sunken"><ChevronRight className="size-5" aria-hidden="true" /></span>}
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{label}</p>
         <p className="truncate text-base font-semibold leading-tight">{title}</p>
@@ -190,6 +240,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const [sideR, setSideR] = useState(false);
   /** Bereits erledigten Satz korrigieren, ohne ihn wieder zu öffnen. */
   const [editSi, setEditSi] = useState<number | null>(null);
+  /* Neue Bestleistung im gerade beendeten Satz (geschätztes Maximum über allen bisherigen Einheiten) */
+  const [pr, setPr] = useState<{ i: number; si: number; kg: number; reps: number } | null>(null);
   const setW = useCallback((nw: Workout, nextIdx = idx) => setActive({ ...active, w: nw, idx: nextIdx }), [active, idx, setActive]);
   const go = useCallback((k: number) => {
     setTm(null); setSeg(null); setGetReady(null); setSheet(null); setBlockDone(false); setCursor(0); setSideR(false); setEditSi(null);
@@ -204,18 +256,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   useEffect(() => {
     prefetchPhotos(w.items.flatMap((x) => (x.kind === "timed" ? x.exIds : [x.exId])));
   }, [w.items]);
-  /* Bildschirm anlassen – und nach dem Entsperren / Zurückwechseln neu anfordern (das System gibt die Sperre dabei frei) */
-  useEffect(() => {
-    type Lock = { release: () => Promise<void>; released?: boolean };
-    const wl = (navigator as unknown as { wakeLock?: { request: (x: "screen") => Promise<Lock> } }).wakeLock;
-    if (!wl) return;
-    let lock: Lock | null = null; let alive = true;
-    const ask = () => { if (document.visibilityState !== "visible") return; wl.request("screen").then((l) => { if (alive) lock = l; else void l.release(); }).catch(() => undefined); };
-    const onVis = () => { if (document.visibilityState === "visible" && (!lock || lock.released)) ask(); };
-    ask();
-    document.addEventListener("visibilitychange", onVis);
-    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); if (lock) void lock.release().catch(() => undefined); };
-  }, []);
+  /* Bildschirm anlassen – sichtbar im Kopf, abschaltbar; nach dem Entsperren wird die Sperre neu angefordert */
+  const wake = useWakeLock(true);
 
   /* Zeitblock: n Stationen je Durchgang; k = laufendes Intervall (oder Cursor vor dem Start). In der Pause zeigt die Bühne schon die nächste Station. */
   const nSt = it.kind === "timed" ? Math.max(1, it.exIds.length) : 1;
@@ -470,6 +512,12 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     }
     const nw = { ...w, items: w.items.map((x, j) => (j === idx ? { ...sets, sets: list } : x)) };
     vibrate(40); sound(880, 90); setFlash((f) => f + 1);
+    if (!s.warm && s.kg != null && s.kg > 0 && reps > 0 && ex?.unit === "kg") {
+      const before = bestE1(sets.exId, sessions);
+      const today = sets.sets.reduce((b, q, j) => (j !== curSi && q.done && !q.warm && q.kg && q.reps ? Math.max(b, e1rm(q.kg, q.reps)) : b), 0);
+      if (before > 0 && e1rm(s.kg, reps) > Math.max(before, today) + 0.05) { setPr({ i: idx, si: curSi, kg: s.kg, reps }); vibrate([30, 40, 30, 40, 80]); say(t("Neue Bestleistung!")); }
+      else setPr(null);
+    } else setPr(null);
     const nextOpen = list.findIndex((x) => !x.done);
     const nextSet = nextOpen >= 0 ? list[nextOpen] : null;
     // Supersatz / Tri-Satz: kurz rüber zur nächsten Übung der Gruppe (A1 → A2 → A3 → A1 …), solange dort Sätze offen sind
@@ -671,6 +719,33 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const kgLabel = ex?.unit === "bw" ? t("Zusatzgewicht") : perHand(ex) ? t("Gewicht je Hand") : t("Gewicht");
   const working = !!tm && tm.left == null;
   const unit = ex?.unit;
+  const groupOf = (j: number) => { const x = w.items[j]; return x && x.kind === "sets" ? x.group?.[0] : undefined; };
+  const sameGroup = !!rest && rest.then != null && !!groupOf(idx) && groupOf(rest.then) === groupOf(idx);
+  const phase: PlayerPhase = rest ? (rest.then != null && rest.then !== idx ? "switch" : "rest")
+    : it.kind === "sets" ? (cur ? "set" : "done")
+    : it.kind === "timed" ? (!tm ? (blockDone ? "done" : "ready") : tm.left != null ? "paused" : tm.phase === "work" ? "work" : "rest")
+    : seg ? "work" : it.done ? "done" : "ready";
+  /* Takt-Musik / Vibration im Takt (beides optional): Zeitblöcke 88 Schläge/min, Sätze ruhiges Hebetempo ≈ 3 s je Wiederholung */
+  useTempoClock(phase === "work" || phase === "set", phase === "set" ? 3 : 1.36);
+  /* Phasenwelle: kurzer Vollbild-Farbschwung mit einem Wort, sobald sich die Phase ändert – unmissverständlich, auch aus 2 m */
+  const phaseKey = `${phase}:${idx}:${tm?.k ?? ""}:${rest?.then ?? ""}`;
+  const [wave, setWave] = useState<{ k: string; word: string; ph: PlayerPhase } | null>(null);
+  const lastPhase = useRef(phaseKey);
+  const waveTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (lastPhase.current === phaseKey) return;
+    const prev = lastPhase.current.split(":")[0];
+    lastPhase.current = phaseKey;
+    const setAgain = phase === "set" && (prev === "rest" || prev === "switch");
+    if (phase !== "work" && phase !== "rest" && phase !== "switch" && phase !== "done" && !setAgain) return;
+    const target = rest?.then != null ? rest.then : idx + 1;
+    const word = setAgain ? (cur?.warm ? t("Aufwärmen") : t("Satz {n}", { n: workNo(curSi) }))
+      : phase === "work" ? t("Los!") : phase === "rest" ? t("Pause") : phase === "done" ? t("Geschafft") : sameGroup ? t("Wechsel") : t("Block {n}", { n: target + 1 });
+    setWave({ k: phaseKey, word, ph: phase });
+    if (waveTimer.current != null) window.clearTimeout(waveTimer.current);
+    waveTimer.current = window.setTimeout(() => { waveTimer.current = null; setWave(null); }, 1150);
+  }, [phaseKey, phase, rest, idx, sameGroup, cur, curSi, workNo]);
+  useEffect(() => () => { if (waveTimer.current != null) window.clearTimeout(waveTimer.current); }, []);
 
   /* Text des Hauptknopfs */
   const act = (() => {
@@ -693,6 +768,10 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   /* Bühne: große Übungsdarstellung mit Namen darauf – das Wichtigste auf einen Blick, auch aus 2 m Entfernung */
   const multiW = w.items.some((x) => x.kind === "timed" && x.exIds.length > 1);
   const posLabel = multiW ? t("Block {a} von {b}", { a: idx + 1, b: w.items.length }) : t("Übung {a} von {b}", { a: idx + 1, b: w.items.length });
+  const posShort = multiW ? t("Block {a}/{b}", { a: idx + 1, b: w.items.length }) : t("Übung {a}/{b}", { a: idx + 1, b: w.items.length });
+  const phaseLabel = phase === "set" ? (cur?.warm ? t("Aufwärmsatz") : t("Satz {n} von {m}", { n: workNo(curSi), m: workTotal }))
+    : phase === "work" ? (it.kind === "station" ? t("Läuft") : t("Belastung")) : phase === "rest" ? t("Pause") : phase === "paused" ? t("Pausiert")
+    : phase === "done" ? t("Geschafft") : phase === "switch" ? (sameGroup ? t("Wechsel") : t("Blockwechsel")) : t("Bereit");
   /* Welche Seite ist gerade dran? Mobility: doppelte Intervalle; Intervall mit einseitiger Übung: Wechsel zur Hälfte; Sätze: links, dann rechts. */
   const half = timed ? timed.workSec / 2 : 0;
   const side: 0 | 1 | 2 = timed && ex
@@ -718,10 +797,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const canNextInBlock = inBlock && (amrap || kShow + 1 < (timed?.rounds ?? 0));
   const canPrev = idx > 0 || !!rest || (inBlock && (amrap ? cursor > 0 : kShow > 0));
   const meta = (
-    <div className="min-w-0">
-      {targetLine && <p className="text-sm text-foreground/80">{targetLine}</p>}
-      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        {sets && <button type="button" onClick={() => setSheet("busy")} data-tour="tr-busy" className="mv-press inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-sunken/70 px-3 text-xs font-medium"><Repeat className="size-3.5" aria-hidden="true" />{t("Belegt?")}</button>}
+    <div className={cn("min-w-0", !exNote && noteEdit == null && "hidden")}>
+      <div className="flex flex-wrap items-center gap-1.5">
         {ex && exNote && <button type="button" onClick={() => setNoteEdit(exNote)} className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 text-xs font-medium"><Pencil className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{exNote}</span></button>}
       </div>
       {ex && noteEdit != null && (
@@ -736,7 +813,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   );
 
   return createPortal(
-    <section className={cn("mv-train mv-player fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-background text-foreground", working && tm?.phase === "work" && "mv-player-work", working && tm?.phase === "rest" && "mv-player-rest")} aria-label={t("Workout läuft")}>
+    <section data-phase={phase} className={cn("mv-train mv-player fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-background text-foreground", working && tm?.phase === "work" && "mv-player-work", working && tm?.phase === "rest" && "mv-player-rest")} aria-label={t("Workout läuft")}>
       <PlayerKeys onMain={mainAction} onNext={() => step(1)} onPrev={() => step(-1)} />
       {/* Kopfzeile: nur Beenden, Stand, Ton und Ablauf */}
       <header className="relative z-10 shrink-0 px-3 pt-[calc(0.5rem+env(safe-area-inset-top))]" data-tour="tr-progress">
@@ -744,7 +821,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
         <div className="flex gap-1" aria-hidden="true">
           {w.items.map((x, k) => (
             <span key={k} className={cn("h-1.5 min-w-1.5 overflow-hidden rounded-full bg-track", k === idx && "ring-1 ring-primary/50")} style={{ flex: `${segSec[k]} 1 0px` }}>
-              <span className={cn("block h-full rounded-full bg-primary transition-[width] duration-500", k === idx && !itemDone(x) && "mv-pulse-soft")}
+              <span className={cn("block h-full rounded-full transition-[width] duration-500", k === idx ? "mv-seg-now" : "bg-primary", k === idx && !itemDone(x) && "mv-pulse-soft")}
                 style={{ width: itemDone(x) || k < idx ? "100%" : k === idx && x.kind === "sets" ? `${(x.sets.filter((s) => s.done).length / x.sets.length) * 100}%` : k === idx && tm && x.kind === "timed" ? `${((tm.k + (tm.phase === "rest" ? 1 : 0.5)) / x.rounds) * 100}%` : "0%" }} />
             </span>
           ))}
@@ -752,7 +829,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
         <div className="mt-1.5 flex items-center gap-1">
           <Button variant="ghost" size="icon" className="size-11" onClick={() => setConfirmEnd(true)} aria-label={t("Workout beenden")}><X aria-hidden="true" /></Button>
           <div className="min-w-0 flex-1 text-center">
-            <p className="text-sm font-semibold tabular-nums">{mmss(elapsed)} · {posLabel}</p>
+            <p className="truncate text-sm font-semibold tabular-nums"><span className="sr-only">{posLabel}</span><span aria-hidden="true">{posShort}</span><span className="mv-hide-xs font-normal text-foreground/65"> · {mmss(elapsed)}</span></p>
             {!online && <p className="mx-auto mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300" role="status"><WifiOff className="size-3" aria-hidden="true" />{t("Offline – dein Workout läuft weiter")}</p>}
           </div>
           {/* Ton im Training: Stimme und Töne als Symbole mit Zustand (gefüllt = an, durchgestrichen = aus) – ein Tipp schaltet */}
@@ -763,14 +840,16 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
               onMore={() => setSheet("audio")} className="gap-1" />
             {mic && <Button variant="ghost" size="icon" className={cn("size-10 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
           </div>
+          <WakeChip {...wake} />
           <Button variant="ghost" size="icon" className="size-11" onClick={() => setSheet("list")} aria-label={t("Ablauf anzeigen")}><List aria-hidden="true" /></Button>
         </div>
-        <SpotifyMini className="mx-auto mt-1 w-fit" />
+        <SpotifyMini className="mv-spotify-mini mx-auto mt-1 w-fit" />
       </header>
 
       {/* Inhalt: eine Übung, ein Satz – alles Weitere hinter „i“ */}
-      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        <div key={idx} className="mv-player-in mx-auto w-full max-w-xl space-y-3 pt-1">
+      <div className="mv-pl-body relative min-h-0 flex-1 overscroll-contain px-4 pb-2" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <div key={idx} className="mv-player-in mv-pl-grid mx-auto w-full pt-1">
+          <div className="mv-pl-stagecol">
           {/* Stationsleiste: schmal – nur Nummern, die aktuelle Übung mit Namen. Antippen springt dorthin. */}
           {timed && timed.exIds.length > 1 && (
             <div data-noswipe className="flex items-center gap-2">
@@ -802,63 +881,68 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
 
           {/* Bühne: große Übungsdarstellung */}
           {ex ? (
-            <div className={cn("relative w-full shrink-0", timed ? "h-[clamp(210px,42dvh,500px)]" : "h-[clamp(190px,34dvh,440px)]")} data-tour="tr-photo">
+            <div className="mv-pl-stage relative w-full" data-tour="tr-photo">
               <ExercisePhoto ex={ex} compact motion className="size-full rounded-3xl" />
+              <span className="mv-pl-tint" aria-hidden="true" />
               {side > 0 && <SideBadge side={side as 1 | 2} className="absolute left-3 top-3" />}
               {zone && <span className="absolute right-16 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-sm font-semibold text-white backdrop-blur" aria-label={t("Ziel-Puls {a} bis {b} Schläge pro Minute", { a: zone.lo, b: zone.hi })}><HeartPulse className="size-4 text-[#ff7a3d]" aria-hidden="true" />{zone.lo}–{zone.hi}</span>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-3xl bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 pb-3 pt-12 text-white">
                 {stageKicker && <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/85">{stageKicker}</p>}
                 <h1 className="text-2xl font-semibold leading-tight tracking-tight" aria-live="polite">{gName(ex)}</h1>
                 {stageSub && <p className="text-sm text-white/85">{stageSub}</p>}
+                {sets && targetLine && <p className="truncate text-sm text-white/85">{targetLine}</p>}
               </div>
               <Button variant="ghost" size="icon" className="absolute right-2 top-2 size-11 rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 hover:text-white" onClick={() => setSheet("more")} aria-label={t("Anleitung und Optionen")} data-tour="tr-more"><Info aria-hidden="true" /></Button>
             </div>
           ) : timed ? (
-            <div className="rounded-3xl border border-line bg-glass p-5">
+            <div className="mv-pl-stage rounded-3xl border border-line bg-glass p-5">
               <h1 className="text-2xl font-semibold leading-tight tracking-tight" aria-live="polite">{timed.title}</h1>
               {timed.note && <p className="mt-2 text-base leading-relaxed text-foreground/85">{timed.note}</p>}
             </div>
           ) : null}
-          {sets && meta}
+          </div>
+          <div className="mv-pl-panel">
 
-          {/* Sätze */}
-          {sets && (cur ? (
-            <div className={cn("space-y-2.5 rounded-3xl border border-primary/40 bg-primary/[0.06] p-3", flash && "mv-set-pop")} key={`cur-${curSi}`} data-tour="tr-sets">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-base font-semibold">{cur.warm ? t("Aufwärmsatz") : t("Satz {n} von {m}", { n: workNo(curSi), m: workTotal })}{cur.warm && <span className="text-sm font-normal text-foreground/70"> · {t("locker")}</span>}</p>
-                {lastSame && <button type="button" className="mv-press inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs text-foreground/75" data-noswipe
-                  onClick={() => { updSet(curSi, { kg: lastSame.kg, reps: lastSame.reps }); vibrate(10); }} aria-label={t("Werte vom letzten Mal übernehmen")}><History className="size-3.5" aria-hidden="true" />{t("Letztes Mal")} {lastSame.kg ?? "–"}×{lastSame.reps}</button>}
+          {/* Sätze: Phase + Satz, Gewicht | Wiederholungen nebeneinander, darunter die Satzleiste */}
+          {sets && editSi == null && (cur ? (
+            <div className={cn("mv-pl-card space-y-2 rounded-3xl border p-2.5", flash && "mv-set-pop")} key={`cur-${curSi}`} data-tour="tr-sets">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <PhaseChip phase={phase} label={phaseLabel} big />
+                <div className="ml-auto flex items-center gap-1">
+                  {lastSame && <button type="button" className="mv-press inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-background/40 px-2.5 text-xs text-foreground/80" data-noswipe
+                    onClick={() => { updSet(curSi, { kg: lastSame.kg, reps: lastSame.reps }); vibrate(10); }} aria-label={t("Werte vom letzten Mal übernehmen")}><History className="size-3.5" aria-hidden="true" />{lastSame.kg != null ? `${kgText(lastSame.kg)}×${lastSame.reps ?? "–"}` : `×${lastSame.reps ?? "–"}`}</button>}
+                  <button type="button" onClick={() => setSheet("busy")} data-tour="tr-busy" className="mv-press inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-background/40 px-2.5 text-xs font-medium" aria-label={t("Gerät belegt? Alternative wählen")}><Repeat className="size-3.5" aria-hidden="true" /><span className="mv-hide-xs">{t("Belegt?")}</span></button>
+                </div>
               </div>
-              <div className="space-y-2">
-                {(unit === "kg" || unit === "bw") && <BigStepper label={kgLabel} unit="kg" value={cur.kg} step={ex?.step || 2.5} onChange={(v) => updSet(curSi, { kg: v })} ghost={unit === "bw" ? 0 : null}
+              <div className={cn("grid gap-2", (unit === "kg" || unit === "bw") ? "grid-cols-2" : "grid-cols-1")}>
+                {(unit === "kg" || unit === "bw") && <BigStepper compact label={kgLabel} unit="kg" value={cur.kg} step={ex?.step || 2.5} onChange={(v) => updSet(curSi, { kg: v })} ghost={unit === "bw" ? 0 : null}
                   min={unit === "bw" ? -60 : 0} stepFn={loadKind(ex) ? (b, d) => stepLoad(b, d, ex, studio) : undefined} />}
-                <BigStepper label={unit === "sek" ? t("Sekunden") : unit === "m" ? t("Meter") : t("Wiederholungen")} unit={`${unit === "sek" ? "s" : unit === "m" ? "m" : t("Wdh.")}${exSide === "side" ? ` ${t("je Seite")}` : ""}`}
+                <BigStepper compact label={unit === "sek" ? t("Sekunden") : unit === "m" ? t("Meter") : t("Wdh.")} unit={`${unit === "sek" ? "s" : unit === "m" ? "m" : ""}${exSide === "side" ? ` ${t("je Seite")}` : ""}`}
                   value={cur.reps} ghost={repsGhost} step={unit === "m" ? 10 : unit === "sek" ? 5 : 1} onChange={(v) => updSet(curSi, { reps: v })} />
               </div>
               {fit != null ? (
-                <p className="flex items-start gap-1.5 text-xs leading-snug text-foreground/85" aria-live="polite">
-                  <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                  {t("Mit {kg} kg statt {p} kg: Ziel etwa {r} Wdh. – gleiche Anstrengung.", { kg: kgText(cur.kg), p: kgText(sets.suggestKg), r: fit })}
-                  <button type="button" className="ml-auto shrink-0 font-semibold text-primary underline-offset-2 hover:underline" data-noswipe onClick={() => { updSet(curSi, { kg: sets.suggestKg ?? null }); vibrate(10); }}>{t("Vorschlag")}: {kgText(sets.suggestKg)} kg</button>
+                <p className="flex items-center gap-1.5 text-xs leading-snug text-foreground/85" aria-live="polite">
+                  <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{t("Mit {kg} kg: Ziel etwa {r} Wdh.", { kg: kgText(cur.kg), r: fit })}</span>
+                  <button type="button" className="shrink-0 font-semibold text-primary underline-offset-2 hover:underline" data-noswipe onClick={() => { updSet(curSi, { kg: sets.suggestKg ?? null }); vibrate(10); }}>{t("Vorschlag")}: {kgText(sets.suggestKg)} kg</button>
                 </p>
-              ) : unit === "bw" && !cur.warm ? <p className="text-[11px] text-foreground/65">{t("Minus = Unterstützung (z. B. −20 kg an der Maschine)")}</p> : null}
+              ) : unit === "bw" && !cur.warm ? <p className="mv-pl-opt text-[11px] text-foreground/65">{t("Minus = Unterstützung (z. B. −20 kg an der Maschine)")}</p> : null}
             </div>
           ) : (
-            <div className="mv-set-pop rounded-3xl border border-primary/50 bg-primary/10 p-4 text-center">
-              <Trophy className="mx-auto size-8 text-primary" aria-hidden="true" />
-              <p className="mt-1 text-lg font-semibold">{t("Übung geschafft!")}</p>
-              {next && <p className="text-sm text-foreground/80">{t("Als Nächstes")}: {itemLabel(next)}</p>}
+            <div className="mv-set-pop rounded-3xl border p-3 text-center mv-pl-card">
+              <PhaseChip phase="done" label={t("Übung geschafft!")} big />
+              {next && <p className="mt-1.5 text-sm text-foreground/80">{t("Als Nächstes")}: {itemLabel(next)}</p>}
             </div>
           ))}
           {sets && (
-            <ol className="flex flex-wrap gap-1.5" aria-label={t("Sätze")}>
+            <ol className="mv-setbar flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t("Sätze")} data-noswipe>
               {sets.sets.map((s, si) => (
-                <li key={si}>
+                <li key={si} className="shrink-0">
                   <button type="button" onClick={() => { if (s.done) setEditSi(editSi === si ? null : si); }}
                     disabled={!s.done} aria-current={si === curSi ? "step" : undefined} aria-expanded={s.done ? editSi === si : undefined}
                     aria-label={s.done ? t("Satz {n} korrigieren", { n: workNo(si) }) : undefined}
-                    className={cn("flex min-w-[58px] flex-col items-center rounded-xl border px-2 py-1 text-xs tabular-nums",
-                      s.done ? (editSi === si ? "border-primary bg-primary/25 ring-2 ring-primary/40" : "border-primary/50 bg-primary/15") : si === curSi ? "border-primary bg-background ring-2 ring-primary/40" : "border-line bg-sunken text-foreground/60")}>
+                    className={cn("flex min-w-[54px] flex-col items-center rounded-xl border px-2 py-0.5 text-xs tabular-nums",
+                      s.done ? (editSi === si ? "border-primary bg-primary/25 ring-2 ring-primary/40" : "border-primary/50 bg-primary/15") : si === curSi ? "border-[var(--ph)] bg-background ring-2 ring-[color-mix(in_oklch,var(--ph)_45%,transparent)]" : "border-line bg-sunken text-foreground/60")}>
                     <span className="flex items-center gap-0.5 text-[10px] font-semibold uppercase">{s.warm ? "W" : `${t("Satz")} ${workNo(si)}`}{s.done && <Pencil className="size-2.5 opacity-70" aria-hidden="true" />}</span>
                     <span className="font-semibold">{s.done ? `${s.kg != null ? kgText(s.kg) : "–"}×${s.reps ?? "–"}` : s.kg ? `${kgText(s.kg)} kg` : "–"}</span>
                   </button>
@@ -866,6 +950,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
               ))}
             </ol>
           )}
+          {sets && meta}
           {/* Erledigten Satz korrigieren – bleibt erledigt, der aktuelle Satz bleibt der aktuelle */}
           {sets && editSi != null && sets.sets[editSi]?.done && (() => {
             const es = sets.sets[editSi];
@@ -884,23 +969,24 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
             );
           })()}
           {/* Danach: was nach dieser Übung kommt – damit man sich schon orientieren kann */}
-          {sets && next && <NextCard ex={itemEx(next)} title={itemLabel(next)} sub={itemDetail(next)} label={t("Danach")} />}
+          {sets && next && <NextCard slim className="mv-pl-opt" ex={itemEx(next)} title={itemLabel(next)} sub={itemDetail(next)} label={t("Danach")} />}
 
           {/* Zeitblock: große Uhr, Fortschritt des Intervalls, was danach kommt */}
           {timed && (
-            <div className="space-y-2" data-tour="tr-sets">
+            <div className="mv-pl-card space-y-2 rounded-3xl border p-3" data-tour="tr-sets">
               <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0">
-                  <p className={cn("text-xs font-bold uppercase tracking-[0.2em]", tm?.phase === "rest" ? "text-foreground/75" : "text-primary")}>{!tm ? (blockDone ? t("geschafft") : t("bereit")) : tm.left != null ? t("pausiert") : tm.phase === "work" ? t("Belastung") : t("Pause")}</p>
-                  <p className="text-7xl font-semibold leading-none tracking-tight tabular-nums">{mmss(tm ? tmLeft : timed.workSec)}</p>
+                  <PhaseChip phase={phase} label={phaseLabel} big />
+                  <p className="mv-pl-clock mt-1 font-semibold leading-none tracking-tight tabular-nums">{mmss(tm ? tmLeft : timed.workSec)}</p>
                 </div>
                 {!amrap && timed.rounds > 1 && nSt === 1 && <p className="pb-1 text-right text-sm tabular-nums text-foreground/80">{t("Runde {a}/{b}", { a: (tm?.k ?? 0) + 1, b: timed.rounds })}</p>}
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-track" aria-hidden="true"><span className={cn("block h-full rounded-full transition-[width] duration-200", tm?.phase === "rest" ? "bg-foreground/50" : "bg-primary")} style={{ width: `${tmPct}%` }} /></div>
-              {afterLabel && !(blockDone && !tm) && <NextCard ex={afterEx} title={afterLabel} sub={afterSub} label={tm?.phase === "rest" ? t("Danach") : t("Als Nächstes")} strong />}
-              {amrap && <p className="text-sm text-foreground/80">{t("Nach jeder Übung auf „Weiter“ (›) tippen – Kineo zählt die Runden mit.")}</p>}
-              {!tm && !blockDone && timed.note && ex && <p className="text-sm leading-snug text-foreground/75">{timed.note}</p>}
-              {timed.mob && ex && tm && <p className="text-sm leading-snug text-foreground/80">{gCue(ex)}</p>}
+              <div className="h-2 overflow-hidden rounded-full bg-track" aria-hidden="true"><span className="block h-full rounded-full bg-[var(--ph)] transition-[width] duration-200" style={{ width: `${tmPct}%` }} /></div>
+              {afterLabel && !(blockDone && !tm) && <NextCard slim ex={afterEx} title={afterLabel} sub={afterSub} label={tm?.phase === "rest" ? t("Danach") : t("Als Nächstes")} strong />}
+              {blockDone && !tm && next && <NextCard slim ex={itemEx(next)} title={itemLabel(next)} sub={itemDetail(next)} label={t("Als Nächstes")} strong />}
+              {amrap && <p className="mv-pl-opt text-sm text-foreground/80">{t("Nach jeder Übung auf „Weiter“ (›) tippen – Kineo zählt die Runden mit.")}</p>}
+              {!tm && !blockDone && timed.note && ex && <p className="mv-pl-opt line-clamp-3 text-sm leading-snug text-foreground/75">{timed.note}</p>}
+              {timed.mob && ex && tm && <p className="mv-pl-opt line-clamp-2 text-sm leading-snug text-foreground/80">{gCue(ex)}</p>}
             </div>
           )}
 
@@ -911,9 +997,11 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                 <li className="rounded-2xl border border-line bg-sunken p-3"><p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">1 · {t("Laufen")}</p><p className="text-2xl font-semibold tabular-nums">{it.runM} m</p></li>
                 <li className="rounded-2xl border border-primary/40 bg-primary/10 p-3"><p className="truncate text-[11px] font-semibold uppercase tracking-wider text-foreground/65">2 · {gName(ex)}</p><p className="text-2xl font-semibold tabular-nums">{it.amount} {it.unit}</p>{it.load && <p className="text-xs">{it.load}</p>}</li>
               </ol>
-              <p className="text-center text-6xl font-semibold tabular-nums" aria-live="off">{seg ? mmss((now - seg) / 1000) : it.splitSec ? mmss(it.splitSec) : "0:00"}</p>
+              <div className="flex justify-center"><PhaseChip phase={phase} label={phaseLabel} big /></div>
+              <p className="mv-pl-clock text-center font-semibold tabular-nums" aria-live="off">{seg ? mmss((now - seg) / 1000) : it.splitSec ? mmss(it.splitSec) : "0:00"}</p>
             </div>
           )}
+          </div>
         </div>
 
         {/* 3-2-1 */}
@@ -926,7 +1014,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
       </div>
 
       {/* Hauptaktion im Daumenbereich – immer sichtbar */}
-      <footer className="relative z-10 shrink-0 border-t border-line bg-background/95 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2.5 backdrop-blur">
+      <footer className="mv-pl-foot relative z-10 shrink-0 border-t border-line bg-background/95 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2.5 backdrop-blur">
         <div className="mx-auto flex max-w-xl items-center gap-2">
           <Button variant="outline" size="icon" className="size-14 shrink-0 rounded-2xl" onClick={() => step(-1)} disabled={!canPrev} aria-label={inBlock ? t("Vorige Übung im Block") : t("Vorige Übung")}><ChevronLeft className="size-6" aria-hidden="true" /></Button>
           <button type="button" onClick={mainAction} data-tour="tr-done"
@@ -940,20 +1028,22 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
 
       {/* Satzpause als Vollbild: Uhr, groß was als Nächstes kommt, kurz nachtragen, großer Weiter-Knopf unten */}
       {rest && (
-        <div role="timer" aria-live="polite" className="mv-rest-in absolute inset-0 z-20 flex flex-col bg-background/95 px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-xl">
-          <span className="pointer-events-none absolute left-1/2 top-1/4 size-[70vmin] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary opacity-20 blur-[80px]" aria-hidden="true" />
+        <div role="timer" aria-live="off" className="mv-rest-in mv-rest-sheet absolute inset-0 z-20 flex flex-col px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <span className="mv-rest-glow pointer-events-none absolute left-1/2 top-1/4 size-[70vmin] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-30 blur-[80px]" aria-hidden="true" />
           <div className="relative -mx-2 -mt-2 flex shrink-0 items-center justify-between">
             <Button variant="ghost" size="icon" className="size-11" onClick={() => setConfirmEnd(true)} aria-label={t("Workout beenden")}><X aria-hidden="true" /></Button>
-            <span className="text-xs font-medium tabular-nums text-foreground/70">{mmss(elapsed)} · {posLabel}</span>
+            <span className="text-xs font-medium tabular-nums text-foreground/70">{posShort} · {mmss(elapsed)}</span>
             <span className="size-11" aria-hidden="true" />
           </div>
           <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="mx-auto flex min-h-full w-full max-w-sm flex-col items-center justify-center gap-3 py-2">
-              <p className="shrink-0 text-sm font-bold uppercase tracking-[0.24em] text-primary">{rest.then != null && rest.then !== idx ? t("Wechsel") : t("Satzpause")}</p>
+            <div className="mv-rest-col mx-auto flex min-h-full w-full max-w-sm flex-col items-center justify-center gap-3 py-2">
+              <span className="sr-only" role="status">{phase === "switch" ? phaseLabel : t("Satzpause")}</span>
+              <PhaseChip phase={phase} label={phase === "switch" ? phaseLabel : t("Satzpause")} big className="shrink-0" />
+              {phase === "switch" && !sameGroup && rest.then != null && <BlockRoute items={w.items} next={rest.then} />}
               {/* Uhr mit −15/+15 links und rechts – nichts kann sich überlappen */}
-              <div className="flex w-full shrink-0 items-center justify-center gap-3">
+              <div className="mv-rest-ring flex w-full shrink-0 items-center justify-center gap-3">
                 <Button variant="outline" className="h-12 w-14 shrink-0 rounded-xl px-0 text-sm" aria-label={t("Pause 15 Sekunden kürzer")} onClick={() => setRest({ ...rest, until: Math.max(Date.now() + 3000, rest.until - 15_000) })}>−15</Button>
-                <div className="shrink-0">
+                <div className="mv-ring-ph shrink-0">
                   <RingTimer left={Math.max(0, restLeft)} total={rest.total} size={ringSize}>
                     <span className="block font-semibold leading-none tabular-nums" style={{ fontSize: Math.round(ringSize * 0.27) }}>{mmss(restLeft)}</span>
                   </RingTimer>
@@ -967,8 +1057,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                 const tSide = tex ? sideMode(tex.id) : null;
                 const line = ns ? `${ns.warm ? t("Aufwärmsatz") : t("Satz {n}", { n: target && target.kind === "sets" ? target.sets.filter((x, j) => !x.warm && j <= target.sets.indexOf(ns)).length : 1 })}${ns.kg ? ` · ${kgText(ns.kg)} kg` : ""}${target && target.kind === "sets" ? ` · ${target.lo}–${target.hi} ${t("Wdh.")}` : ""}` : target ? itemDetail(target) : "";
                 return target ? (
-                  <div className="w-full shrink-0 overflow-hidden rounded-3xl border border-primary/40 bg-glass">
-                    <div className="relative h-[clamp(120px,22dvh,220px)] w-full">
+                  <div className="mv-rest-next w-full shrink-0 overflow-hidden rounded-3xl border border-[color-mix(in_oklch,var(--ph)_45%,transparent)] bg-glass">
+                    <div className="mv-rest-photo relative h-[clamp(84px,17svh,220px)] w-full">
                       {tex ? <ExercisePhoto ex={tex} compact className="size-full" /> : <span className="block size-full bg-sunken" />}
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent px-3 pb-2.5 pt-10 text-white">
                         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/80">{t("Als Nächstes")}</p>
@@ -994,8 +1084,15 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                 if (!d || !ds || !item || item.kind !== "sets") return null;
                 const dUnit = gById(item.exId)?.unit;
                 const r = ds.reps ?? 0;
+                const isPr = !!pr && pr.i === d.i && pr.si === d.si;
                 return (
-                  <div className="w-full shrink-0 rounded-2xl border border-line bg-glass p-3" data-noswipe>
+                  <div className={cn("w-full shrink-0 rounded-2xl border border-line bg-glass p-3", isPr && "mv-pr-card")} data-noswipe>
+                    {isPr && (
+                      <p className="mv-pr relative mb-2 flex items-center justify-center gap-2 rounded-xl px-3 py-1.5 text-sm font-bold" role="status">
+                        <span className="mv-pr-burst" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} style={{ ["--a" as string]: `${k * 36}deg` }} />)}</span>
+                        <Trophy className="size-4" aria-hidden="true" />{t("Neue Bestleistung")} · {kgText(pr.kg)} kg × {pr.reps}
+                      </p>
+                    )}
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-sm"><span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Gerade geschafft")}: </span>{ds.kg != null ? `${kgText(ds.kg)} kg × ` : ""}<span className="text-lg font-semibold tabular-nums">{r}</span> {dUnit === "sek" ? "s" : dUnit === "m" ? "m" : t("Wdh.")}</span>
                       <Button variant="outline" size="icon" className="size-10 rounded-xl" aria-label={t("Eine Wiederholung weniger")} disabled={r <= 0} onClick={() => reviseDone({ reps: Math.max(0, r - 1) })}><Minus aria-hidden="true" /></Button>
@@ -1009,16 +1106,19 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                             className={cn("mv-press h-10 flex-1 rounded-lg border text-sm font-semibold tabular-nums", ds.rir === v ? "border-primary bg-primary text-primary-foreground" : "border-line bg-background/50")}>{v === 4 ? "4+" : v}</button>
                         ))}
                       </div>
-                      <p className="mt-1 text-[11px] leading-snug text-foreground/60">{t("0 = ging gar nichts mehr. Optional – hilft dem Coach, das nächste Gewicht genau zu wählen.")}</p>
+                      <p className="mv-pl-opt mt-1 text-[11px] leading-snug text-foreground/60">{t("0 = ging gar nichts mehr. Optional – hilft dem Coach, das nächste Gewicht genau zu wählen.")}</p>
                     </div>
                   </div>
                 );
               })()}
             </div>
           </div>
-          <Button className="relative mx-auto mt-3 h-16 w-full max-w-sm shrink-0 rounded-2xl text-lg" onClick={() => setRest({ ...rest, until: Date.now() })}><SkipForward aria-hidden="true" />{t("Pause überspringen")}</Button>
+          <Button className="mv-rest-skip relative mx-auto mt-3 h-16 w-full max-w-sm shrink-0 rounded-2xl text-lg" onClick={() => setRest({ ...rest, until: Date.now() })}><SkipForward aria-hidden="true" />{phase === "switch" ? (sameGroup ? t("Weiter zur nächsten Übung") : t("Weiter zum nächsten Block")) : t("Pause überspringen")}</Button>
         </div>
       )}
+
+      {/* Phasenwelle */}
+      {wave && <div key={wave.k} className="mv-ph-wave" data-ph={wave.ph} aria-hidden="true"><span>{wave.word}</span></div>}
 
       {/* Ton & Stimme */}
       <Sheet open={sheet === "audio"} onClose={() => setSheet(null)} title={t("Ton & Stimme")}>

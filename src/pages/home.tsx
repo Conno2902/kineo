@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   Activity, AlertTriangle, Award, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
-  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House,
+  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House, Wind,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -24,7 +24,9 @@ import { VoiceSettings } from "@/components/training/voice-settings";
 import { personOf } from "@/lib/person";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useNarrow } from "@/hooks/use-narrow";
-import { detectDevice } from "@/lib/device";
+import { detectDevice, setFxPref } from "@/lib/device";
+import { setVoiceFocusPrefs } from "@/lib/duck";
+import { spNudgeVolume, spPause, spPlay } from "@/lib/spotify";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { B_MOTTOS, S_MOTTOS, bueroForcesDark, useAppearance } from "@/lib/appearance";
 import atriumBg from "@/assets/motto/atrium.webp";
@@ -52,6 +54,10 @@ import type { InvitePlan } from "@/lib/break-invite";
 import { buzz, clearStartParams, pauseLink, readNudge, readStartParams, sendTeamsPing, snooze as writeSnooze, snoozedUntil, writeNudge, type NudgeCfg } from "@/lib/nudge";
 import { playNudge, playSignal, playSwitch, unlockSound } from "@/lib/splash-sound";
 import { DayRings } from "@/components/day-rings";
+import { buildYearDays } from "@/lib/year-days";
+import { useWakeLock } from "@/lib/wake-lock";
+import { tempoBegin, tempoEnd, tempoRep, useTempoPrefs } from "@/lib/tempo";
+import { WakeChip } from "@/components/wake-chip";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { requestStudio, type StudioRequest } from "@/lib/assistant-bridge";
 import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
@@ -92,7 +98,7 @@ import { inviteHtml, inviteLocation, inviteSubject } from "@/lib/break-invite";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
 import { IS_WEB } from "@/lib/platform";
 import { completeWebLogin, renewWebLogin, renewWebLoginIfDue, webAccount, webReauthNeeded, webSignOut, webSignedIn, webTokenUsable } from "@/lib/web-account";
-import { LegalDialog, OwnerGuard, SYNC_AFTER_LOGIN, WebCareBanner, WebConnectDialog, WebWelcome } from "@/components/web-edition";
+import { LegalDialog, markWebWelcomed, OwnerGuard, SYNC_AFTER_LOGIN, WebCareBanner, WebConnectDialog, WebWelcome, WebWelcomeInline } from "@/components/web-edition";
 import { applySettings, lastBackup, parseBackup, saveBackup, storageProtected } from "@/lib/web-care";
 import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
@@ -106,6 +112,7 @@ import {
   AREA_GROUPS, EXERCISES, buildCustomRoutine, itemSecs, type Pos, REGION_LABEL, TAG_LABEL, alternative, shiftItem, fmt, generate, hardExclusion,
   type Equip, type Exercise, type GenInput, type Item, type PosMode, type Region, type Routine, type Tag,
 } from "@/data/movelet";
+const YearLandscape = lazy(() => retryImport(() => import("@/components/year-landscape")));
 
 /* ───────────── Lokale Speicherung (Privacy by Default: nichts verlässt das Gerät) ───────────── */
 
@@ -326,7 +333,10 @@ const OFFICE_PHOTOS = import.meta.glob("../assets/office/*.webp", { eager: true,
 const officePhoto = (id: string, b = false) => OFFICE_PHOTOS[`../assets/office/${id.toLowerCase().replace("ex-", "ox-")}${b ? "-b" : ""}.webp`];
 /** Ohne Foto: Standbild der 3D-Figur (Endposition) als Vorschaubild in Listen – die Bühne zeigt dann die bewegte 3D-Figur. */
 const OFFICE_RENDERS = import.meta.glob("../assets/office3d/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-const officeThumb = (id: string) => officePhoto(id) ?? OFFICE_RENDERS[`../assets/office3d/${id.toLowerCase().replace("ex-", "ox-")}-b.webp`] ?? OFFICE_RENDERS[`../assets/office3d/${id.toLowerCase().replace("ex-", "ox-")}.webp`];
+const OFFICE_RENDERS_P = import.meta.glob("../assets/office3d-p/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+// Premium-Standbild (Figur ohne Gesicht), sofern Einstellung „3D-Figur“ ≠ Klassisch (wie figLook() in @/lib/figure), sonst klassisch
+const officeRender = (f: string) => { let p = true; try { p = localStorage.getItem("kineo:figLook") !== "klassisch"; } catch { /* Standard */ } return (p ? OFFICE_RENDERS_P[`../assets/office3d-p/${f}`] : undefined) ?? OFFICE_RENDERS[`../assets/office3d/${f}`]; };
+const officeThumb = (id: string) => { const f = id.toLowerCase().replace("ex-", "ox-"); return officePhoto(id) ?? officeRender(`${f}-b.webp`) ?? officeRender(`${f}.webp`); };
 const STAGE_KEY = "kineo:stageMode";
 type StageMode = "foto" | "3d";
 const readStageMode = (): StageMode => { try { return localStorage.getItem(STAGE_KEY) === "3d" ? "3d" : "foto"; } catch { return "foto"; } };
@@ -465,25 +475,29 @@ function BodyMap({ secs, title, onPick }: { secs: Partial<Record<Region, number>
 /* ───────────── Onboarding ───────────── */
 
 function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile, tryNow: boolean) => void }) {
+  /* Erster Start in drei Schritten: Begrüßung (Splash) → Willkommen & Sicherheit → Deine Bedingungen → erste Pause.
+     Rechtliche Hinweise bleiben vollständig, nur zusammengelegt; die Tour wird danach nur angeboten. */
   const [step, setStep] = useState(0);
   const [p, setP] = useState<Profile>(initial);
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const headRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headRef.current?.focus(); }, [step]);
-  const preview = EXERCISES.find((e) => e.id === (step === 0 ? "EX-017" : step === 1 ? "EX-004" : "EX-042"))!;
+  const preview = EXERCISES.find((e) => e.id === (step === 0 ? "EX-017" : "EX-004"))!;
+  const avoidN = p.exclusions.length;
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:py-14">
       <div className="flex flex-col">
-        <div className="mb-8 flex items-center gap-3"><BrandMark className="size-11" /><BrandWordmark /></div>
-        <ol className="mb-8 flex gap-2" aria-label={tr("Fortschritt")}>
-          {[tr("Sicherheit"), tr("Deine Bedingungen"), tr("Vermeiden")].map((s, k) => (
-            <li key={s} aria-current={k === step ? "step" : undefined} className={cn("h-1 flex-1 rounded-full transition-colors", k <= step ? "bg-primary shadow-[0_0_12px_var(--primary)]" : "bg-track")}>
-              <span className="sr-only">{s}</span>
+        <div className="mb-6 flex items-center gap-3"><BrandMark className="size-11" /><BrandWordmark /></div>
+        <ol className="mb-6 flex items-center gap-2 text-xs font-medium text-foreground/70" aria-label={tr("Fortschritt")}>
+          {[tr("Willkommen"), tr("Deine Bedingungen")].map((s, k) => (
+            <li key={s} aria-current={k === step ? "step" : undefined} className="flex flex-1 flex-col gap-1.5">
+              <span className={cn("h-1 rounded-full transition-colors", k <= step ? "bg-primary shadow-[0_0_12px_var(--primary)]" : "bg-track")} aria-hidden="true" />
+              <span className={cn(k === step && "text-foreground")}>{k + 1}. {s}</span>
             </li>
           ))}
         </ol>
         {step === 0 && (
-          <section className="space-y-6">
+          <section className="space-y-5">
             <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none md:text-4xl">{tr("Bewegungspausen, die in deinen Arbeitstag passen")}</h1>
             <Panel className="p-5 text-[15px] leading-relaxed">
               <p className="mb-3 flex items-center gap-2 font-medium"><Info className="size-4 text-primary" aria-hidden="true" />{tr("Bevor du startest")}</p>
@@ -491,12 +505,14 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
               <p className="mt-2">{tr("Starte keine Bewegungspause bei akuten Schmerzen, Fieber, frischen Verletzungen oder wenn dir ärztlich von Bewegung abgeraten wurde.")}</p>
               <p className="mt-2">{tr("Brich sofort ab bei Schmerz, Schwindel, Atemnot, Druck in der Brust, Taubheit oder Kribbeln. Lass anhaltende Beschwerden ärztlich abklären.")}</p>
             </Panel>
-            <Button size="lg" className="h-12 px-6 text-base" onClick={() => setStep(1)}>{tr("Verstanden")}</Button>
+            <WebWelcomeInline />
+            <Button size="lg" className="mv-cta h-12 px-6 text-base" onClick={() => { markWebWelcomed(); setStep(1); }}><span className="mv-shine" aria-hidden="true" />{tr("Verstanden – weiter")}<ChevronRight aria-hidden="true" /></Button>
           </section>
         )}
         {step === 1 && (
-          <section className="space-y-6">
+          <section className="space-y-5">
             <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{tr("Wo und womit bewegst du dich?")}</h1>
+            <p className="-mt-2 text-sm text-foreground/75">{tr("Ein Blick genügt – alles ist vorausgefüllt und jederzeit unter Profil änderbar.")}</p>
             <Segmented label={tr("Meistens im")} value={p.posMode} onChange={(v) => setP({ ...p, posMode: v })}
               options={(["sitzen", "stehen", "gemischt"] as PosMode[]).map((m) => ({ value: m, label: tr(POS_LABEL[m]) }))} />
             <ToggleGroupField label={tr("Griffbereit")}>
@@ -508,31 +524,30 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
             </div>
             <Segmented label={tr("Bewegungserfahrung")} value={p.experience} onChange={(v) => setP({ ...p, experience: v })}
               options={([1, 2, 3] as const).map((x) => ({ value: x, label: tr(["Wenig", "Mittel", "Viel"][x - 1]) }))} />
-            <div className="flex gap-2">
-              <Button variant="outline" size="lg" onClick={() => setStep(0)}>{tr("Zurück")}</Button>
-              <Button size="lg" onClick={() => setStep(2)}>{tr("Weiter")}</Button>
-            </div>
-          </section>
-        )}
-        {step === 2 && (
-          <section className="space-y-6">
-            <h1 ref={headRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{tr("Gibt es Bewegungen, die du vermeiden möchtest?")}</h1>
-            <ToggleGroupField label={tr("Freiwillig, jederzeit änderbar")}>
-              {ALL_TAGS.map((t) => <Toggle key={t} pressed={p.exclusions.includes(t)} onClick={() => setP({ ...p, exclusions: toggle(p.exclusions, t) })}>{tagLabel(t)}</Toggle>)}
-            </ToggleGroupField>
-            <div className="flex items-center gap-3">
-              <Switch id="floor" checked={p.floorOk} disabled={p.exclusions.includes("kein_boden")} onCheckedChange={(v) => setP({ ...p, floorOk: v })} />
-              <Label htmlFor="floor">{tr("Bodenübungen auf der Matte sind für mich in Ordnung")}</Label>
-            </div>
+            <details className="mv-reach group rounded-2xl border border-line p-3.5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+                <span>{tr("Bewegungen vermeiden (freiwillig)")}</span>
+                <span className="text-xs text-foreground/70">{avoidN ? tn(avoidN, "{n} gewählt", "{n} gewählt", { n: avoidN }) : tr("keine")}</span>
+              </summary>
+              <div className="mt-3 space-y-4">
+                <ToggleGroupField label={tr("Freiwillig, jederzeit änderbar")}>
+                  {ALL_TAGS.map((tg) => <Toggle key={tg} pressed={p.exclusions.includes(tg)} onClick={() => setP({ ...p, exclusions: toggle(p.exclusions, tg) })}>{tagLabel(tg)}</Toggle>)}
+                </ToggleGroupField>
+                <div className="flex items-center gap-3">
+                  <Switch id="floor" checked={p.floorOk} disabled={p.exclusions.includes("kein_boden")} onCheckedChange={(v) => setP({ ...p, floorOk: v })} />
+                  <Label htmlFor="floor">{tr("Bodenübungen auf der Matte sind für mich in Ordnung")}</Label>
+                </div>
+              </div>
+            </details>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="lg" onClick={() => setStep(1)}>{tr("Zurück")}</Button>
-              <Button size="lg" onClick={() => onDone(p, true)}><Play aria-hidden="true" />{tr("3-Minuten-Pause starten")}</Button>
+              <Button variant="outline" size="lg" onClick={() => setStep(0)}>{tr("Zurück")}</Button>
+              <Button size="lg" className="mv-cta" onClick={() => onDone(p, true)}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("3-Minuten-Pause starten")}</Button>
               <Button variant="ghost" size="lg" onClick={() => onDone(p, false)}>{tr("Später")}</Button>
             </div>
           </section>
         )}
       </div>
-      <Stage ex={preview} seated={false} className="min-h-[420px] lg:min-h-[620px]" />
+      <Stage ex={preview} seated={false} className="min-h-[360px] lg:min-h-[620px]" />
     </div>
   );
 }
@@ -573,15 +588,11 @@ function Player({
   const [sheetAudio, setSheetAudio] = useState(false);
   const [reps, setReps] = useState(0);
   const mobile = useIsMobile();
+  const [vhP, setVhP] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
+  useEffect(() => { const f = () => setVhP(window.innerHeight); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const stageRef = useRef<HTMLDivElement>(null);
-  /* Bildschirm bleibt während der Routine an (v. a. auf dem Smartphone) */
-  useEffect(() => {
-    const wl = (navigator as unknown as { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
-    if (!wl || !running) return;
-    let lock: { release: () => Promise<void> } | null = null; let alive = true;
-    wl.request("screen").then((l) => { if (alive) lock = l; else void l.release(); }).catch(() => undefined);
-    return () => { alive = false; if (lock) void lock.release().catch(() => undefined); };
-  }, [running]);
+  /* Bildschirm bleibt während der Routine an (v. a. auf dem Smartphone) – sichtbar und abschaltbar */
+  const wake = useWakeLock(running);
   const [fs, setFs] = useState(false);
   useEffect(() => {
     const el = stageRef.current; if (!el) return;
@@ -653,6 +664,11 @@ function Player({
   /* Coach: Ansagen beim Start jeder Phase, Signaltöne im Countdown, Seitenwechsel zur Halbzeit */
   const info = clipInfo(item.ex.id);
   useEffect(() => { setReps(0); }, [idx, item.ex.id]);
+  /* Takt-Musik und Vibration je Wiederholung (beides optional, Profil › Musik & Ansagen) */
+  const tempoP = useTempoPrefs();
+  const tempoLive = running && phase === "work" && (tempoP.music || tempoP.haptic);
+  useEffect(() => { if (!tempoLive) return; tempoBegin(false); tempoRep(); return () => tempoEnd(); }, [tempoLive, idx]);
+  const onRep = useCallback((n: number) => { setReps(n); if (tempoLive) tempoRep(); }, [tempoLive]);
   const lastItem = idx === r.items.length - 1 && r.items.length > 1;
   const posText = seatedFor(item.ex, posMode, item.pos) ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen");
   const equipText = item.ex.req.length ? item.ex.req.map((q) => equipLabel(q)).join(", ") : "";
@@ -808,8 +824,10 @@ function Player({
   const total = r.totalSecs;
   const seated = seatedFor(item.ex, posMode, item.pos);
   const phaseTotal = phase === "work" ? item.secs : item.transition;
+  /* Ring passt sich der Höhe an – alles bleibt ohne Scrollen sichtbar */
+  const ringSize = Math.round(Math.max(120, Math.min(210, vhP * 0.26)));
   return (
-    <div ref={rootRef} tabIndex={-1} {...scope.bindings} className="flex h-[100dvh] flex-col outline-none lg:h-auto lg:min-h-dvh" aria-label={tr("Pausen-Player")}>
+    <div ref={rootRef} tabIndex={-1} {...scope.bindings} data-phase={phase === "transition" ? "switch" : running ? "work" : "paused"} className="mv-bplayer flex h-[100dvh] flex-col outline-none" aria-label={tr("Pausen-Player")}>
       {/* Kopfleiste */}
       <header className="flex items-center gap-3 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:gap-4 md:px-6 md:pt-4">
         <Button variant="ghost" className="h-11 px-2.5 md:px-4" onClick={() => onFinish(r, false)} aria-keyshortcuts="Escape" aria-label={tr("Beenden")}><X aria-hidden="true" /><span className="hidden md:inline">{tr("Beenden")}</span></Button>
@@ -827,6 +845,7 @@ function Player({
         </div>
         <span className="hidden text-sm tabular-nums text-foreground/85 sm:inline">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
         <AudioToggles iconOnly voice={voiceOn} onVoice={toggleVoice} voiceDisabled={!speechSupported()} sound={soundOn} onSound={toggleSound} onMore={mobile ? undefined : () => setSheetAudio(true)} className="gap-1" />
+        <WakeChip {...wake} />
         <Button variant="outline" size="icon-lg" className="hidden size-11 md:inline-flex" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
           {fs ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
         </Button>
@@ -843,7 +862,7 @@ function Player({
           </div>
           <div className="h-1 overflow-hidden rounded-full bg-track"><div className="h-full bg-primary" style={{ width: `${Math.min(100, (Math.max(0, elapsed) / total) * 100)}%` }} /></div>
           <div className="relative min-h-0 flex-1">
-            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={setReps} compact />
+            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} compact />
           </div>
           <p className="line-clamp-2 text-sm">{exCue(item.ex)}</p>
           <div className="flex items-center justify-center gap-2">
@@ -856,8 +875,8 @@ function Player({
         pipWin.document.body,
       )}
 
-      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-3 md:overflow-visible md:p-6 lg:content-stretch lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div ref={stageRef} className="mv-fs dark relative min-h-[50dvh] text-foreground md:min-h-[48vh] lg:min-h-0">
+      <div className="mv-bp-grid min-h-0 flex-1 gap-3 p-3 md:gap-4 md:p-5">
+        <div ref={stageRef} className="mv-fs mv-bp-stage dark relative text-foreground">
           {fs && (
             <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line-strong bg-black/50 px-3 py-2 backdrop-blur">
               <span className="px-2 text-2xl font-semibold tabular-nums">{fmt(Math.max(0, left))}</span>
@@ -876,7 +895,7 @@ function Player({
               </div>
             </div>
           ) : (
-            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={setReps} />
+            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} />
           )}
           <div className="mv-stage-scrim pointer-events-none absolute inset-x-0 top-0 h-28 rounded-t-2xl md:h-32" aria-hidden="true" />
           <div className="pointer-events-none absolute left-4 top-3.5 max-w-[78%] md:top-4 md:max-w-[70%]">
@@ -892,9 +911,9 @@ function Player({
           {intro && !pipWin && <StartCountdown onDone={() => setIntro(false)} />}
           {!intro && !pipWin && item.ex.id === "EX-042" && phase === "work" && !still && <BreathOrb running={running} />}
           {phase === "transition" && (
-            <div className="absolute inset-0 grid place-items-center rounded-2xl bg-black/55 backdrop-blur-sm">
+            <div className="mv-bp-trans absolute inset-0 grid place-items-center rounded-2xl backdrop-blur-sm">
               <div className="text-center">
-                <Eyebrow>{tr("Gleich geht es weiter mit")}</Eyebrow>
+                <span className="mv-ph-chip mv-ph-chip-big" data-ph="rest"><Wind aria-hidden="true" />{tr("Gleich geht es weiter mit")}</span>
                 <p className="mt-2 text-3xl font-semibold">{exName(item.ex)}</p>
                 <p className="mt-2 text-sm">{seated ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen")}{item.ex.req.length ? ` · ${item.ex.req.map((q) => equipLabel(q)).join(", ")}` : ""}</p>
               </div>
@@ -902,38 +921,39 @@ function Player({
           )}
         </div>
 
-        <Panel as="aside" className="flex flex-col p-5" aria-label={tr("Anleitung und Steuerung")}
+        <Panel as="aside" className="mv-bp-panel flex min-h-0 flex-col p-4 md:p-5" aria-label={tr("Anleitung und Steuerung")}
           onTouchStart={(e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; }}
           onTouchEnd={(e) => {
             const s0 = touch.current; touch.current = null; if (!s0) return;
             const t = e.changedTouches[0]; const dx = t.clientX - s0.x, dy = t.clientY - s0.y;
             if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) goto(dx < 0 ? idx + 1 : idx - 1);
           }}>
-          <div className={cn("justify-center", mobile ? "hidden" : "flex")}>
-            <RingTimer left={Math.max(0, left)} total={phaseTotal} size={210}>
-              <span aria-hidden="true" className="block text-5xl font-semibold tabular-nums tracking-tight">{fmt(Math.max(0, left))}</span>
+          <div className={cn("mv-bp-ring justify-center", mobile ? "hidden" : "flex")}>
+            <RingTimer left={Math.max(0, left)} total={phaseTotal} size={ringSize}>
+              <span aria-hidden="true" className="block font-semibold tabular-nums tracking-tight" style={{ fontSize: Math.round(ringSize * 0.23) }}>{fmt(Math.max(0, left))}</span>
               <span className="sr-only">{tr("Noch {n} Sekunden", { n: Math.max(0, left) })}</span>
               <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? tr("Übergang") : item.ex.bilateral ? tr("beide Seiten") : running ? tr("läuft") : tr("pausiert")}</span>
             </RingTimer>
           </div>
           {phase === "work" && info.reps && !still && (
-            <p className="mt-4 text-center text-sm tabular-nums text-foreground/85">
+            <p className="mv-bp-reps mt-3 text-center text-sm tabular-nums text-foreground/85">
               <span key={reps} className="mv-rep text-2xl font-semibold text-foreground">{reps + 1}</span> · {tr("Wiederholung")}{info.mirror ? (reps % 2 === 0 ? ` · ${tr("erste Seite")}` : ` · ${tr("zweite Seite")}`) : ""}
             </p>
           )}
-          <p className="mt-4 text-lg font-medium leading-snug" aria-live="polite">{exCue(item.ex)}</p>
+          <p className="mv-bp-cue mt-3 line-clamp-4 text-lg font-medium leading-snug" aria-live="polite">{exCue(item.ex)}</p>
           {item.adjCue && <p className="mt-2 flex gap-2 text-sm font-medium"><span className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">{tr(LEVEL_LABEL[level])}</span><span>{tr(item.adjCue)}</span></p>}
-          {detailFor(item.ex.id) && phase === "work" && <p className="mt-3 text-sm"><span className="font-semibold text-primary">{tr("Achte auf")} </span>{detailFor(item.ex.id)?.fix}</p>}
-          {exSafety(item.ex) && <p className="mt-3 flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(item.ex)}</p>}
+          {detailFor(item.ex.id) && phase === "work" && <p className="mv-bp-opt mt-2 text-sm"><span className="font-semibold text-primary">{tr("Achte auf")} </span>{detailFor(item.ex.id)?.fix}</p>}
+          {exSafety(item.ex) && <p className="mv-bp-opt mt-2 flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(item.ex)}</p>}
           {next && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-sm">
+            <div className="mv-bp-opt2 mt-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3 py-2 text-sm">
               <span className="min-w-0 truncate"><span className="text-foreground/75">{tr("Danach")} </span>{exName(next.ex)}</span>
               <span className="tabular-nums text-foreground/75">{fmt(next.secs)}</span>
             </div>
           )}
 
-          <div className="mt-auto space-y-3 pt-6">
+          <div className="mt-auto space-y-2.5 pt-4">
             <div className="hidden items-center justify-center gap-3 md:flex">
+              <span className="mv-bp-time" aria-hidden="true">{fmt(Math.max(0, left))}</span>
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")} aria-keyshortcuts="ArrowLeft"><SkipBack aria-hidden="true" /></Button>
               <Button size="icon-lg" className="size-16 rounded-full shadow-[0_0_32px_-6px_var(--primary)]" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")} aria-keyshortcuts="Space">
                 {running ? <Pause className="size-6" aria-hidden="true" /> : <Play className="size-6" aria-hidden="true" />}
@@ -945,12 +965,12 @@ function Player({
               <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
               <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
             </div>
-            <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+            <div className="mv-bp-opt mv-bp-opt-m grid grid-cols-[1fr_auto] items-end gap-2">
               <Segmented label={tr("Tempo der Animation")} hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
               <Button variant="outline" className="h-11" aria-pressed={still} onClick={() => setStill((v) => !v)} aria-keyshortcuts="S">{tr("Standbild")}</Button>
             </div>
-            <p className="hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · H schwerer · T tauschen · S Standbild · V Stimme · M Töne · P Fenster · Esc beenden")}</p>
-            <p className="text-center text-xs text-foreground/70 md:hidden">{tr("Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.")}</p>
+            <p className="mv-bp-opt hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · H schwerer · T tauschen · S Standbild · V Stimme · M Töne · P Fenster · Esc beenden")}</p>
+            <p className="mv-bp-opt mv-bp-opt-m text-center text-xs text-foreground/70 md:hidden">{tr("Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.")}</p>
           </div>
         </Panel>
       </div>
@@ -1116,7 +1136,14 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const [discreetOnly, setDiscreetOnly] = useState(false);
   const [q, setQ] = useState("");
   const [region, setRegion] = useState<Region | "alle">(initialRegion);
-  const [sel, setSel] = useState<string>(initialSel);
+  const [sel, setSelRaw] = useState<string>(initialSel);
+  /* Handy/Tablet: Liste und Details stehen untereinander – nach dem Antippen direkt zu den Details springen, mit Weg zurück */
+  const artRef = useRef<HTMLElement | null>(null);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+  const setSel = (id: string, jump = false) => {
+    setSelRaw(id);
+    if (jump && typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => artRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const list = EXERCISES.filter((e) => (region === "alle" || e.regions.includes(region))
     && (fPos === "alle" || e.pos.includes(fPos))
     && (fEq === "alle" || (fEq === "ohne" ? e.req.length === 0 : e.req.length > 0))
@@ -1129,6 +1156,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const d = ex ? detailFor(ex.id) : undefined;
   return (
     <section aria-labelledby="lib-h" className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <div ref={listTopRef} className="sr-only" aria-hidden="true" />
       <Panel className="flex max-h-[calc(100dvh-7rem)] flex-col p-4">
         <h1 id="lib-h" className="mv-page-title">{tr("Übungen")}</h1>
         <div className="relative mt-3">
@@ -1163,7 +1191,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
             const blocked = !!hardExclusion(e, input);
             return (
               <li key={e.id}>
-                <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id)}
+                <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id, true)}
                   className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
                     ex?.id === e.id ? "bg-primary/15 shadow-[inset_0_0_0_1px_var(--primary)]" : "hover:bg-glass")}>
                   {officeThumb(e.id)
@@ -1179,9 +1207,10 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
         </ul>
       </Panel>
       {ex && (
-        <article aria-labelledby="ex-h" className="grid gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <article ref={artRef} aria-labelledby="ex-h" className="grid scroll-mt-20 gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           <div className="space-y-4">
-            <Stage ex={ex} seated={seatedFor(ex, posMode)} className="h-[460px] xl:h-[560px]" />
+            <Button variant="ghost" size="sm" className="-mb-2 w-fit lg:hidden" onClick={() => listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}><ChevronLeft aria-hidden="true" />{tr("Zur Übungsliste")}</Button>
+            <Stage ex={ex} seated={seatedFor(ex, posMode)} className="h-[clamp(260px,50svh,460px)] xl:h-[560px]" />
             {builder}
           </div>
           <Panel className="space-y-5 p-5">
@@ -1385,7 +1414,6 @@ export function HomePage() {
   const [storySending, setStorySending] = useState(false);
   const [prefs, setPrefs] = useState<Record<string, string | null>>(() => Object.fromEntries(["movelet:voice", "movelet:sound", "movelet:countdown", "movelet:haptics"].map((k) => [k, localStorage.getItem(k)])));
   useAppShortcut("mod+/", () => setKeysOpen((v) => !v), { description: tr("Tastenkürzel anzeigen") });
-  useEffect(() => { if (!splash && store.onboarded && localStorage.getItem("movelet:tour") !== "1") { const id = setTimeout(() => setTourOpen(true), 900); return () => clearTimeout(id); } }, [store.onboarded, splash]);
   const setPref = (k: string, v: string) => { localStorage.setItem(k, v); setPrefs((p) => ({ ...p, [k]: v })); };
   const [draft, setDraft] = useState<string[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1490,6 +1518,21 @@ export function HomePage() {
       studio: last == null ? tr("Bereit für dein erstes Workout") : last === 0 ? tr("Heute schon trainiert") : last === 1 ? tr("Letztes Workout gestern") : tr("Letztes Workout vor {d} Tagen", { d: last }),
     };
   }, [store.history, store.gym?.sessions]);
+  const yearDays = useMemo(() => buildYearDays(store.history, store.gym?.sessions ?? []), [store.history, store.gym?.sessions]);
+  /* Begrüßung mit Tagesbezug: Wochentag, Stand gegenüber dem Tagesziel, passende Frage */
+  const splashDay = useMemo(() => {
+    const d = new Date(); const todayStr = d.toDateString();
+    const wd = new Intl.DateTimeFormat(getLang() === "en" ? "en-GB" : "de-DE", { weekday: "long" }).format(d);
+    const n = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === todayStr).length;
+    const gymToday = (store.gym?.sessions ?? []).some((g) => new Date(g.at).toDateString() === todayStr);
+    const work = (store.workdays?.length ? store.workdays : [1, 2, 3, 4, 5]).includes(d.getDay());
+    const goal = Math.max(1, Math.ceil(store.weeklyGoal / Math.max(1, store.workdays?.length || 5)));
+    const late = d.getHours() >= 17;
+    if (!work) return gymToday ? tr("{wd}: Training erledigt – genieß den Tag.", { wd }) : tr("{wd} – frei. Lust auf eine Runde im Studio?", { wd });
+    if (n >= goal) return gymToday ? tr("{wd}: Tagesziel und Training geschafft – stark!", { wd }) : tr("{wd}: Tagesziel geschafft ({n} von {g}). Noch ein Workout?", { wd, n, g: goal });
+    if (n === 0) return late ? tr("{wd}: noch keine Pause – eine kurze vor Feierabend?", { wd }) : tr("{wd}: {g} kurze Pausen sind heute dein Ziel. Fangen wir an?", { wd, g: goal });
+    return late ? tr("{wd}: {n} von {g} Pausen – eine kurze vor Feierabend?", { wd, n, g: goal }) : tr("{wd}: {n} von {g} Pausen – noch eine?", { wd, n, g: goal });
+  }, [store.history, store.gym?.sessions, store.workdays, store.weeklyGoal]);
   /* Beim ersten Besuch eines Bereichs dessen Tour einmalig ANBIETEN (kleiner Hinweis unten) statt sie ungefragt zu starten –
      wer sich umsehen will, wird nicht unterbrochen. Angeboten ist angeboten: nach dem Hinweis gilt der Bereich als gesehen. */
   const [tourOffer, setTourOffer] = useState<TourId | null>(null);
@@ -1500,6 +1543,12 @@ export function HomePage() {
     return () => window.clearTimeout(id);
   }, [tab, store.onboarded]);
   useEffect(() => { if (!tourOffer) return; const id = window.setTimeout(() => setTourOffer(null), 14_000); return () => window.clearTimeout(id); }, [tourOffer]);
+  /* Erster Start: Die große Tour wird nur noch ANGEBOTEN (kein ungefragtes Overlay). Angeboten = erledigt. */
+  useEffect(() => {
+    if (splash || !store.onboarded || localStorage.getItem("movelet:tour") === "1") return;
+    const id = window.setTimeout(() => { setTourOffer("app"); try { localStorage.setItem("movelet:tour", "1"); } catch { /* voll */ } }, 1200);
+    return () => window.clearTimeout(id);
+  }, [store.onboarded, splash]);
   const [view, setView] = useState<View>({ kind: "home" });
   /** Kurze Feier nach einer vollständig erledigten Pause (vor dem Feedback). */
   const [pauseCheer, setPauseCheer] = useState(false);
@@ -2008,11 +2057,36 @@ export function HomePage() {
   })();
   const setRem = (p: Partial<Reminders>) => setStore((s) => ({ ...s, reminders: { ...s.reminders, ...p } }));
 
+  /* „Frag Kineo“: Aktionen aus dem Gespräch. Einstellungen wirken sofort, ohne das Gespräch zu schließen. */
+  const applySetting = (key: string, value: string | number | boolean) => {
+    const on = value === true;
+    try {
+      if (key === "voice") { localStorage.setItem("movelet:voice", on ? "1" : "0"); localStorage.setItem("movelet:gymCoach", on ? "1" : "0"); if (!on) stopSpeaking(); }
+      else if (key === "sound") setSignalPref(on);
+      else if (key === "captions") setVoiceFocusPrefs({ captions: on });
+      else if (key === "theme") setTheme(value === "hell" ? "hell" : value === "system" ? "system" : "dunkel");
+      else if (key === "lang") setLangState(value === "en" ? "en" : "de");
+      else if (key === "effects") setFxPref(value === "ruhig" ? "ruhig" : value === "voll" ? "voll" : "auto");
+      else if (key === "weeklyGoal" && typeof value === "number") setStore((st) => ({ ...st, weeklyGoal: Math.max(1, Math.min(40, Math.round(value))) }));
+      else if (key === "reminders") setRem(typeof value === "number" ? { on: true, mode: "intervall", interval: Math.max(15, Math.min(240, value)) } : { on: !!value });
+      else if (key === "music") { if (value === "leiser") void spNudgeVolume(-15).catch(() => undefined); else if (value === "lauter") void spNudgeVolume(15).catch(() => undefined); else if (value === false) void spPause().catch(() => undefined); else void spPlay().catch(() => undefined); }
+    } catch { /* Speicher voll oder nicht verfügbar */ }
+  };
   const onAssistant = (a: { run: string; payload: unknown }) => {
-    const p = (a.payload ?? {}) as { area?: "buero" | "studio"; routine?: Routine; workout?: Extract<StudioRequest, { kind: "workout" }>["workout"]; id?: string; ids?: string[] };
+    const p = (a.payload ?? {}) as { area?: "buero" | "studio"; routine?: Routine; workout?: Extract<StudioRequest, { kind: "workout" }>["workout"]; id?: string; ids?: string[];
+      to?: string; key?: string; value?: string | number | boolean; minutes?: number; focus?: Region; discreet?: boolean; exerciseId?: string; unblock?: boolean; forget?: boolean };
+    if (a.run === "setting") { if (p.key != null && p.value != null) applySetting(p.key, p.value); return; }
+    if (a.run === "remember") {
+      const ids = [...(p.ids ?? []), ...(p.exerciseId ? [p.exerciseId] : [])].filter((x) => EXERCISES.some((e) => e.id === x));
+      if (ids.length) setStore((st) => ({ ...st, blocked: p.unblock || p.forget ? st.blocked.filter((x) => !ids.includes(x)) : [...new Set([...st.blocked, ...ids])] }));
+      return;
+    }
     setAssistOpen(false);
-    if (a.run === "startPlan" && p.routine) setView({ kind: "player", custom: p.routine });
-    else if (a.run === "startPlan" && p.workout) { go("tr-start"); requestStudio({ kind: "workout", workout: p.workout }); }
+    if ((a.run === "startPlan" || a.run === "startLast") && p.routine) setView({ kind: "player", custom: p.routine });
+    else if ((a.run === "startPlan" || a.run === "startLast") && p.workout) { go("tr-start"); requestStudio({ kind: "workout", workout: p.workout }); }
+    else if (a.run === "quickStart") startNow(p.minutes ?? 3, { focus: p.focus, discreet: p.discreet });
+    else if (a.run === "navigate" && p.to) go(p.to as NavId);
+    else if (a.run === "mode" && (p.area === "buero" || p.area === "studio")) switchMode(p.area);
     else if (a.run === "openExercise" && p.id) { if (p.area === "studio") go("tr-uebungen"); else { setLibRegion("alle"); setLibSel(p.id); setTab("uebungen"); } }
     else if (a.run === "openBuilder") { if (p.area === "studio") { go("tr-start"); requestStudio({ kind: "builder" }); } else { if (p.ids?.length) setDraft(p.ids); setTab("uebungen"); } }
   };
@@ -2039,7 +2113,7 @@ export function HomePage() {
 
   return (
     <div className="flex min-h-screen">
-      {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} />}
+      {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} day={splashDay} />}
       {companion.portal}
       {/* Hintergrund der jeweiligen Welt, Doppel-Band im gemeinsamen Bereich, Wischer beim Wechsel */}
       <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} data-m={studioLook ? look.sMotto : look.bMotto} aria-hidden="true">
@@ -2054,13 +2128,13 @@ export function HomePage() {
       <LegalDialog open={legalOpen} onOpenChange={setLegalOpen} />
       <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
-      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} /></Suspense>}
+      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} /></Suspense>}
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {tourOffer && !tourId && !splash && (
         <div role="status" className="mv-tour-offer fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-[min(92vw,26rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-line-strong bg-background/90 p-2.5 pl-3.5 shadow-2xl backdrop-blur-xl md:bottom-6 md:left-auto md:right-6 md:translate-x-0">
           <Compass className="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <p className="min-w-0 flex-1 text-sm leading-snug">{tr("Neu hier? Kurze Tour durch diesen Bereich.")}</p>
+          <p className="min-w-0 flex-1 text-sm leading-snug">{tourOffer === "app" ? tr("Willkommen! Lust auf einen kurzen Rundgang durch Kineo?") : tr("Neu hier? Kurze Tour durch diesen Bereich.")}</p>
           <Button size="sm" className="h-9 shrink-0" onClick={() => { setTourId(tourOffer); setTourOffer(null); }}>{tr("Zeigen")}</Button>
           <Button size="icon" variant="ghost" className="size-9 shrink-0" onClick={() => setTourOffer(null)} aria-label={tr("Schließen")}><X aria-hidden="true" /></Button>
         </div>
@@ -2504,6 +2578,16 @@ export function HomePage() {
                 <h2 className="text-lg font-semibold">{tr("So erreicht dich Kineo")}</h2>
                 <p className="text-sm text-foreground/75">{tr("Wenn du in der Arbeit versunken bist, denkst du nicht an Pausen. Darum kommt Kineo zu dir – kombiniere am besten mehrere Wege.")}</p>
               </div>
+              <details className="mv-reach group rounded-2xl border border-line bg-sunken/40">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                  <span className="font-medium">{tr("Aktive Wege")}:</span>
+                  {(() => {
+                    const on = [companion.active && tr("Pausen-Begleiter"), nudgeCfg.sound && tr("Hinweiston"), !IS_WEB && nudgeCfg.teams && tr("Teams-Hinweis"), !IS_WEB && nudgeCfg.autoBook && tr("Outlook-Termine"), nudgeCfg.vibrate && tr("Vibration")].filter(Boolean) as string[];
+                    return on.length ? on.map((x) => <span key={x} className="rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-xs font-semibold">{x}</span>) : <span className="text-foreground/70">{tr("noch keiner")}</span>;
+                  })()}
+                  <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-primary">{tr("Einstellen")}<ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" /></span>
+                </summary>
+                <div className="px-3 pb-1">
               <ul className="divide-y divide-line">
                 <li className="flex flex-wrap items-center gap-3 py-3">
                   <PictureInPicture2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
@@ -2560,6 +2644,8 @@ export function HomePage() {
                     <p className="text-xs text-foreground/75">{tr("In Edge: Menü ⋯ › Apps › „Diese Website als App installieren“ (falls angeboten), dann in edge://apps bei Kineo „Beim Anmelden starten“ aktivieren. Sonst: Kineo-Tab anheften (Rechtsklick auf den Tab › „Tab anheften“).")}</p></div>
                 </li>
               </ul>
+                </div>
+              </details>
               <p className="flex gap-2 rounded-xl bg-sunken/70 p-3 text-xs text-foreground/80"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{tr("Kineo erinnert nie mitten in einem Termin. Läuft gerade einer, startet der Begleiter eine diskrete Sitz-Variante, die man in der Kamera nicht sieht.")}</p>
             </Panel>
             <div id="planer" className="scroll-mt-4">
@@ -2629,13 +2715,17 @@ export function HomePage() {
               <span className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[var(--mv-accent3)] opacity-20 blur-3xl" aria-hidden="true" />
               <div className="flex flex-wrap items-start gap-4">
                 <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[var(--mv-accent2)] to-[var(--mv-accent3)] text-white"><Sparkles className="size-5" aria-hidden="true" /></span>
-                <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="min-w-0 flex-1 basis-56 space-y-1.5">
                   <Eyebrow>{tr("Wochen-Einblick")}</Eyebrow>
                   {insight.lines.map((l) => <p key={l} className="text-[15px] leading-snug">{l}</p>)}
                 </div>
                 {insight.cta && <Button className="mv-cta" onClick={insight.cta.run}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{insight.cta.label}</Button>}
               </div>
             </Panel>
+            {/* Jahreslandschaft: das Bewegungsjahr als 3D-Relief (Büro orange, Studio violett) + teilbare Story-Karte */}
+            <Suspense fallback={<div className="h-[520px] animate-pulse rounded-2xl border border-line bg-glass" aria-hidden="true" />}>
+              <YearLandscape days={yearDays} name={myName} weeklyGoal={store.weeklyGoal} />
+            </Suspense>
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel className="flex items-center gap-5 p-5">
                 <RingTimer left={Math.min(week.length, store.weeklyGoal)} total={store.weeklyGoal} size={120}>

@@ -64,7 +64,7 @@ function SplashKeys({ onPick, onMove, onLast }: { onPick: () => void; onMove: (s
 
 interface SideInfo { id: SplashSide; img: string; tiny: string; eyebrow: string; title: string; desc: string; stat?: string; icon: typeof Briefcase }
 
-export function Splash({ name, onDone, last = "buero", stats }: { name?: string; onDone: (side: SplashSide) => void; last?: SplashSide; stats?: Partial<Record<SplashSide, string>> }) {
+export function Splash({ name, onDone, last = "buero", stats, day }: { name?: string; onDone: (side: SplashSide) => void; last?: SplashSide; stats?: Partial<Record<SplashSide, string>>; /** Tagesbezug, z. B. „Dienstag: 2 von 3 Pausen – noch eine?“ */ day?: string }) {
   const [hover, setHover] = useState<SplashSide | null>(null);
   const [pick, setPick] = useState<SplashSide | null>(null);
   const [loaded, setLoaded] = useState(0);
@@ -265,7 +265,8 @@ export function Splash({ name, onDone, last = "buero", stats }: { name?: string;
         <h1 className="mt-2 flex gap-[0.04em] pl-[0.42em] text-xl font-semibold uppercase tracking-[0.42em] sm:mt-3 sm:text-3xl" aria-label={BRAND}>
           {BRAND.split("").map((c, i) => <span key={i} className="mv-sp-letter inline-block" style={{ animationDelay: `${300 + i * 80}ms` }} aria-hidden="true">{c}</span>)}
         </h1>
-        <p className="mv-sp-greet mt-1 text-sm font-medium text-white/90 sm:mt-2 sm:text-lg">{name ? t("{greet}, {name}.", { greet, name }) : `${greet}.`} {t("Wohin geht’s heute?")}</p>
+        <p className="mv-sp-greet mt-1 text-sm font-medium text-white/90 sm:mt-2 sm:text-lg">{name ? t("{greet}, {name}.", { greet, name }) : `${greet}.`} {day ? null : t("Wohin geht’s heute?")}</p>
+        {day && <p className="mv-sp-day mt-1.5 inline-flex max-w-[min(92vw,34rem)] items-center gap-2 rounded-full border border-white/20 bg-black/35 px-3.5 py-1 text-xs font-medium text-white/90 backdrop-blur-md sm:text-sm"><span className="mv-sp-day-dot size-1.5 shrink-0 rounded-full" aria-hidden="true" />{day}</p>}
       </div>
 
       <p className="mv-sp-hint pointer-events-none absolute inset-x-0 bottom-3 hidden text-center text-[11px] tracking-wide text-white/55 md:block">

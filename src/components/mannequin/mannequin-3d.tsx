@@ -6,7 +6,9 @@ import { prefersReduced } from "@/lib/motion";
 import type { Region } from "@/data/movelet";
 import { applyPose, arrToPose, buildRig, JOINT_INDEX, mirrorPose, poseToArr, type Joint, type Part, type Pose, type Rig, type Vec3 } from "./rig";
 import { CLIPS, CLIP_ALIAS, clipFor, fullKeys, type Clip, type View } from "./clips";
-import { contactShadow, knitNormal, ribNormal, skinNormal, woodTexture } from "./textures";
+import { contactShadow, woodTexture } from "./textures";
+import { figureMaterials, LOOK_LIGHTS } from "./look";
+import { useFigLook } from "@/lib/use-fig-look";
 
 export type { View };
 
@@ -78,6 +80,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
   const sceneRef = useRef<{
     setClip: (id: string, regions: Region[], seated: boolean) => void;
   } | null>(null);
+  // Premium (ohne Gesicht) oder Klassisch – beim Umschalten wird die Szene sofort neu aufgebaut
+  const look = useFigLook();
 
   useEffect(() => {
     // Aufbau erst nach dem ersten Bild: der Bereich erscheint sofort, die Figur folgt einen Augenblick später
@@ -105,13 +109,16 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     const disposables: { dispose: () => void }[] = [];
     const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x; };
 
+    const LL = LOOK_LIGHTS[look];
     const hemi = new THREE.HemisphereLight(0xdde6ff, 0x14171d, 0.55); scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xffffff, 2.3);
+    const key = new THREE.DirectionalLight(0xffffff, LL.key);
     key.position.set(2.4, 4.2, 3.2); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -2; key.shadow.camera.right = 2; key.shadow.camera.top = 2.5; key.shadow.camera.bottom = -1; key.shadow.radius = 6; key.shadow.bias = -0.0005;
     scene.add(key);
-    const rim = new THREE.DirectionalLight(ACCENT, 2.2); rim.position.set(-3, 2.6, -3.2); scene.add(rim);
-    const rim2 = new THREE.DirectionalLight(0x7fb6ff, 0.9); rim2.position.set(3.2, 1.8, -2.5); scene.add(rim2);
+    // Gegenlicht: Premium deutlich kräftiger, damit die Silhouette vor dem dunklen Studio leuchtet
+    const rim = new THREE.DirectionalLight(ACCENT, LL.rim); rim.position.set(-3, LL.rimY, -3.2); scene.add(rim);
+    const rim2 = new THREE.DirectionalLight(LL.rim2Color, LL.rim2); rim2.position.set(3.2, LL.rim2Y, -2.5); scene.add(rim2);
+    if (LL.top) { const top = new THREE.DirectionalLight(0xe8f0ff, LL.top); top.position.set(0.4, 5, -2.2); scene.add(top); }
 
     // ── Umgebungen: Studio (nahtlose Hohlkehle), Homeoffice, Futuristisch ──
     type Env = "studio" | "buero" | "futur";
@@ -172,10 +179,10 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     const setEnv = (e: Env) => {
       env = e;
       for (const [k, g] of Object.entries(envGroups)) g.visible = k === e;
-      const look = ENV_LOOK[e];
-      coveMat.color.setHex(look.cove);
-      scene.fog = new THREE.Fog(look.fog, 5.5, 13);
-      hemi.intensity = look.hemi; renderer.toneMappingExposure = look.exposure;
+      const el = ENV_LOOK[e];
+      coveMat.color.setHex(el.cove);
+      scene.fog = new THREE.Fog(el.fog, 5.5, 13);
+      hemi.intensity = el.hemi * LL.hemi; renderer.toneMappingExposure = el.exposure;
     };
     const shadowBlob = new THREE.Mesh(track(new THREE.PlaneGeometry(1.1, 1.1)), track(new THREE.MeshBasicMaterial({ map: track(contactShadow()), transparent: true, opacity: 0.55, depthWrite: false })));
     shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.006; scene.add(shadowBlob);
@@ -198,28 +205,20 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     panel(0xf2a23a, 3, [0, 2.4, -6.8], [5, 1.2, 0.1]);
     const envRT = pmrem.fromScene(room, 0.03);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = LL.envIntensity;
     room.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) (m.material as THREE.Material).dispose(); });
     roomGeo.dispose(); pmrem.dispose();
     disposables.push(envRT);
 
-    // Haut mit leichtem Streulicht-Effekt (Sheen), Funktionskleidung, Schuhe
-    const knit = track(knitNormal()); knit.repeat.set(10, 18);
-    const rib = track(ribNormal()); rib.repeat.set(6, 10);
-    const pores = track(skinNormal()); pores.repeat.set(3, 6);
-    const skin = track(new THREE.MeshPhysicalMaterial({ normalMap: pores, normalScale: new THREE.Vector2(0.18, 0.18), color: 0xc89474, roughness: 0.52, metalness: 0, sheen: 0.45, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: 0.5, clearcoat: 0.08, clearcoatRoughness: 0.6 }));
-    const shirt = track(new THREE.MeshPhysicalMaterial({ normalMap: knit, normalScale: new THREE.Vector2(0.45, 0.45), color: 0xe6e9ee, roughness: 0.82, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 }));
-    const pants = track(new THREE.MeshPhysicalMaterial({ normalMap: rib, normalScale: new THREE.Vector2(0.35, 0.35), color: 0x2f3746, roughness: 0.7, sheen: 0.8, sheenColor: new THREE.Color(0x9fb3d1), sheenRoughness: 0.45 }));
-    const shoe = track(new THREE.MeshPhysicalMaterial({ color: 0xf4f5f7, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.3 }));
-    const sole = track(new THREE.MeshStandardMaterial({ color: ACCENT, roughness: 0.5, emissive: ACCENT, emissiveIntensity: 0.15 }));
-    const hair = track(new THREE.MeshPhysicalMaterial({ color: 0x2b211b, roughness: 0.62, sheen: 1, sheenColor: new THREE.Color(0x8a6a50), sheenRoughness: 0.3 }));
-    const eye = track(new THREE.MeshPhysicalMaterial({ color: 0x15171c, roughness: 0.05, clearcoat: 1 }));
+    // Premium: matter „Ton“ und Graphit-Kleidung; Klassisch: Haut mit Streulicht (Sheen), helles Shirt, Schuhe
+    const faceless = look === "premium";
+    const mats = figureMaterials(look, track);
     const jointMat = track(new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.45, metalness: 0.45 }));
     const ghostMat = track(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.12, depthWrite: false }));
 
-    const rig: Rig = buildRig({ skin, shirt, pants, shoe, sole, hair, eye });
+    const rig: Rig = buildRig(mats, { faceless });
     scene.add(rig.root);
-    const ghostRig: Rig = buildRig(ghostMat);
+    const ghostRig: Rig = buildRig(ghostMat, { faceless });
     ghostRig.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
     scene.add(ghostRig.root);
     rig.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) track(m.geometry); });
@@ -530,7 +529,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       orbitRef.current?.();
     }, 0); });
     return () => { cancelled = true; window.cancelAnimationFrame(raf); window.clearTimeout(tid); cleanup?.(); };
-  }, []);
+  }, [look]);
 
   useEffect(() => { sceneRef.current?.setClip(exerciseId, regions, seated); }, [exerciseId, seated, regions]);
   // Andere Übung oder gewählte Ansicht: freie Kamera zurücksetzen

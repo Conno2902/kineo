@@ -12,6 +12,7 @@ import { DUR, EASE_OUT_CSS, haptic } from "@/lib/motion-tokens";
 import { ModalShortcutBoundary, useAppShortcut, useModalShortcutScope } from "@/components/shortcut-provider";
 import { applyPose, buildRig, lerpPose, type Pose } from "@/components/mannequin/rig";
 import { basePose, CHEER_CLIP, fullKeys } from "@/components/mannequin/clips";
+import { figLook } from "@/lib/figure";
 
 export interface Celebration3DProps {
   open: boolean;
@@ -130,10 +131,15 @@ function CelebrationOverlay({ onDone, title, subtitle, variant = "studio" }: Cel
     // Figur (vereinfachte Materialien – leichter als die Übungsansicht)
     const std = (color: number | THREE.Color, rough = 0.6, extraP: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, ...extraP });
     const accent = new THREE.Color(palette[0]);
-    const rig = buildRig({
+    // Premium: matte Figur ohne Gesicht (heller „Ton“, Graphit-Hose und -Schuhe) wie in der Übungsansicht
+    const clay = figLook() === "premium" ? std(0xc5c8ce, 0.6) : null;
+    const rig = buildRig(clay ? {
+      skin: clay, shirt: std(variant === "buero" ? SHIRT.buero : 0x2b3039, 0.78), pants: std(0x1c2027, 0.72), shoe: std(0x2a2f37, 0.5),
+      sole: std(accent, 0.5, { emissive: accent, emissiveIntensity: 0.3 }), hair: clay, eye: clay,
+    } : {
       skin: std(0xc89474, 0.55), shirt: std(SHIRT[variant], 0.8), pants: std(0x2f3746, 0.7), shoe: std(0xf4f5f7, 0.45),
       sole: std(accent, 0.5, { emissive: accent, emissiveIntensity: 0.2 }), hair: std(0x2b211b, 0.6), eye: std(0x15171c, 0.1),
-    });
+    }, { faceless: !!clay });
     scene.add(rig.root);
     for (const sm of rig.skinned) extra.push(sm.skeleton);
 

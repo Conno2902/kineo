@@ -1,14 +1,16 @@
-// „Frag Kineo“ – Chat-Panel für den lokalen Assistenten (Texteingabe, Beispiele, optional Spracheingabe des Browsers).
+// „Frag Kineo“ – Gesprächs-Panel für den lokalen, regelbasierten Assistenten (kein Sprachmodell): Begrüßung, Folgefragen, Vorschläge zum Antippen,
+// Befehle direkt ausführen, Gedächtnis mit Vergessen-Knopf, optional Spracheingabe des Browsers.
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, BarChart3, Eye, Info, Mic, MicOff, Play, Send, ShieldAlert, SlidersHorizontal, Sparkles } from "lucide-react";
+import { AlertTriangle, BarChart3, Brain, Check, Eye, Info, Mic, MicOff, Play, Send, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { fmt } from "@/data/movelet";
 import { speak } from "@/lib/coach";
-import { answer, answerExplain, examples, type AssistantAction, type AssistantResult, type Details, type PlanDetails } from "@/lib/assistant";
-import { getLang, t } from "@/i18n";
+import { answerExplain, type Details, type PlanDetails } from "@/lib/assistant";
+import { BRAIN_START, greeting, loadMemory, saveMemory, think, type BrainAction, type BrainExtra, type BrainMemory, type BrainReply, type BrainState } from "@/lib/assistant-brain";
+import { getLang, t, tagLabel } from "@/i18n";
 
 export interface AssistantPanelProps {
   open: boolean;
@@ -16,9 +18,11 @@ export interface AssistantPanelProps {
   onAction?(a: { run: string; payload: unknown }): void;
   /** Antworten vorlesen; ohne Angabe nur nach Spracheingabe */
   speakAnswer?: boolean;
+  /** Vorname für eine persönliche Ansprache */
+  name?: string;
 }
 
-interface Msg { id: number; role: "user" | "bot"; text: string; res?: AssistantResult }
+interface Msg { id: number; role: "user" | "bot"; text: string; res?: BrainReply; done?: string }
 
 /* Web Speech API (nicht in allen Browsern, nicht in den TS-DOM-Typen) */
 interface SRResult { isFinal: boolean; 0: { transcript: string } }
@@ -35,44 +39,75 @@ const getSR = (): SRCtor | null => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
 const MIC_NOTE_KEY = "kineo:assistMicNote";
+/* Diese Aktionen führen aus dem Gespräch heraus – das Panel schließt sich danach */
+const LEAVES = new Set(["startPlan", "startLast", "quickStart", "navigate", "mode", "openExercise", "openBuilder"]);
 
-export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer }: AssistantPanelProps) {
+export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name }: AssistantPanelProps) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
+  const [thinking, setThinking] = useState(false);
   const [micNote, setMicNote] = useState(false);
   const [micError, setMicError] = useState("");
+  const [memOpen, setMemOpen] = useState(false);
+  const [mem, setMem] = useState<BrainMemory>(() => loadMemory());
+  const brain = useRef<BrainState>(BRAIN_START);
   const recRef = useRef<SR | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
   const SRC = getSR();
+  const extra = (): BrainExtra => ({ name, hour: new Date().getHours(), prefs: loadMemory() });
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [msgs, micNote]);
-  useEffect(() => { if (!open) { recRef.current?.abort(); recRef.current = null; setListening(false); setMicNote(false); } }, [open]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [msgs, micNote, thinking]);
+  useEffect(() => {
+    if (!open) { recRef.current?.abort(); recRef.current = null; setListening(false); setMicNote(false); return; }
+    /* Persönliche Begrüßung beim ersten Öffnen: Tageszeit, Wochenstand, letzte Aktivität */
+    setMsgs((list) => { if (list.length) return list; const g = greeting(undefined, { name, hour: new Date().getHours(), prefs: loadMemory() }); return [{ id: nextId.current++, role: "bot", text: g.text, res: g }]; });
+    setMem(loadMemory());
+  }, [open, name]);
   useEffect(() => () => recRef.current?.abort(), []);
 
   const push = (m: Omit<Msg, "id">) => setMsgs((list) => [...list, { ...m, id: nextId.current++ }]);
-  const reply = (res: AssistantResult, viaVoice: boolean) => {
-    push({ role: "bot", text: res.text, res });
-    if (speakAnswer ?? viaVoice) speak(res.text, { mode: "interrupt", prio: 1 });
+  const exec = (a: BrainAction): boolean => {
+    onAction?.({ run: a.run, payload: a.payload });
+    if (a.run === "remember") setMem(loadMemory());
+    if (LEAVES.has(a.run)) { onOpenChange(false); return true; }
+    return false;
+  };
+  const reply = (res: BrainReply, viaVoice: boolean) => {
+    const parts = res.parts?.length ? res.parts : [res];
+    let left = false;
+    for (const part of parts) {
+      push({ role: "bot", text: part.text, res: part, done: part.auto && !LEAVES.has(part.auto.run) ? part.auto.label : undefined });
+      if (part.auto && !left) left = exec(part.auto);
+    }
+    if ((speakAnswer ?? viaVoice) && !left) speak(parts.map((x) => x.text).join(" "), { mode: "interrupt", prio: 1 });
   };
   const ask = (q: string, viaVoice = false) => {
     const s = q.trim();
     if (!s) return;
     push({ role: "user", text: s });
     setText("");
-    reply(answer(s), viaVoice);
+    setThinking(true);
+    /* kurze Denkpause – nur Darstellung, die Antwort entsteht sofort und lokal */
+    window.setTimeout(() => {
+      const { reply: res, state } = think(s, brain.current, undefined, extra());
+      brain.current = state;
+      setThinking(false);
+      reply(res, viaVoice);
+    }, 160);
   };
   const submit = (e: FormEvent) => { e.preventDefault(); ask(text); };
-
-  const run = (a: AssistantAction) => {
-    onAction?.({ run: a.run, payload: a.payload });
-    onOpenChange(false);
-  };
   const look = (area: "buero" | "studio", id: string) => {
     const res = answerExplain(area, id);
-    if (res) { push({ role: "user", text: t("Zeig mir {name}", { name: res.parsed.query ?? "" }) }); reply(res, false); }
+    if (res) { push({ role: "user", text: t("Zeig mir {name}", { name: res.parsed.query ?? "" }) }); push({ role: "bot", text: res.text, res: { ...res, chips: [t("Alternative?"), t("Warum?")], confidence: 1 } as BrainReply }); }
+  };
+  const forget = (kind: "likes" | "dislikes" | "notes" | "limits", v: string) => {
+    const m = loadMemory();
+    const next: BrainMemory = { ...m, [kind]: ((m[kind] ?? []) as string[]).filter((x) => x !== v) };
+    saveMemory(next); setMem(next);
+    if (kind === "dislikes") onAction?.({ run: "remember", payload: { forget: true, dislike: v } });
   };
 
   const startListening = () => {
@@ -110,25 +145,43 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer }: As
     setMicNote(false);
     startListening();
   };
+  const lastBot = [...msgs].reverse().find((m) => m.role === "bot");
+  const memCount = mem.likes.length + mem.dislikes.length + mem.notes.length + (mem.limits?.length ?? 0) + (mem.minutes ? 1 : 0);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md" onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}>
-        <SheetHeader className="border-b border-line pr-12">
-          <SheetTitle className="flex items-center gap-2 text-lg"><Sparkles className="size-5 text-primary" aria-hidden="true" />{t("Frag Kineo")}</SheetTitle>
-          <SheetDescription>{t("Lokaler Assistent: Pläne, Alternativen, Erklärungen und dein Wochenrückblick. Deine Fragen und Daten bleiben auf diesem Gerät.")}</SheetDescription>
+        <SheetHeader className="mv-assist-head border-b border-line pr-12">
+          <div className="flex items-center gap-3">
+            <span className={cn("mv-orb", (thinking || listening) && "mv-orb-live")} aria-hidden="true"><span /></span>
+            <div className="min-w-0 flex-1">
+              <SheetTitle className="text-lg">{t("Frag Kineo")}</SheetTitle>
+              <SheetDescription className="text-xs">{t("Regelbasiert · läuft lokal auf diesem Gerät · kein KI-Sprachmodell")}</SheetDescription>
+            </div>
+            <Button variant="ghost" size="sm" className="shrink-0" aria-expanded={memOpen} onClick={() => setMemOpen((v) => !v)} title={t("Was ich mir gemerkt habe")}>
+              <Brain aria-hidden="true" /><span className="tabular-nums">{memCount}</span><span className="sr-only">{t("Was ich mir gemerkt habe")}</span>
+            </Button>
+          </div>
+          {memOpen && (
+            <div className="mt-2 space-y-1.5 rounded-xl border border-line bg-sunken/60 p-2.5 text-xs" aria-label={t("Was ich mir gemerkt habe")}>
+              <p className="font-semibold">{t("Was ich mir gemerkt habe")}</p>
+              {memCount === 0 && <p className="text-foreground/70">{t("Noch nichts. Sag zum Beispiel „Ich mag keine Burpees“ oder „Merk dir: ich habe meist 5 Minuten“.")}</p>}
+              <div className="flex flex-wrap gap-1.5">
+                {mem.dislikes.map((v) => <MemChip key={`d-${v}`} label={`${t("Nicht")}: ${v}`} onRemove={() => forget("dislikes", v)} />)}
+                {mem.likes.map((v) => <MemChip key={`l-${v}`} label={`${t("Gern")}: ${v}`} onRemove={() => forget("likes", v)} />)}
+                {(mem.limits ?? []).map((v) => <MemChip key={`x-${v}`} label={tagLabel(v)} onRemove={() => forget("limits", v)} />)}
+                {mem.minutes ? <MemChip label={t("{n} Min als Standard", { n: mem.minutes })} onRemove={() => { const m = { ...loadMemory(), minutes: undefined }; saveMemory(m); setMem(m); }} /> : null}
+                {mem.notes.map((v) => <MemChip key={`n-${v}`} label={v} onRemove={() => forget("notes", v)} />)}
+              </div>
+            </div>
+          )}
         </SheetHeader>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-live="polite" aria-label={t("Unterhaltung mit Kineo")}>
-          {msgs.length === 0 && (
-            <div className="space-y-3">
-              <p className="text-sm text-foreground/80">{t("Frag mich zum Beispiel:")}</p>
-              <Chips onPick={(q) => ask(q)} />
-            </div>
-          )}
           {msgs.map((m) => m.role === "user"
-            ? <p key={m.id} className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">{m.text}</p>
-            : <BotMessage key={m.id} m={m} onRun={run} onLook={look} onAsk={(q) => ask(q)} />)}
+            ? <p key={m.id} className="mv-msg-in ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">{m.text}</p>
+            : <BotMessage key={m.id} m={m} onRun={(a) => { if (a.run === "setting" || a.run === "remember") { exec(a); push({ role: "bot", text: a.label, done: a.label }); } else exec(a); }} onLook={look} onAsk={(q) => ask(q)} />)}
+          {thinking && <p className="mv-typing" aria-label={t("Kineo denkt nach")}><span /><span /><span /></p>}
           {micNote && (
             <div className="rounded-2xl border border-line bg-glass p-3 text-sm" role="note">
               <p className="flex items-start gap-2"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{t("Hinweis zur Spracheingabe: Die Spracherkennung deines Browsers schickt die Aufnahme zur Auswertung an den Browser-Hersteller (z. B. Google, Microsoft oder Apple). Kineo selbst speichert und sendet nichts.")}</p>
@@ -142,11 +195,13 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer }: As
         </div>
 
         <div className="border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          {msgs.length > 0 && <div className="mb-2 overflow-x-auto"><Chips compact onPick={(q) => ask(q)} /></div>}
+          {!!lastBot?.res?.chips?.length && !thinking && (
+            <div className="-mx-1 mb-2 overflow-x-auto px-1 [scrollbar-width:none]"><Chips items={lastBot.res.chips} onPick={(q) => ask(q)} /></div>
+          )}
           {micError && <p className="mb-2 text-xs text-destructive" role="alert">{micError}</p>}
           {listening && <p className="mb-2 text-xs text-primary" role="status">{t("Ich höre zu …")}</p>}
           <form onSubmit={submit} className="flex items-center gap-2">
-            <Input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("Deine Frage an Kineo")} placeholder={t("Frag Kineo …")} className="h-11 flex-1" autoComplete="off" enterKeyHint="send" />
+            <Input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("Deine Frage an Kineo")} placeholder={t("Frag oder sag Kineo, was du brauchst …")} className="h-11 flex-1" autoComplete="off" enterKeyHint="send" />
             {SRC && (
               <Button type="button" size="icon-lg" variant={listening ? "default" : "outline"} onClick={toggleMic} aria-pressed={listening}
                 aria-label={listening ? t("Spracheingabe beenden") : t("Spracheingabe starten")} title={listening ? t("Spracheingabe beenden") : t("Spracheingabe starten")}>
@@ -161,12 +216,21 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer }: As
   );
 }
 
-function Chips({ onPick, compact }: { onPick: (q: string) => void; compact?: boolean }) {
+function MemChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
-    <div className={cn("flex gap-2", compact ? "w-max" : "flex-wrap")}>
-      {examples().map((q) => (
+    <span className="inline-flex items-center gap-1 rounded-full border border-line bg-background/60 py-0.5 pl-2.5 pr-1">
+      {label}
+      <button type="button" onClick={onRemove} className="grid size-5 place-items-center rounded-full hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring" aria-label={t("Vergessen: {x}", { x: label })}><X className="size-3" aria-hidden="true" /></button>
+    </span>
+  );
+}
+
+function Chips({ items, onPick }: { items: string[]; onPick: (q: string) => void }) {
+  return (
+    <div className="flex w-max gap-2">
+      {items.map((q) => (
         <button key={q} type="button" onClick={() => onPick(q)}
-          className={cn("rounded-full border border-line bg-glass text-left text-foreground/90 hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring", compact ? "whitespace-nowrap px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm")}>
+          className="mv-chip-in whitespace-nowrap rounded-full border border-line bg-glass px-3 py-1.5 text-left text-xs font-medium text-foreground/90 hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
           {q}
         </button>
       ))}
@@ -174,12 +238,13 @@ function Chips({ onPick, compact }: { onPick: (q: string) => void; compact?: boo
   );
 }
 
-function BotMessage({ m, onRun, onLook, onAsk }: { m: Msg; onRun: (a: AssistantAction) => void; onLook: (area: "buero" | "studio", id: string) => void; onAsk: (q: string) => void }) {
+function BotMessage({ m, onRun, onLook, onAsk }: { m: Msg; onRun: (a: BrainAction) => void; onLook: (area: "buero" | "studio", id: string) => void; onAsk: (q: string) => void }) {
   const res = m.res;
   const danger = res?.details?.type === "safety" && res.details.level === "red";
+  if (!res && m.done) return <p className="mv-msg-in flex w-fit items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-semibold"><Check className="size-3.5 text-primary" aria-hidden="true" />{m.done}</p>;
   return (
-    <div className={cn("max-w-[95%] space-y-2 rounded-2xl rounded-bl-sm border bg-glass p-3", danger ? "border-destructive/70" : "border-line")}>
-      {res && (
+    <div className={cn("mv-msg-in max-w-[95%] space-y-2 rounded-2xl rounded-bl-sm border bg-glass p-3", danger ? "border-destructive/70" : "border-line")}>
+      {res && (res.source === "daten" || !!res.answer || !!res.details) && (
         <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
           res.source === "daten" ? "border-primary/50 text-primary" : "border-line text-foreground/70")}>
           {res.source === "daten" ? <BarChart3 className="size-3" aria-hidden="true" /> : <Info className="size-3" aria-hidden="true" />}
@@ -187,12 +252,25 @@ function BotMessage({ m, onRun, onLook, onAsk }: { m: Msg; onRun: (a: AssistantA
         </span>
       )}
       <p className={cn("text-sm", danger && "font-semibold")}>{danger && <ShieldAlert className="mr-1 inline size-4 text-destructive" aria-hidden="true" />}{m.text}</p>
+      {m.done && <p className="flex w-fit items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold"><Check className="size-3 text-primary" aria-hidden="true" />{t("Erledigt")}</p>}
+      {res?.answer && (() => {
+        /* Was schon im Antwortsatz steht, wiederholt die Karte nicht (Titel bzw. erster Punkt). */
+        const a = res.answer; const showTitle = !m.text.includes(a.title); const rest = a.bullets.filter((b) => !m.text.includes(b));
+        if (!showTitle && !rest.length && !a.note) return null;
+        return (
+          <div className="rounded-xl border border-line bg-background/40 p-2.5 text-xs">
+            {showTitle && <p className="text-sm font-semibold">{a.title}</p>}
+            {!!rest.length && <ul className={cn("list-disc space-y-0.5 pl-4", showTitle && "mt-1")}>{rest.map((b) => <li key={b}>{b}</li>)}</ul>}
+            {a.note && <p className="mt-1.5 flex items-start gap-1.5 text-foreground/75"><Info className="mt-0.5 size-3 shrink-0" aria-hidden="true" />{a.note}</p>}
+          </div>
+        );
+      })()}
       {res?.details && <DetailCard d={res.details} onLook={onLook} onAsk={onAsk} />}
       {!!res?.actions?.length && (
         <div className="flex flex-wrap gap-2 pt-1">
           {res.actions.map((a, k) => (
             <Button key={a.label} size="sm" variant={k === 0 ? "default" : "outline"} onClick={() => onRun(a)}>
-              {a.run === "startPlan" ? <Play aria-hidden="true" /> : a.run === "openBuilder" ? <SlidersHorizontal aria-hidden="true" /> : <Eye aria-hidden="true" />}{a.label}
+              {a.run === "startPlan" || a.run === "startLast" || a.run === "quickStart" ? <Play aria-hidden="true" /> : a.run === "openBuilder" || a.run === "setting" ? <SlidersHorizontal aria-hidden="true" /> : <Eye aria-hidden="true" />}{a.label}
             </Button>
           ))}
         </div>

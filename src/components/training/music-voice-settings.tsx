@@ -1,6 +1,6 @@
 // „Musik & Ansagen“: Stimme über eigener Musik verständlich machen (Spotify u. a.).
 import { useEffect, useState } from "react";
-import { Copy, Music2, Play } from "lucide-react";
+import { Activity, Copy, Music2, Play } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,9 @@ import { Switch } from "@/components/ui/switch";
 import { Segmented } from "@/components/movelet-ui";
 import { setVoiceFocusPrefs, voiceFocusPrefs } from "@/lib/duck";
 import { speak, stopSpeaking } from "@/lib/coach";
-import { canSystemDuck } from "@/lib/splash-sound";
+import { canSystemDuck, unlockSound } from "@/lib/splash-sound";
+import { hapticSupported, setTempoHaptic, setTempoMusic, useTempoPrefs } from "@/lib/tempo";
+import { setWakeWanted, wakeSupported, wakeWanted } from "@/lib/wake-lock";
 import { setWakeWord, wakeWordOn } from "@/lib/duck";
 import { useSpotifyState } from "@/lib/use-spotify";
 import {
@@ -24,6 +26,8 @@ const isAndroid = () => typeof navigator !== "undefined" && /Android/.test(navig
 export function MusicVoiceSettings() {
   const [vf, setVf] = useState(voiceFocusPrefs);
   const [wake, setWake] = useState(wakeWordOn);
+  const tp = useTempoPrefs();
+  const [wl, setWl] = useState(wakeWanted);
   const connected = useSpotifyState();
   const [sp, setSp] = useState(spotifyPrefs);
   const [cid, setCid] = useState("");
@@ -58,7 +62,7 @@ export function MusicVoiceSettings() {
         <Switch id="mv-cue" checked={vf.cue} onCheckedChange={(v) => upd({ cue: v })} />
       </div>
       <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="mv-cap" className="text-sm">{t("Untertitel")}<span className="block text-xs font-normal text-foreground/65">{t("Zeigt jede Ansage groß unten im Bild.")}</span></Label>
+        <Label htmlFor="mv-cap" className="text-sm">{t("Untertitel (Barrierefreiheit)")}<span className="block text-xs font-normal text-foreground/65">{t("Standardmäßig aus. Zeigt jede Ansage als Text – nur einschalten, wenn du die Stimme nicht hören kannst.")}</span></Label>
         <Switch id="mv-cap" checked={vf.captions} onCheckedChange={(v) => upd({ captions: v })} />
       </div>
       <div className="flex items-center justify-between gap-3">
@@ -66,6 +70,24 @@ export function MusicVoiceSettings() {
         <Switch id="mv-wake" checked={wake} onCheckedChange={(v) => { setWake(v); setWakeWord(v); }} />
       </div>
       <Button variant="outline" className="h-11" onClick={test}><Play aria-hidden="true" />{t("Ansage-Test mit Musik")}</Button>
+
+      <div className="space-y-3 border-t border-line pt-3">
+        <div className="flex items-center gap-2 text-sm font-semibold"><Activity aria-hidden="true" className="size-4" />{t("Im Takt")}</div>
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="mv-tmusic" className="text-sm">{t("Musik im Übungstakt")}<span className="block text-xs font-normal text-foreground/65">{t("Leise Klangwelt (Handpan, Kalimba, Trommel) im Tempo deiner Wiederholungen. Spotify wird dabei zusätzlich etwas leiser.")}</span></Label>
+          <Switch id="mv-tmusic" checked={tp.music} onCheckedChange={(v) => { setTempoMusic(v); if (v) void unlockSound(); }} />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="mv-thap" className="text-sm">{t("Vibration je Wiederholung")}<span className="block text-xs font-normal text-foreground/65">{hapticSupported() ? t("Kurzer Impuls bei jeder Wiederholung – so bleibst du im Takt, ohne hinzusehen.") : t("Auf diesem Gerät nicht verfügbar (Browser auf dem iPhone unterstützen keine Vibration).")}</span></Label>
+          <Switch id="mv-thap" checked={tp.haptic} disabled={!hapticSupported()} onCheckedChange={(v) => { setTempoHaptic(v); if (v) { try { navigator.vibrate?.(30); } catch { /* egal */ } } }} />
+        </div>
+        {wakeSupported() && (
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="mv-wl" className="text-sm">{t("Bildschirm anlassen")}<span className="block text-xs font-normal text-foreground/65">{t("Während eines Workouts geht der Bildschirm nicht aus. Im Player oben am Sonnen-Symbol jederzeit umschaltbar.")}</span></Label>
+            <Switch id="mv-wl" checked={wl} onCheckedChange={(v) => { setWl(v); setWakeWanted(v); }} />
+          </div>
+        )}
+      </div>
 
       <div className="space-y-2 border-t border-line pt-3">
         <div className="text-sm font-semibold">{t("Spotify")}</div>

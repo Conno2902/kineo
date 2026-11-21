@@ -168,7 +168,7 @@ export function parseMinutes(text: string): number | undefined {
 
 /* ───────── Erkennung ───────── */
 
-const RX = {
+export const RX = {
   red: /brustschmerz|brust schmerz|brustdruck|druck (auf|in) der brust|engegefuehl|atemnot|luftnot|kurzatmig|keine luft|schwindel|ohnmacht|ohnmaechtig|bewusstlos|herzrasen|herzstolpern|herzschmerz|herzinfarkt|\btaub\b|taubheit|laehmung|gelaehmt|\bakut\w*|starke\w* schmerz|heftige\w* schmerz|stechend\w*|ausstrahl\w*|kribbel\w*|chest pain|chest tightness|short(ness)? of breath|can t breathe|cannot breathe|\bdizz\w*|\bfaint\w*|\bnumb\w*|palpitation|severe pain|sharp pain|\bacute\b|tingl\w*|blackout|black out/,
   medical: /\b(verletz\w*|op|operation\w*|operiert|schwanger\w*|krank|kranke\w*|krankheit\w*|erkrank\w*|fieber\w*|erkaelt\w*|grippe|infekt\w*|bandscheibe\w*|bruch|gebrochen|riss|gerissen|arthrose|rheuma|bluthochdruck|herzkrank\w*|herzproblem\w*|diabet\w*|injur\w*|surgery|operated|pregnan\w*|sick|illness|fever|flu|fracture\w*|broken|torn|hernia|osteoporose|osteoporosis|thrombose|thrombosis)\b/,
   pain: /schmerz|weh tut|tut weh|\bpain\w*|\bhurt\w*|\bache\w*|\baching\b|\bsore\b|\baua\b/,
@@ -273,15 +273,26 @@ function parseArea(n: string): Area | undefined {
   return undefined;
 }
 
-/** Nur die Analyse – ohne Antwort. */
-export function parse(text: string): Parsed {
-  const n = norm(text);
+function slotsOf(text: string, n: string): { p: Parsed; rest: string } {
   const lim = parseLimitations(n);
   const { focus, mobility } = parseFocus(lim.rest);
   const p: Parsed = {
     intent: "unknown", minutes: parseMinutes(text), area: parseArea(n), focus, mobility, equipment: parseEquipment(n), intensity: parseIntensity(lim.rest),
     limitations: lim.tags, goal: parseGoal(n), discreet: /\b(unauffaellig\w*|diskret\w*|im meeting|discreet\w*|in a meeting)\b/.test(n),
   };
+  return { p, rest: lim.rest };
+}
+
+/** Nur die Angaben (Dauer, Bereich, Fokus, Geräte, Intensität, Einschränkungen, Ziel) – ohne Absicht und ohne Übungssuche. */
+export function parseSlots(text: string): Parsed {
+  return slotsOf(text, norm(text)).p;
+}
+
+/** Nur die Analyse – ohne Antwort. */
+export function parse(text: string): Parsed {
+  const n = norm(text);
+  const { p, rest } = slotsOf(text, n);
+  const lim = { tags: p.limitations, rest };
   const wantsPlan = RX.plan.test(n) || p.minutes != null || !!p.focus || !!p.equipment || p.limitations.length > 0;
   if (RX.red.test(n)) { p.intent = "safety"; p.safety = "red"; return p; }
   if (RX.medical.test(n)) { p.intent = "safety"; p.safety = "medical"; return p; }
@@ -311,10 +322,12 @@ const STOP = new Set([
   "exercise", "exercises", "instead", "with", "something", "else", "other", "some", "give", "show", "tell", "about", "doing", "kineo", "frag", "hey", "hallo", "hi",
 ]);
 const stem = (w: string) => (w.length > 4 ? w.replace(/(en|er|es|e|n|s)$/, "") : w);
-const tokens = (s: string) => norm(s).split(" ").filter((w) => w.length >= 3 && !STOP.has(w)).map(stem);
+export const tokens = (s: string) => norm(s).split(" ").filter((w) => w.length >= 3 && !STOP.has(w)).map(stem);
 
+const LEV_ROW = new Int32Array(64);
 function lev(a: string, b: string): number {
-  const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
+  const dp = b.length < LEV_ROW.length ? LEV_ROW : new Int32Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) dp[j] = j;
   for (let i = 1; i <= a.length; i++) {
     let prev = dp[0]; dp[0] = i;
     for (let j = 1; j <= b.length; j++) { const tmp = dp[j]; dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = tmp; }
@@ -326,11 +339,21 @@ function tokSim(q: string, n: string): number {
   if (q.length >= 4 && n.length >= 4 && (n.startsWith(q) || q.startsWith(n))) return 0.9;
   if (q.length >= 5 && n.includes(q)) return 0.75;
   if (n.length >= 5 && q.includes(n)) return 0.6;
-  const r = 1 - lev(q, n) / Math.max(q.length, n.length);
+  const max = Math.max(q.length, n.length);
+  // Die Distanz ist mindestens der Längenunterschied – reicht der schon zum Verwerfen, entfällt die Rechnung.
+  if (1 - Math.abs(q.length - n.length) / max < 0.75) return 0;
+  const r = 1 - lev(q, n) / max;
   return r >= 0.75 ? r * 0.8 : 0;
 }
+const NAME_TOK = new Map<string, string[]>();
+/** Namens-Tokens einmal berechnen und merken (nur Beschleunigung, gleiches Ergebnis). */
+function nameTokens(name: string): string[] {
+  let nt = NAME_TOK.get(name);
+  if (!nt) { nt = norm(name).split(" ").filter((w) => w.length >= 2).map(stem); NAME_TOK.set(name, nt); }
+  return nt;
+}
 function nameScore(qt: string[], name: string): number {
-  const nt = norm(name).split(" ").filter((w) => w.length >= 2).map(stem);
+  const nt = nameTokens(name);
   if (!qt.length || !nt.length) return 0;
   let sum = 0; const used = new Set<number>();
   for (const q of qt) {
@@ -344,7 +367,17 @@ function nameScore(qt: string[], name: string): number {
 export type Found = { area: "buero"; ex: Exercise; score: number } | { area: "studio"; ex: GymEx; score: number };
 
 /** Beste Übung zum Suchtext aus Büro- und Studio-Bibliothek. */
+const FIND_MEMO = new Map<string, Found | null>();
 export function findExercise(query: string, prefer?: Area, min = 0.62): Found | null {
+  const key = `${prefer ?? ""}|${min}|${query}`;
+  const hit = FIND_MEMO.get(key);
+  if (hit !== undefined) return hit;
+  const r = findExerciseUncached(query, prefer, min);
+  if (FIND_MEMO.size > 500) FIND_MEMO.clear();
+  FIND_MEMO.set(key, r);
+  return r;
+}
+function findExerciseUncached(query: string, prefer: Area | undefined, min: number): Found | null {
   const qt = tokens(query);
   if (!qt.length) return null;
   let best: Found | null = null;
@@ -360,14 +393,14 @@ export function findExercise(query: string, prefer?: Area, min = 0.62): Found | 
   return best && best.score >= min ? best : null;
 }
 
-function replaceQuery(rest: string): string {
+export function replaceQuery(rest: string): string {
   const m = /\b(?:alternative\w* (?:zu|zur|zum|fuer|for|to)|ersatz fuer|anstelle von|anstelle|anstatt|statt|instead of|replace(?:ment for)?|swap(?: out)?|substitute(?: for)?)\s+(.+)$/.exec(rest);
   if (m && tokens(m[1]).length) return m[1];
   const before = /^(.+?)\s+(?:ersetzen|ersetze|austauschen|tauschen|stattdessen|replace|swap)\b/.exec(rest);
   if (before && tokens(before[1]).length) return before[1];
   return rest;
 }
-function explainQuery(rest: string): string {
+export function explainQuery(rest: string): string {
   return rest.replace(/\b(erklaer\w*|erlaeuter\w*|wie geht|wie gehen|wie mache ich|wie macht man|wie fuehre ich|warum|wieso|weshalb|wozu|was bringt|was bringen|was ist|explain\w*|how do i do|how do i|how to do|how to|why|what is|what s)\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -379,7 +412,7 @@ const list = (a: string[]) => (a.length <= 1 ? a.join("") : `${a.slice(0, -1).jo
 const uniq = <T,>(a: T[]) => [...new Set(a)];
 const mins = (secs: number) => Math.max(1, Math.round(secs / 60));
 
-function focusLabel(f: BodyFocus): string {
+export function focusLabel(f: BodyFocus): string {
   switch (f) {
     case "ruecken": return t("Rücken");
     case "nacken": return t("Nacken");
@@ -395,7 +428,7 @@ function focusLabel(f: BodyFocus): string {
   }
 }
 
-const BUERO_REGION: Record<BodyFocus, Region> = {
+export const BUERO_REGION: Record<BodyFocus, Region> = {
   ruecken: "ruecken", nacken: "nacken", schulter: "schultern", beine: "beine", core: "ruecken", oberkoerper: "schultern", ganzkoerper: "ganzkoerper",
   mobility: "ganzkoerper", huefte: "huefte", handgelenke: "handgelenke", brust: "bws",
 };
@@ -403,7 +436,7 @@ const STUDIO_FOCUS: Partial<Record<BodyFocus, GFocus>> = {
   ruecken: "pull", nacken: "ober", schulter: "ober", beine: "unter", huefte: "unter", oberkoerper: "ober", brust: "push", ganzkoerper: "ganz", handgelenke: "ober",
 };
 
-function decideArea(p: Parsed, ctx: AssistantContext): Area {
+export function decideArea(p: Parsed, ctx: AssistantContext): Area {
   if (p.area) return p.area;
   if (p.discreet) return "buero";
   if (p.goal) return "studio";
@@ -547,7 +580,7 @@ function studioItem(it: WItem, k: number): PlanItem {
   return { id: it.exId, name: ex ? gName(ex) : it.exId, secs, detail: `${it.runM ? `${it.runM} m + ` : ""}${it.amount} ${it.unit}` };
 }
 
-function planResult(p: Parsed, ctx: AssistantContext, notice?: string): AssistantResult {
+export function planResult(p: Parsed, ctx: AssistantContext, notice?: string): AssistantResult {
   const area = decideArea(p, ctx);
   const plan = area === "studio" ? studioPlan(p, ctx) : bueroPlan(p, ctx);
   const ids = plan.area === "buero" ? plan.items.map((x) => x.id) : undefined;
@@ -601,7 +634,7 @@ function studioAlternatives(ex: GymEx, p: Parsed, ctx: AssistantContext): AltIte
     .map(({ g, why }) => ({ id: g.id, area: "studio" as const, name: gName(g), why }));
 }
 
-function replaceResult(p: Parsed, ctx: AssistantContext): AssistantResult {
+export function replaceResult(p: Parsed, ctx: AssistantContext): AssistantResult {
   const f = p.query ? findExercise(p.query, p.area ?? ctx.mode) : null;
   if (!f) return { kind: "replace", source: "allgemein", parsed: p, text: t("Diese Übung habe ich nicht gefunden. Nenne mir den Namen so, wie er in der Übungsbibliothek steht."), details: helpDetails() };
   const name = f.area === "buero" ? exName(f.ex) : gName(f.ex);
@@ -650,7 +683,7 @@ export function explainExercise(area: Area, id: string): ExerciseDetails | null 
   };
 }
 
-function explainResult(p: Parsed, ctx: AssistantContext): AssistantResult {
+export function explainResult(p: Parsed, ctx: AssistantContext): AssistantResult {
   const f = p.query ? findExercise(p.query, p.area ?? ctx.mode) : null;
   const d = f ? explainExercise(f.area, f.ex.id) : null;
   if (!f || !d) return { kind: "explain", source: "allgemein", parsed: p, text: t("Diese Übung habe ich nicht gefunden. Nenne mir den Namen so, wie er in der Übungsbibliothek steht."), details: helpDetails() };
@@ -669,7 +702,7 @@ export function clampSentences(s: string, max = 2): string {
 
 /* ───────── Rückblick ───────── */
 
-function reviewResult(p: Parsed, ctx: AssistantContext): AssistantResult {
+export function reviewResult(p: Parsed, ctx: AssistantContext): AssistantResult {
   const now = ctx.now ?? new Date();
   const ws = weekStart(now).getTime();
   const breaks = ctx.history.filter((h) => h.completed && new Date(h.at).getTime() >= ws);
@@ -726,7 +759,7 @@ export function examples(): string[] {
   ];
 }
 
-function helpDetails(): HelpDetails {
+export function helpDetails(): HelpDetails {
   return {
     type: "help",
     capabilities: [
@@ -739,7 +772,7 @@ function helpDetails(): HelpDetails {
   };
 }
 
-function safetyResult(p: Parsed, ctx: AssistantContext): AssistantResult {
+export function safetyResult(p: Parsed, ctx: AssistantContext): AssistantResult {
   const level = p.safety ?? "caution";
   if (level === "red") {
     return {

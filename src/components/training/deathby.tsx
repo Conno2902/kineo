@@ -1,6 +1,7 @@
 // „Death by …“: Minute 1 = 1 Wiederholung, Minute 2 = 2 … – wer die Menge in einer Minute nicht mehr schafft, ist raus.
 // Einrichten (Übung, Start, Steigerung, Mitspieler) im Blatt; das Spiel selbst läuft im Vollbild mit Minutenuhr, Signalen und Ansage.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useWakeLock } from "@/lib/wake-lock";
 import { createPortal } from "react-dom";
 import { BookOpen, Check, Crown, Flag, Play, Skull, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -163,15 +164,8 @@ function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onSave }: { cfg: 
     else if (secLeft <= 3 && soundOn()) playSignal("tick");
   }, [pre, minute, secLeft, done, ex, reps]);
   useEffect(() => { if (!done && minute >= MAX_MIN && secLeft <= 1) setEndAt(Date.now()); }, [minute, secLeft, done]);
-  /* Bildschirm anlassen */
-  useEffect(() => {
-    type Lock = { release: () => Promise<void> };
-    const wl = (navigator as unknown as { wakeLock?: { request: (x: "screen") => Promise<Lock> } }).wakeLock;
-    if (!wl || done) return;
-    let lock: Lock | null = null; let alive2 = true;
-    wl.request("screen").then((l) => { if (alive2) lock = l; else void l.release(); }).catch(() => undefined);
-    return () => { alive2 = false; if (lock) void lock.release().catch(() => undefined); };
-  }, [done]);
+  /* Bildschirm anlassen (Einstellung im Player-Kopf abschaltbar) */
+  useWakeLock(!done);
 
   const knockOut = (i: number) => {
     const o = { ...out, [i]: { minute, partial: Math.min(partial, amtFor(i, reps) - 1) } };

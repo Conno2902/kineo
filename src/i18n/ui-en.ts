@@ -1,5 +1,10 @@
 import { UI_EN_AUDIO } from "./ui-en-audio";
 import { UI_EN_WOW } from "./ui-en-wow";
+import { UI_EN_BRAIN } from "./ui-en-brain";
+import { UI_EN_KLAR } from "./ui-en-klar";
+import { UI_EN_FIG } from "./ui-en-fig";
+import { UI_EN_YEAR } from "./ui-en-year";
+import { UI_EN_OFFEN } from "./ui-en-offen";
 import { UI_EN_P1 } from "./ui-en-p1";
 import { UI_EN_P3 } from "./ui-en-p3";
 import { UI_EN_P4 } from "./ui-en-p4";
@@ -3400,4 +3405,9 @@ export const UI_EN: Record<string, string> = {
   ...UI_EN_P3,
   ...UI_EN_P4,
   ...UI_EN_WEB,
+  ...UI_EN_BRAIN,
+  ...UI_EN_KLAR,
+  ...UI_EN_FIG,
+  ...UI_EN_YEAR,
+  ...UI_EN_OFFEN,
 };

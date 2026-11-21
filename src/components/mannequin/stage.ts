@@ -75,7 +75,8 @@ export interface Stage {
   dispose: () => void;
 }
 
-export function createStage(canvas: HTMLCanvasElement, wrap: HTMLElement, frame: (dt: number, now: number) => boolean): Stage | null {
+/** `faceless`: Premium-Figur mit glattem Kopf ohne Gesicht (Farbgebung über Scheitelpunktfarben bleibt gleich). */
+export function createStage(canvas: HTMLCanvasElement, wrap: HTMLElement, frame: (dt: number, now: number) => boolean, opts: { faceless?: boolean } = {}): Stage | null {
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
@@ -94,7 +95,7 @@ export function createStage(canvas: HTMLCanvasElement, wrap: HTMLElement, frame:
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.002; scene.add(floor);
 
   const mat = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.04 }));
-  const rig = buildRig(mat);
+  const rig = buildRig(mat, { faceless: opts.faceless });
   scene.add(rig.root);
 
   // Ruheposition (vor jeder Pose): Gelenkpositionen im Figurenraum

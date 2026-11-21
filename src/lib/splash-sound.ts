@@ -9,7 +9,7 @@
 //   vorn, Wählen spielt seinen Schluss. Stil „Kurz“ = nur Motiv und Schluss. Die frühere Raumgeräusch-Szene
 //   (Lüftung, Straße, Laufband …) ist entfernt: nachgebaute Geräusche klangen wie Rauschen bzw. Geschirr.
 // Browser spielen Ton erst nach einer Berührung/Taste.
-import { kwCadence, kwFocus, kwPick, kwPreload, kwRunning, kwStart, kwStop, type SpaceMode } from "@/lib/klangwelt";
+import { kwCadence, kwFocus, kwGrooveRep, kwGrooveStart, kwGrooveStop, kwPick, kwPreload, kwRunning, kwStart, kwStop, type SpaceMode } from "@/lib/klangwelt";
 import cardFlipUrl from "@/assets/sound/card-flip.m4a";
 import cardShuffleUrl from "@/assets/sound/card-shuffle.m4a";
 
@@ -293,3 +293,12 @@ export function signalFor(freq: number, ms: number): SignalKind {
   if (freq >= 1100) return "switch";
   return "tick";
 }
+
+/* ───────── Takt-Musik im Player (Einstellung „Musik im Übungstakt“, standardmäßig aus) ───────── */
+export function grooveStart(lively = false) {
+  const c = get(); if (!c) return;
+  if (c.state !== "running") void c.resume().catch(() => undefined);
+  kwGrooveStart(c, chain(c).rec, { mode: space(), lively, gain: 0.5 });
+}
+export const grooveRep = (period?: number) => kwGrooveRep(period);
+export const grooveStop = (fade = 0.6) => kwGrooveStop(fade);

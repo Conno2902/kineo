@@ -10,3 +10,13 @@ export function figure(): "w" | "m" {
   const p = figurePref(); if (p !== "auto") return p;
   try { return localStorage.getItem(SEX_KEY) === "w" ? "w" : "m"; } catch { return "m"; }
 }
+
+/** Aussehen der 3D-Figur: „premium“ = matte Studiofigur ohne Gesicht (Standard), „klassisch“ = bisherige Figur mit Gesicht. */
+export type FigLook = "premium" | "klassisch";
+const LOOK_KEY = "kineo:figLook";
+export const FIG_LOOK_EVENT = "kineo:figlook";
+export const figLook = (): FigLook => { try { return localStorage.getItem(LOOK_KEY) === "klassisch" ? "klassisch" : "premium"; } catch { return "premium"; } };
+export const setFigLook = (v: FigLook) => {
+  try { localStorage.setItem(LOOK_KEY, v); } catch { /* voll */ }
+  window.dispatchEvent(new Event(FIG_LOOK_EVENT));
+};

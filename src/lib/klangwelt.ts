@@ -3,7 +3,7 @@
 // • Drei Ebenen im Raum: Handpan Mitte, Kalimba links (Büro), Trommel rechts (Studio). 3D = HRTF (Kopfhörer),
 //   Stereo = klassisches Panorama (Lautsprecher). Zeigt man auf einen Bereich, rückt seine Ebene nach vorn.
 // • Gemeinsamer, warmer Raumhall (berechnete Impulsantwort). Leise Anschläge sind dunkler, jede Note minimal anders.
-import { BAR, BARS, INST_GAIN, LAYOUT, SEND, TAIL, bar, brightness, cadence, instOf, intro, newState, outro, rng, type Focus, type Layer, type Note, type SampleKey, type ScoreState, type Side } from "@/lib/klangwelt-score";
+import { BAR, BARS, INST_GAIN, LAYOUT, SEND, TAIL, bar, brightness, cadence, grooveRep, instOf, intro, newState, outro, rng, type Focus, type Layer, type Note, type SampleKey, type ScoreState, type Side } from "@/lib/klangwelt-score";
 import hpD3 from "@/assets/sound/kw/hp-d3.m4a";
 import hpA3 from "@/assets/sound/kw/hp-a3.m4a";
 import hpB3 from "@/assets/sound/kw/hp-b3.m4a";
@@ -236,3 +236,41 @@ export function kwStop(fade = 0.9) {
 }
 // Im Hintergrund drosseln Browser die Zeitgeber – dann lieber leise aufhören als stolpern.
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden) kwStop(0.4); });
+
+/* ───────── Takt-Musik im Player (leise, im Tempo der Wiederholungen) ─────────
+   Wird pro Wiederholung angestoßen: Dauer der Wiederholung = gemessener Abstand der letzten Anstöße (geglättet).
+   Läuft über denselben Ausgang wie alle Kineo-Klänge – wird also während Ansagen automatisch leiser. */
+interface Groove { rig: Rig; i: number; period: number; last: number; r: () => number; voices: Voice[]; lively: boolean }
+let groove: Groove | null = null;
+export const kwGrooveRunning = () => !!groove && groove.rig.alive;
+export function kwGrooveStart(c: AudioContext, dest: AudioNode, opt: { mode: SpaceMode; lively?: boolean; gain?: number }) {
+  if (groove && groove.rig.alive) { groove.lively = !!opt.lively; return; }
+  const go = () => {
+    if (groove && groove.rig.alive) return;
+    const rig = rigUp(c, dest, opt.mode, null);
+    const now = c.currentTime; const target = opt.gain ?? 0.55;
+    rig.out.gain.setValueAtTime(0.0001, now); rig.out.gain.linearRampToValueAtTime(target, now + 0.8);
+    groove = { rig, i: 0, period: 2.4, last: 0, r: rng((Math.random() * 1e9) | 0), voices: [], lively: !!opt.lively };
+  };
+  if (kwReady()) go(); else void kwPreload(c).then((ok) => { if (ok && c.state === "running") go(); });
+}
+/** Eine Wiederholung beginnt jetzt. `period` (s) erzwingt die Dauer, sonst gemessen. */
+export function kwGrooveRep(period?: number) {
+  const g = groove; if (!g || !g.rig.alive) return;
+  const c = g.rig.c; const now = c.currentTime;
+  if (period) g.period = period;
+  else if (g.last) { const d = now - g.last; if (d > 0.7 && d < 7) g.period = g.period * 0.4 + d * 0.6; }
+  g.last = now;
+  for (const v of g.voices) if (v.at > now + 0.02) { try { v.src.stop(); } catch { /* vorbei */ } }
+  g.voices = [];
+  for (const n of grooveRep(g.i, g.period, g.r, g.lively)) { const v = voice(g.rig, n, now + 0.03 + n.t); if (v) g.voices.push(v); }
+  g.i += 1;
+}
+export function kwGrooveStop(fade = 0.6) {
+  const g = groove; if (!g) return;
+  groove = null;
+  const now = g.rig.c.currentTime;
+  for (const v of g.voices) if (v.at > now + 0.02) { try { v.src.stop(); } catch { /* vorbei */ } }
+  rigDown(g.rig, now, fade);
+}
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden) kwGrooveStop(0.3); });

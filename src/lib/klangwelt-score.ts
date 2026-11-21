@@ -142,3 +142,29 @@ export const INST_GAIN = { hp: 0.34, ka: 0.45, dr: 0.72 } as const; // ≈ −22
 export const instOf = (s: SampleKey) => s.slice(0, 2) as keyof typeof INST_GAIN;
 /** Velocity → Klangfarbe: leise Anschläge sind dunkler (wie bei echten Instrumenten). */
 export const brightness = (v: number) => 1600 + 7400 * Math.pow(v, 1.5);
+
+/* ───────── Takt-Musik im Player: ein Takt je Wiederholung ─────────
+   Akkordfolge D – Hm – A – D(add9), je Wiederholung ein Akkord. Auf der „Eins“ (Wiederholung beginnt) Trommel + Handpan-Grundton,
+   in der Mitte (Umkehrpunkt der Bewegung) ein Kalimba-Ton, dazwischen zwei sehr leise Fingerschläge. Ruhig, nie aufdringlich. */
+const GROOVE: { root: SampleKey; mid: SampleKey[]; ka: SampleKey[] }[] = [
+  { root: "hp-d3", mid: ["hp-a3", "hp-d4", "hp-fs4"], ka: ["ka-d5", "ka-fs5", "ka-a5"] },
+  { root: "hp-b3", mid: ["hp-d4", "hp-fs4", "hp-b4"], ka: ["ka-d5", "ka-fs5", "ka-b5"] },
+  { root: "hp-a3", mid: ["hp-e4", "hp-a4", "hp-d4"], ka: ["ka-e5", "ka-a5", "ka-a4"] },
+  { root: "hp-d4", mid: ["hp-e4", "hp-a4", "hp-fs4"], ka: ["ka-d6", "ka-e5", "ka-a5"] },
+];
+/** Noten für eine Wiederholung der Länge `period` (s). `i` = laufende Wiederholung, `lively` = Studio (etwas mehr Puls). */
+export function grooveRep(i: number, period: number, r: () => number, lively = false): Note[] {
+  const ch = GROOVE[((i % 4) + 4) % 4];
+  const p = Math.max(0.8, Math.min(6, period));
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length) % a.length];
+  const notes: Note[] = [
+    { t: 0, s: "dr-dum", v: lively ? 0.5 : 0.36, layer: "studio" },
+    { t: 0.012, s: ch.root, v: 0.42, layer: "mitte" },
+    { t: p / 2, s: pick(ch.ka), v: 0.3 + r() * 0.08, layer: "buero" },
+    { t: p / 4, s: "dr-tek", v: lively ? 0.22 : 0.14, layer: "studio" },
+    { t: (3 * p) / 4, s: "dr-tek", v: lively ? 0.2 : 0.12, layer: "studio" },
+  ];
+  if (i % 2 === 1) notes.push({ t: p / 2 + 0.02, s: pick(ch.mid), v: 0.26, layer: "mitte" });
+  if (lively && p > 1.6) notes.push({ t: p / 2, s: "dr-dum", v: 0.3, layer: "studio" });
+  return notes;
+}

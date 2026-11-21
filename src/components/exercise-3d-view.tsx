@@ -11,6 +11,7 @@ import { musclesForExercise, mgLabel } from "@/lib/muscle-groups";
 import { applyPose, lerpPose } from "@/components/mannequin/rig";
 import { clipFor, fullKeys } from "@/components/mannequin/clips";
 import { createStage, orbitCamera, SECONDARY, type Stage } from "@/components/mannequin/stage";
+import { useFigLook } from "@/lib/use-fig-look";
 
 export interface Exercise3DViewProps { exerciseId: string; compact?: boolean; className?: string }
 
@@ -38,6 +39,7 @@ export function Exercise3DView({ exerciseId, compact, className }: Exercise3DVie
   const [phase, setPhase] = useState<0 | 1>(0);
   const [playing, setPlaying] = useState(() => !prefersReduced());
   const live = useRef({ phase: 0 as 0 | 1, kick: () => {} });
+  const look = useFigLook();
 
   useEffect(() => {
     if (noGl || !resolved) return;
@@ -61,7 +63,7 @@ export function Exercise3DView({ exerciseId, compact, className }: Exercise3DVie
       orbitCamera(stage.camera, YAW_SIDE + (YAW_THREE - YAW_SIDE) * ease(camT), 0.14, dist, ty);
       return camT < 1 || blend !== target;
     };
-    stage = createStage(canvas, wrap, frame);
+    stage = createStage(canvas, wrap, frame, { faceless: look === "premium" });
     if (!stage) { setNoGl(true); return; }
     // Requisiten: nur Stuhl und Matte (andere Requisiten der Clips sind hier für die Pose nicht nötig)
     const props = new Set(clip.props ?? []);
@@ -81,7 +83,7 @@ export function Exercise3DView({ exerciseId, compact, className }: Exercise3DVie
     const s = stage, l = live.current;
     l.kick = () => s.kick();
     return () => { l.kick = () => {}; s.dispose(); };
-  }, [noGl, resolved, muscles]);
+  }, [noGl, resolved, muscles, look]);
 
   useEffect(() => { live.current.phase = phase; live.current.kick(); }, [phase]);
   useEffect(() => { setPhase(0); }, [exerciseId]);

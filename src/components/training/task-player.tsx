@@ -1,6 +1,7 @@
 // Spieler für das Kartenspiel und die Workouts auf Zeit: Stoppuhr, eine Aufgabe nach der anderen, Ende mit Auswertung.
 // Kartenspiel: Karte verdeckt → antippen/Leertaste deckt auf (Geräusch, Ansage) → Übung machen → „Erledigt“ → nächste Karte.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useWakeLock } from "@/lib/wake-lock";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Check, ChevronsDown, Dices, FerrisWheel, Info, Pause, Play, RotateCcw, Timer, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -85,17 +86,8 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
     if (!hidden && fresh) { const first = spec.tasks[0]; say(t("Die Uhr läuft. {x}.", { x: first ? `${first.round ? `${first.round}: ` : ""}${spoken(first, gById(first.exId ?? ""))}` : "" })); if (soundOn()) playSignal("go"); }
   }, []);
   useEffect(() => { if (finished || paused) return; const id = window.setInterval(() => setNow(Date.now()), 250); return () => window.clearInterval(id); }, [finished, paused]);
-  /* Bildschirm anlassen */
-  useEffect(() => {
-    type Lock = { release: () => Promise<void>; released?: boolean };
-    const wl = (navigator as unknown as { wakeLock?: { request: (x: "screen") => Promise<Lock> } }).wakeLock;
-    if (!wl || finished) return;
-    let lock: Lock | null = null; let alive = true;
-    const ask = () => { if (document.visibilityState !== "visible") return; wl.request("screen").then((l) => { if (alive) lock = l; else void l.release(); }).catch(() => undefined); };
-    const onVis = () => { if (document.visibilityState === "visible" && (!lock || lock.released)) ask(); };
-    ask(); document.addEventListener("visibilitychange", onVis);
-    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); if (lock) void lock.release().catch(() => undefined); };
-  }, [finished]);
+  /* Bildschirm anlassen (Einstellung im Player-Kopf abschaltbar) */
+  useWakeLock(!finished);
   /* Zeitlimit */
   useEffect(() => { if (!finished && left === 0) { setFinished("zeit"); say(t("Zeit ist um!")); if (soundOn()) playSignal("done"); vibrate([120, 60, 120]); } }, [left, finished]);
   /* Zeit-Aufgabe (Halten, Pause): Vorlauf-Signale und automatisches Ende */

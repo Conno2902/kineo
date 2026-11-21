@@ -128,6 +128,25 @@ export function WebConnectDialog({ open, onOpenChange }: { open: boolean; onOpen
   );
 }
 
+/** Erststart (Web-Ausgabe): dieselben Hinweise wie die Begrüßung – direkt im ersten Schritt statt als eigener Dialog. */
+export function WebWelcomeInline() {
+  const [legal, setLegal] = useState(false);
+  const { loginAvailable } = useWebConfig();
+  if (!IS_WEB) return null;
+  return (
+    <>
+      <ul className="space-y-2.5 text-sm">
+        <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Ohne Konto sofort nutzbar. Alles bleibt in diesem Browser auf deinem Gerät.")}</li>
+        {loginAvailable && <li className="flex gap-2"><Cloud className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Mehrere Geräte? Später unter Profil mit deinem Microsoft-Konto verbinden – gespeichert wird nur in deiner eigenen OneDrive.")}</li>}
+        <li className="flex gap-2"><Scale className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /><button type="button" className="text-left underline underline-offset-2" onClick={() => setLegal(true)}>{tr("Datenschutz & Impressum")}</button></li>
+      </ul>
+      <LegalDialog open={legal} onOpenChange={setLegal} />
+    </>
+  );
+}
+/** Begrüßung gilt als gesehen (Erststart hat sie schon gezeigt). */
+export function markWebWelcomed() { try { if (IS_WEB) localStorage.setItem(WELCOME, new Date().toISOString()); } catch { /* egal */ } void ensurePersistentStorage(); }
+
 /** Begrüßung beim ersten Öffnen der Web-Ausgabe. */
 export function WebWelcome({ onConnect }: { onConnect: () => void }) {
   const [open, setOpen] = useState(() => { try { return IS_WEB && !localStorage.getItem(WELCOME) && !new URLSearchParams(window.location.search).get("code"); } catch { return false; } });

@@ -11,7 +11,8 @@ import { setSplashMode, splashMode, type SplashMode } from "@/components/splash"
 import { phoneStudio, setPhoneStudio } from "@/lib/phone-mode";
 import { useDevice, type FxPref } from "@/lib/device";
 import { setSoundPrefs, soundPrefs } from "@/lib/splash-sound";
-import { figurePref, setFigurePref, type FigurePref } from "@/lib/figure";
+import { figurePref, setFigLook, setFigurePref, type FigLook, type FigurePref } from "@/lib/figure";
+import { useFigLook } from "@/lib/use-fig-look";
 import { ACCENTS, B_MOTTOS, S_MOTTOS, ST_ACCENTS, studioSwatch, type Appearance, type Font, type Radius } from "@/lib/appearance";
 import type { ThemePref } from "@/lib/theme";
 import { AreaLook } from "@/components/studio-look-settings";
@@ -35,6 +36,7 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
   const [phone, setPhone] = useState(phoneStudio);
   const [splashSnd, setSplashSnd] = useState(() => soundPrefs().welcome);
   const [fig, setFig] = useState<FigurePref>(figurePref);
+  const figLook = useFigLook();
   const bLabel = `${t(B_MOTTOS.find((m) => m.id === value.bMotto)?.label ?? "")} · ${t(ACCENTS.find((a) => a.id === value.accent)?.label ?? "")}`;
   const sLabel = `${t(S_MOTTOS.find((m) => m.id === value.sMotto)?.label ?? "")} · ${t(ST_ACCENTS.find((a) => a.id === value.stAccent)?.label ?? "")}`;
   return (
@@ -84,6 +86,11 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
           <Segmented label={t("Person auf dem Begrüßungsbildschirm")} value={fig} onChange={(v: FigurePref) => { setFig(v); setFigurePref(v); }}
             options={[{ value: "auto", label: t("Wie im Profil") }, { value: "w", label: t("Frau") }, { value: "m", label: t("Mann") }]} />
           <p className="mt-1 text-xs text-foreground/70">{t("„Wie im Profil“ nutzt dein Geschlecht aus Profil › Über dich (ohne Angabe: Mann).")}</p>
+        </div>
+        <div className="pt-2">
+          <Segmented label={t("3D-Figur")} value={figLook} onChange={(v: FigLook) => setFigLook(v)}
+            options={[{ value: "premium", label: t("Premium (ohne Gesicht)") }, { value: "klassisch", label: t("Klassisch") }]} />
+          <p className="mt-1 text-xs text-foreground/70">{t("Gilt für die 3D-Bewegungsbilder und Standbilder, solange kein Foto da ist.")}</p>
         </div>
         <div className="flex items-start justify-between gap-3 pt-2">
           <div><Label htmlFor="look-splash-snd">{t("Klang beim Begrüßungsbildschirm")}</Label><p className="text-xs text-foreground/75">{t("Kurzes Kineo-Motiv beim Start. Alle weiteren Klänge: Profil › Coach & Ansagen.")}</p></div>

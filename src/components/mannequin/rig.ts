@@ -17,6 +17,7 @@ export interface Rig {
   /** Bezugspunkt Brustkorb (Ursprung des Brust-Gelenks) */
   chestMesh: THREE.Object3D;
   skinned: THREE.SkinnedMesh[];
+  /** Augen (für das Blinzeln); leer bei der Figur ohne Gesicht. */
   eyes: THREE.Mesh[];
 }
 
@@ -136,8 +137,19 @@ function skinRig(root: THREE.Bone, bones: THREE.Bone[], pick: (m: THREE.Mesh) =>
 
 export interface RigMats { skin: THREE.Material; shirt: THREE.Material; pants: THREE.Material; shoe: THREE.Material; sole: THREE.Material; hair: THREE.Material; eye: THREE.Material }
 
+export interface RigOpts {
+  /** Premium-Figur: glatter, eiförmiger Kopf ohne Nase, Ohren, Augen, Brauen und Haar. */
+  faceless?: boolean;
+}
+
+/** Glatter Kopf der Premium-Figur: ein durchgehendes Ei (oben breiter, zum Kinn schmaler und leicht nach vorn). */
+const eggHead = () => organic([
+  [-0.004, 0, 0, 0.034], [0.022, 0.05, 0.056, 0.032], [0.055, 0.07, 0.082, 0.022], [0.095, 0.085, 0.099, 0.01],
+  [0.14, 0.09, 0.104, 0.002], [0.185, 0.08, 0.094, -0.006], [0.222, 0, 0, -0.01],
+], 36, 6);
+
 /** Baut die Figur. Ein einzelnes Material färbt alles gleich (Zielpose-Schatten, Prüfskripte). */
-export function buildRig(matIn: THREE.Material | RigMats): Rig {
+export function buildRig(matIn: THREE.Material | RigMats, opts: RigOpts = {}): Rig {
   const M: RigMats = matIn instanceof THREE.Material
     ? { skin: matIn, shirt: matIn, pants: matIn, shoe: matIn, sole: matIn, hair: matIn, eye: matIn }
     : matIn;
@@ -161,15 +173,19 @@ export function buildRig(matIn: THREE.Material | RigMats): Rig {
   const head = group(neck, [0, 0.075, 0]);
   const eyes: THREE.Mesh[] = [];
   const H = (g: THREE.BufferGeometry, mat: THREE.Material, p: Vec3, sc?: Vec3, r?: Vec3) => { const m = add("head", mesh(g, mat, p, sc, r)); head.add(m); return m; };
-  H(sph(1), M.skin, [0, 0.108, 0.0], [0.09, 0.112, 0.104]); // Schädel
-  H(sph(1), M.skin, [0, 0.058, 0.03], [0.068, 0.062, 0.074]); // Kiefer/Kinn
-  H(sph(1), M.skin, [0, 0.096, 0.1], [0.012, 0.022, 0.016]); // Nase
-  for (const sd of [1, -1]) {
-    H(sph(1), M.skin, [0.088 * sd, 0.1, -0.004], [0.012, 0.026, 0.018]); // Ohr
-    eyes.push(H(sph(1), M.eye, [0.031 * sd, 0.122, 0.088], [0.012, 0.008, 0.008])); // Auge
-    H(sph(1), M.hair, [0.031 * sd, 0.141, 0.093], [0.02, 0.004, 0.006]); // Braue
+  if (opts.faceless) {
+    H(eggHead(), M.skin, [0, 0, 0]);
+  } else {
+    H(sph(1), M.skin, [0, 0.108, 0.0], [0.09, 0.112, 0.104]); // Schädel
+    H(sph(1), M.skin, [0, 0.058, 0.03], [0.068, 0.062, 0.074]); // Kiefer/Kinn
+    H(sph(1), M.skin, [0, 0.096, 0.1], [0.012, 0.022, 0.016]); // Nase
+    for (const sd of [1, -1]) {
+      H(sph(1), M.skin, [0.088 * sd, 0.1, -0.004], [0.012, 0.026, 0.018]); // Ohr
+      eyes.push(H(sph(1), M.eye, [0.031 * sd, 0.122, 0.088], [0.012, 0.008, 0.008])); // Auge
+      H(sph(1), M.hair, [0.031 * sd, 0.141, 0.093], [0.02, 0.004, 0.006]); // Braue
+    }
+    H(new THREE.SphereGeometry(1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), M.hair, [0, 0.112, -0.008], [0.096, 0.118, 0.11], [-0.32, 0, 0]); // Haar
   }
-  H(new THREE.SphereGeometry(1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), M.hair, [0, 0.112, -0.008], [0.096, 0.118, 0.11], [-0.32, 0, 0]); // Haar
 
   const arm = (side: 1 | -1) => {
     const s = side > 0;

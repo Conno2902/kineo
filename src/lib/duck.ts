@@ -7,8 +7,21 @@ import { spotifyDuck } from "@/lib/spotify";
 
 const KEY = "kineo:voiceFocus";
 export interface VoiceFocusPrefs { duck: boolean; cue: boolean; captions: boolean }
+/* Untertitel sind seit 21.11. standardmäßig aus (Wunsch: stören im Training). Einmalige Umstellung bestehender Einstellungen. */
+const CAP_MIGRATED = "kineo:captionsOff2111";
+function migrateCaptions() {
+  try {
+    if (localStorage.getItem(CAP_MIGRATED)) return;
+    localStorage.setItem(CAP_MIGRATED, "1");
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const cur = JSON.parse(raw) as Partial<VoiceFocusPrefs>;
+    if (cur.captions) localStorage.setItem(KEY, JSON.stringify({ ...cur, captions: false }));
+  } catch { /* kein Speicher */ }
+}
 export function voiceFocusPrefs(): VoiceFocusPrefs {
-  try { return { duck: true, cue: false, captions: true, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { duck: true, cue: false, captions: true }; }
+  migrateCaptions();
+  try { return { duck: true, cue: false, captions: false, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { duck: true, cue: false, captions: false }; }
 }
 export function setVoiceFocusPrefs(p: Partial<VoiceFocusPrefs>) {
   const n = { ...voiceFocusPrefs(), ...p }; localStorage.setItem(KEY, JSON.stringify(n)); window.dispatchEvent(new Event("kineo-voicefocus")); return n;

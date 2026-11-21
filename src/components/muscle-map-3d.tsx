@@ -9,6 +9,7 @@ import { mgLabel, MUSCLE_GROUPS, normalizeGroups, type MuscleGroup } from "@/lib
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { applyPose } from "@/components/mannequin/rig";
 import { createStage, displayPose, mixHex, orbitCamera, SECONDARY, type Stage } from "@/components/mannequin/stage";
+import { useFigLook } from "@/lib/use-fig-look";
 
 export interface MuscleMap3DProps {
   primary: string[];
@@ -49,6 +50,7 @@ export function MuscleMap3D({ primary, secondary = [], heat, size = 300, label, 
   const intensity = useMemo(() => Object.fromEntries(rows.map((r) => [r.g, r.v])) as Partial<Record<MuscleGroup, number>>, [rows]);
   const intensityRef = useRef(intensity);
   intensityRef.current = intensity;
+  const look = useFigLook();
 
   useEffect(() => {
     if (noGl) return;
@@ -62,14 +64,14 @@ export function MuscleMap3D({ primary, secondary = [], heat, size = 300, label, 
       if (stage) orbitCamera(stage.camera, vw.yaw, vw.pitch, DIST, TY);
       return auto;
     };
-    stage = createStage(canvas, wrap, frame);
+    stage = createStage(canvas, wrap, frame, { faceless: look === "premium" });
     if (!stage) { setNoGl(true); return; }
     applyPose(stage.rig, displayPose(), true);
     orbitCamera(stage.camera, vw.yaw, vw.pitch, DIST, TY);
     stageRef.current = stage;
     stage.paint(intensityRef.current);
     return () => { window.clearTimeout(idleTimer.current); stageRef.current = null; stage?.dispose(); };
-  }, [noGl]);
+  }, [noGl, look]);
 
   useEffect(() => { stageRef.current?.paint(intensity); }, [intensity]);
 
