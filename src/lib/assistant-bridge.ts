@@ -1,7 +1,7 @@
 // Brücke „Frag Kineo“ → Studio: Workout starten oder Baukasten öffnen, auch wenn der (lazy geladene) Trainingsbereich erst noch mountet.
 import type { Workout } from "@/lib/gym-gen";
 
-export type StudioRequest = { kind: "workout"; workout: Workout } | { kind: "builder" };
+export type StudioRequest = { kind: "workout"; workout: Workout } | { kind: "builder" } | { kind: "today" };
 export const ASSISTANT_STUDIO_EVENT = "kineo:assistant-studio";
 
 let pending: StudioRequest | null = null;

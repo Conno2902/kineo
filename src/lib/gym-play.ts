@@ -86,6 +86,8 @@ export interface PlayState {
   timerEnd?: number;
   /** „Höher oder tiefer?“: Mengen-Faktor je Aufgabe (0,5 richtig getippt · 1,5 daneben). */
   adj?: Record<number, number>;
+  /** Beim Ende automatisch gespeichert: Zeitstempel des Eintrags (verhindert doppeltes Speichern nach Neuladen). */
+  savedAt?: string;
 }
 /** Menge mit Faktor (Sekunden in 5er-Schritten). */
 export const scaled = (amount: number, unit: TaskUnit, f = 1) => (f === 1 ? amount : unit === "s" ? Math.max(5, Math.round((amount * f) / 5) * 5) : Math.max(1, Math.round(amount * f)));

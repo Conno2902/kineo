@@ -7,7 +7,7 @@
 // Am Handy wandert der Klang von selbst zwischen Büro und Studio (nur Ton und Licht, nichts verschiebt sich).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, Briefcase, Dumbbell, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, Briefcase, Dumbbell, Play, Volume2, VolumeX } from "lucide-react";
 import { focusAmbience, playFigure, playPick, playWelcome, preloadAmbience, setSplashSound, soundRunning, splashSoundOn, stopAmbience, trySoundNow, unlockSound } from "@/lib/splash-sound";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { t } from "@/i18n";
@@ -64,7 +64,8 @@ function SplashKeys({ onPick, onMove, onLast }: { onPick: () => void; onMove: (s
 
 interface SideInfo { id: SplashSide; img: string; tiny: string; eyebrow: string; title: string; desc: string; stat?: string; icon: typeof Briefcase }
 
-export function Splash({ name, onDone, last = "buero", stats, day }: { name?: string; onDone: (side: SplashSide) => void; last?: SplashSide; stats?: Partial<Record<SplashSide, string>>; /** Tagesbezug, z. B. „Dienstag: 2 von 3 Pausen – noch eine?“ */ day?: string }) {
+export function Splash({ name, onDone, last = "buero", stats, day, quick }: { name?: string; onDone: (side: SplashSide, quick?: boolean) => void; last?: SplashSide; stats?: Partial<Record<SplashSide, string>>; /** Tagesbezug, z. B. „Dienstag: 2 von 3 Pausen – noch eine?“ */ day?: string;
+  /** Schnellstart für Wiederkehrer: ein Tipp startet direkt die Pause bzw. das heutige Workout. */ quick?: { side: SplashSide; label: string } }) {
   const [hover, setHover] = useState<SplashSide | null>(null);
   const [pick, setPick] = useState<SplashSide | null>(null);
   const [loaded, setLoaded] = useState(0);
@@ -149,7 +150,9 @@ export function Splash({ name, onDone, last = "buero", stats, day }: { name?: st
   useEffect(() => () => { for (const id of wanderTimers.current) window.clearTimeout(id); }, []);
   useEffect(() => () => stopAmbience(1.4), []);
   useEffect(() => {
-    if (!splashSoundOn()) return;
+    /* Datensparmodus bzw. langsames Netz: Klänge erst laden, wenn jemand tippt – nicht schon beim Öffnen */
+    const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (!splashSoundOn() || net?.saveData || /(^|-)2g$|^3g$/.test(net?.effectiveType ?? "")) return;
     preloadAmbience();
     const id = window.setTimeout(() => { if (trySoundNow()) { setLive(true); welcome(); } }, 450);
     return () => window.clearTimeout(id);
@@ -166,6 +169,14 @@ export function Splash({ name, onDone, last = "buero", stats, day }: { name?: st
     setPick(s); setHover(s);
     void wake().then((ok) => { if (ok) playPick(s); });
     window.setTimeout(() => onDone(s), calm ? 120 : touch ? 700 : 1250);
+  };
+  /* Schnellstart: Welt wählen und direkt loslegen – kürzere Überblendung als beim normalen Öffnen */
+  const chooseQuick = (s: SplashSide) => {
+    if (pick) return;
+    user.current = true; if (root.current) delete root.current.dataset.wander;
+    setPick(s); setHover(s);
+    void wake().then((ok) => { if (ok) playPick(s); });
+    window.setTimeout(() => onDone(s, true), calm ? 60 : touch ? 420 : 650);
   };
   const move = (s: SplashSide) => {
     user.current = true; setHover(s); btn.current[s]?.focus();
@@ -267,13 +278,19 @@ export function Splash({ name, onDone, last = "buero", stats, day }: { name?: st
         </h1>
         <p className="mv-sp-greet mt-1 text-sm font-medium text-white/90 sm:mt-2 sm:text-lg">{name ? t("{greet}, {name}.", { greet, name }) : `${greet}.`} {day ? null : t("Wohin geht’s heute?")}</p>
         {day && <p className="mv-sp-day mt-1.5 inline-flex max-w-[min(92vw,34rem)] items-center gap-2 rounded-full border border-white/20 bg-black/35 px-3.5 py-1 text-xs font-medium text-white/90 backdrop-blur-md sm:text-sm"><span className="mv-sp-day-dot size-1.5 shrink-0 rounded-full" aria-hidden="true" />{day}</p>}
+        {quick && (
+          <button type="button" onClick={() => chooseQuick(quick.side)} disabled={!!pick} data-kineo-quick={quick.side}
+            className="mv-sp-quick pointer-events-auto mt-2.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-neutral-950 shadow-[0_10px_40px_-10px_rgb(255_190_120/0.85)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-12 sm:px-6 sm:text-base">
+            <Play className="size-4 fill-current" aria-hidden="true" />{quick.label}
+          </button>
+        )}
       </div>
 
       <p className="mv-sp-hint pointer-events-none absolute inset-x-0 bottom-3 hidden text-center text-[11px] tracking-wide text-white/55 md:block">
         {t("← → wählen · Enter öffnen · Esc: zuletzt genutzt ({x})", { x: last === "studio" ? t("Studio") : t("Büro") })}
       </p>
       <button type="button" onClick={toggleSound} aria-pressed={snd && live} aria-label={snd && live ? t("Klänge aus") : t("Klänge an")}
-        className="mv-sp-sound absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[10] grid size-10 place-items-center rounded-full border border-white/25 bg-black/35 text-white/90 backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white sm:right-5 sm:top-5">
+        className="mv-sp-sound absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[10] grid size-11 place-items-center rounded-full border border-white/25 bg-black/35 text-white/90 backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white sm:right-5 sm:top-5">
         {snd && live ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
       </button>
       <div role="group" aria-label={t("Person auf den Bildern")}

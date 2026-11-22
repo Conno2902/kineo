@@ -176,11 +176,11 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
           <div className="absolute left-3 top-3 flex gap-1 rounded-full bg-black/55 p-1 backdrop-blur" role="group" aria-label={t("Bewegungsphase")}>
             {labels.map((l, k) => (
               <button key={l} type="button" aria-pressed={phase === k} onClick={() => { setPlaying(false); setPhase(k as 0 | 1); }}
-                className={cn("rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white/80 transition-colors", phase === k && "bg-primary text-primary-foreground")}>{k + 1} · {l}</button>
+                className={cn("mv-hit rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white/80 transition-colors", phase === k && "bg-primary text-primary-foreground")}>{k + 1} · {l}</button>
             ))}
           </div>
           <button type="button" onClick={() => setPlaying((v) => !v)} aria-label={playing ? t("Ablauf anhalten") : t("Ablauf abspielen")}
-            className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70">
+            className="mv-hit absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70">
             {playing ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
           </button>
           <span className="absolute bottom-3 left-3 right-3 flex items-center gap-2" aria-hidden="true">
@@ -275,13 +275,13 @@ export function GymLibrary({ equipment }: { equipment: GEquip[] }) {
         <label className="relative w-full max-w-xs">
           <span className="sr-only">{t("Übung suchen")}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/50" aria-hidden="true" />
-          <input value={q} onChange={(e) => { setQ(e.target.value); setLimit(12); }} placeholder={t("Übung suchen …")} className="h-10 w-full rounded-xl border border-line bg-sunken pl-9 pr-3 text-sm" />
+          <input type="search" enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value); setLimit(12); }} placeholder={t("Übung suchen …")} className="h-11 w-full rounded-xl border border-line bg-sunken pl-9 pr-3 text-sm" />
         </label>
       </div>
       <HScroll className="-mx-1 gap-1.5 px-1 pb-1" role="group" label={t("Bewegungsmuster")}>
         {(["alle", ...PATTERNS] as const).map((p) => (
           <button key={p} type="button" aria-pressed={pat === p} onClick={() => { setPat(p); setLimit(12); }}
-            className={cn("shrink-0 rounded-full border px-3 py-1 text-xs font-medium", pat === p ? "border-primary bg-primary/15" : "border-line bg-sunken")}>
+            className={cn("mv-press mv-hit flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring", pat === p ? "border-primary bg-primary/15" : "border-line bg-sunken")}>
             {p === "alle" ? t("Alle") : PATTERN_LABEL[p][L()]}
           </button>
         ))}
@@ -289,7 +289,7 @@ export function GymLibrary({ equipment }: { equipment: GEquip[] }) {
       <HScroll className="-mx-1 -mt-2 gap-1.5 px-1 pb-1" role="group" label={t("Geräte")}>
         {EQ_FILTER.map((f) => (
           <button key={f.id} type="button" aria-pressed={eqf === f.id} onClick={() => { setEqf(f.id); setLimit(12); }}
-            className={cn("shrink-0 rounded-full border px-3 py-1 text-xs font-medium", eqf === f.id ? "border-primary bg-primary/15" : "border-dashed border-line bg-transparent")}>
+            className={cn("mv-press mv-hit flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring", eqf === f.id ? "border-primary bg-primary/15" : "border-dashed border-line bg-transparent")}>
             {t(f.label)}
           </button>
         ))}

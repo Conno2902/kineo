@@ -75,6 +75,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
   const live = useRef({ speed, playing, still, ghost, view, onCycle });
   live.current = { speed, playing, still, ghost, view, onCycle };
   const orbitRef = useRef<(() => void) | null>(null);
+  /** Weckt die Zeichenschleife, wenn eine ruhende Figur wieder etwas zu tun hat. */
+  const wakeRef = useRef<() => void>(() => undefined);
   const clipArgs = useRef({ exerciseId, regions, seated });
   clipArgs.current = { exerciseId, regions, seated };
   const sceneRef = useRef<{
@@ -188,7 +190,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.006; scene.add(shadowBlob);
     const readEnv = (): Env => { const v = localStorage.getItem("movelet:env"); return v === "buero" || v === "futur" ? v : "studio"; };
     setEnv(readEnv());
-    const onEnv = () => setEnv(readEnv());
+    const onEnv = () => { setEnv(readEnv()); wakeRef.current(); };
     window.addEventListener("kineo-env", onEnv);
 
     // Studio-Umgebung für realistische Reflexe (Softboxen in einem Raum, vorgefiltert)
@@ -364,7 +366,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       ghostRig.root.visible = n > 1;
       if (peak) applyPose(ghostRig, peak, !!r.clip.ground);
     }
-    sceneRef.current = { setClip };
+    sceneRef.current = { setClip: (id, regs, sit) => { setClip(id, regs, sit); wakeRef.current(); } };
 
     // Kamera
     const camPos = new THREE.Vector3(2.3, 1.4, 2.6), camTarget = new THREE.Vector3(0, 0.9, 0);
@@ -393,9 +395,10 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       const d = camPos.clone().sub(camTarget);
       orbit.dist = d.length(); orbit.yaw = Math.atan2(d.x, d.z); orbit.pitch = Math.asin(THREE.MathUtils.clamp(d.y / orbit.dist, -1, 1)); orbit.on = true;
     };
-    const onDown = (e: PointerEvent) => { if (e.button > 0) return; ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); wrap.setPointerCapture?.(e.pointerId); };
+    const onDown = (e: PointerEvent) => { if (e.button > 0) return; ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); wrap.setPointerCapture?.(e.pointerId); wakeRef.current(); };
     const onMove = (e: PointerEvent) => {
       const p = ptrs.get(e.pointerId); if (!p) return;
+      wakeRef.current();
       if (ptrs.size === 2) {
         p.x = e.clientX; p.y = e.clientY;
         const [a, b] = [...ptrs.values()]; const dd = Math.hypot(a.x - b.x, a.y - b.y);
@@ -409,8 +412,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       if (e.pointerType === "mouse") orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.006, -0.15, 1.3);
     };
     const onUp = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; };
-    const onWheel = (e: WheelEvent) => { e.preventDefault(); startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.1), 1.2, 3.8); };
-    const onDbl = () => { orbit.on = false; };
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); wakeRef.current(); startOrbit(); orbit.dist = THREE.MathUtils.clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.1), 1.2, 3.8); };
+    const onDbl = () => { orbit.on = false; wakeRef.current(); };
     wrap.addEventListener("pointerdown", onDown); wrap.addEventListener("pointermove", onMove);
     wrap.addEventListener("pointerup", onUp); wrap.addEventListener("pointercancel", onUp);
     wrap.addEventListener("wheel", onWheel, { passive: false }); wrap.addEventListener("dblclick", onDbl);
@@ -418,11 +421,12 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     const ro = new win.ResizeObserver(() => {
       const w = wrap.clientWidth, h = wrap.clientHeight;
       if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+      wakeRef.current();
     });
     ro.observe(wrap);
 
     const reduce = { get matches() { return prefersReduced(win); } };
-    let raf = 0; let last = performance.now(); let cycle = 0;
+    let raf = 0; let last = performance.now(); let cycle = 0; let idle = 0;
     // Nur zeichnen, solange die Figur sichtbar ist (außerhalb des Bildschirms pausiert die Schleife)
     let onScreen = true;
     const io = typeof win.IntersectionObserver === "function" ? new win.IntersectionObserver((es) => {
@@ -482,7 +486,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
           const gp = clip.mirror && cycle % 2 === 1 ? mirrorPose(peak) : peak;
           applyPose(ghostRig, gp, !!clip.ground);
         }
-        const glow = 0.16 + 0.12 * Math.sin(now / 420);
+        const glow = still ? 0.22 : 0.16 + 0.12 * Math.sin(now / 420);
         for (const hm of hotMats) hm.emissiveIntensity = glow;
         updateBands();
       }
@@ -502,12 +506,17 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       camPos.lerp(gp, k); camTarget.lerp(gt, 0.08);
       camera.position.copy(camPos); camera.lookAt(camTarget);
       renderer.render(scene, camera);
+      /* Ruhende Figur (Standbild oder „Bewegung reduzieren“): nach dem Einschwingen der Kamera nicht weiter zeichnen –
+         spart Akku und hält die Seite flüssig. Zeiger, neue Übung, Größe oder Umgebung wecken die Schleife wieder. */
+      const resting = (L.still || reduce.matches) && env !== "futur" && camPos.distanceToSquared(gp) < 1e-6 && camTarget.distanceToSquared(gt) < 1e-6;
+      if (resting) { if (++idle > 2) { win.cancelAnimationFrame(raf); raf = 0; } } else idle = 0;
     };
     raf = win.requestAnimationFrame(loop);
+    wakeRef.current = () => { if (!raf && onScreen) { idle = 0; last = performance.now(); raf = win.requestAnimationFrame(loop); } };
     orbitRef.current = () => { orbit.on = false; };
 
     return () => {
-      win.cancelAnimationFrame(raf); io?.disconnect();
+      win.cancelAnimationFrame(raf); raf = -1; wakeRef.current = () => undefined; io?.disconnect();
       window.removeEventListener("kineo-env", onEnv);
       wrap.removeEventListener("pointerdown", onDown); wrap.removeEventListener("pointermove", onMove);
       wrap.removeEventListener("pointerup", onUp); wrap.removeEventListener("pointercancel", onUp);
@@ -534,6 +543,8 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
   useEffect(() => { sceneRef.current?.setClip(exerciseId, regions, seated); }, [exerciseId, seated, regions]);
   // Andere Übung oder gewählte Ansicht: freie Kamera zurücksetzen
   useEffect(() => { orbitRef.current?.(); }, [exerciseId, view]);
+  // Ruhende Figur wecken, wenn sich Wiedergabe oder Darstellung ändert
+  useEffect(() => { wakeRef.current(); }, [still, playing, speed, ghost, view]);
 
   return (
     <div ref={wrapRef} className={cn("cursor-grab touch-pan-y select-none active:cursor-grabbing", className)} role="img" aria-label={`${label} ${t("Ziehen dreht die Ansicht, Mausrad zoomt, Doppelklick setzt zurück.")}`}>

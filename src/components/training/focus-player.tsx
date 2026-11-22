@@ -8,10 +8,13 @@ import { toast } from "sonner";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
   HeartPulse, Flame, Wind, Route, Dumbbell,
+  Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { RingTimer } from "@/components/movelet-ui";
-import { Celebration3D } from "@/components/celebration-3d";
+import { Celebration3D } from "@/components/celebration-lazy";
+import { preloadCelebration } from "@/lib/celebration-preload";
 import { CountdownOverlay } from "@/components/countdown-overlay";
 import { ExercisePhoto, MuscleMap, StepGraphic, prefetchPhotos } from "@/components/training/exercise-visual";
 import { SpotifyMini } from "@/components/speech-caption";
@@ -249,6 +252,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   }, [active, setActive, w.items.length]);
 
   useEffect(() => { const i = window.setInterval(() => setNow(Date.now()), 200); return () => window.clearInterval(i); }, []);
+  useEffect(() => { preloadCelebration(); }, []);
   useEffect(() => () => stopSpeaking(), []);
   /* Uhren sichern, damit ein Neuladen mitten in der Pause nichts verliert */
   useEffect(() => { writeTimers({ startedAt: active.startedAt, idx, rest, tm, seg, blockDone }); }, [active.startedAt, idx, rest, tm, seg, blockDone]);
@@ -799,7 +803,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const meta = (
     <div className={cn("min-w-0", !exNote && noteEdit == null && "hidden")}>
       <div className="flex flex-wrap items-center gap-1.5">
-        {ex && exNote && <button type="button" onClick={() => setNoteEdit(exNote)} className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 text-xs font-medium"><Pencil className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{exNote}</span></button>}
+        {ex && exNote && <button type="button" onClick={() => setNoteEdit(exNote)} className="mv-hit inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 text-xs font-medium"><Pencil className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{exNote}</span></button>}
       </div>
       {ex && noteEdit != null && (
         <form className="mt-1.5 flex gap-1.5" data-noswipe onSubmit={(e) => { e.preventDefault(); onNote(ex.id, noteEdit.trim()); setNoteEdit(null); toast.success(t("Notiz gespeichert")); }}>
@@ -834,13 +838,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
           </div>
           {/* Ton im Training: Stimme und Töne als Symbole mit Zustand (gefüllt = an, durchgestrichen = aus) – ein Tipp schaltet */}
           <div className="flex shrink-0 items-center gap-1" data-tour="tr-voice">
-            <AudioToggles iconOnly voice={coach} voiceDisabled={!speechSupported()} sound={snd}
+            <AudioToggles iconOnly soundInSheetOnPhone voice={coach} voiceDisabled={!speechSupported()} sound={snd}
               onVoice={(v) => { setPref("movelet:gymCoach", v); setCoach(v); if (v) speak(t("Stimme an."), { prio: 2 }); else stopSpeaking(); }}
               onSound={(v) => { setSoundOn(v); setSnd(soundOn()); if (v) playSignal("tick"); }}
               onMore={() => setSheet("audio")} className="gap-1" />
-            {mic && <Button variant="ghost" size="icon" className={cn("size-10 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
+            {mic && <Button variant="ghost" size="icon" className={cn("mv-hit size-10 text-primary", listening && "mv-mic-live")} aria-pressed={mic} aria-label={t("Sprachsteuerung aus")} onClick={() => setMic(false)}><Mic aria-hidden="true" /></Button>}
           </div>
-          <WakeChip {...wake} />
+          <WakeChip {...wake} className="max-sm:hidden" />
           <Button variant="ghost" size="icon" className="size-11" onClick={() => setSheet("list")} aria-label={t("Ablauf anzeigen")}><List aria-hidden="true" /></Button>
         </div>
         <SpotifyMini className="mv-spotify-mini mx-auto mt-1 w-fit" />
@@ -863,7 +867,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                     <li key={j} className="shrink-0">
                       <button type="button" onClick={() => jumpStation(j)} aria-current={on ? "step" : undefined}
                         aria-label={`${j + 1}. ${name}${sd ? ` – ${sd === 1 ? t("links") : t("rechts")}` : ""}${done ? ` (${t("erledigt")})` : ""}`}
-                        className={cn("mv-press flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold tabular-nums transition-colors",
+                        className={cn("mv-press mv-hit flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold tabular-nums transition-colors",
                           on ? "max-w-[11rem] border-primary bg-primary text-primary-foreground" : done ? "border-primary/40 bg-primary/15 text-foreground/80" : "border-line bg-sunken/70 text-foreground/70")}>
                         {done ? <Check className="size-3.5" aria-hidden="true" /> : <span>{j + 1}</span>}
                         {sd ? <span className="text-[10px] font-bold opacity-80">{sd === 1 ? "L" : "R"}</span> : null}
@@ -909,9 +913,9 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
               <div className="flex flex-wrap items-center gap-1.5">
                 <PhaseChip phase={phase} label={phaseLabel} big />
                 <div className="ml-auto flex items-center gap-1">
-                  {lastSame && <button type="button" className="mv-press inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-background/40 px-2.5 text-xs text-foreground/80" data-noswipe
+                  {lastSame && <button type="button" className="mv-press mv-hit inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-background/40 px-2.5 text-xs text-foreground/80" data-noswipe
                     onClick={() => { updSet(curSi, { kg: lastSame.kg, reps: lastSame.reps }); vibrate(10); }} aria-label={t("Werte vom letzten Mal übernehmen")}><History className="size-3.5" aria-hidden="true" />{lastSame.kg != null ? `${kgText(lastSame.kg)}×${lastSame.reps ?? "–"}` : `×${lastSame.reps ?? "–"}`}</button>}
-                  <button type="button" onClick={() => setSheet("busy")} data-tour="tr-busy" className="mv-press inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-background/40 px-2.5 text-xs font-medium" aria-label={t("Gerät belegt? Alternative wählen")}><Repeat className="size-3.5" aria-hidden="true" /><span className="mv-hide-xs">{t("Belegt?")}</span></button>
+                  <button type="button" onClick={() => setSheet("busy")} data-tour="tr-busy" className="mv-press mv-hit inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-background/40 px-2.5 text-xs font-medium" aria-label={t("Gerät belegt? Alternative wählen")}><Repeat className="size-3.5" aria-hidden="true" /><span className="mv-hide-xs">{t("Belegt?")}</span></button>
                 </div>
               </div>
               <div className={cn("grid gap-2", (unit === "kg" || unit === "bw") ? "grid-cols-2" : "grid-cols-1")}>
@@ -1095,8 +1099,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                     )}
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-sm"><span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Gerade geschafft")}: </span>{ds.kg != null ? `${kgText(ds.kg)} kg × ` : ""}<span className="text-lg font-semibold tabular-nums">{r}</span> {dUnit === "sek" ? "s" : dUnit === "m" ? "m" : t("Wdh.")}</span>
-                      <Button variant="outline" size="icon" className="size-10 rounded-xl" aria-label={t("Eine Wiederholung weniger")} disabled={r <= 0} onClick={() => reviseDone({ reps: Math.max(0, r - 1) })}><Minus aria-hidden="true" /></Button>
-                      <Button variant="outline" size="icon" className="size-10 rounded-xl" aria-label={t("Eine Wiederholung mehr")} onClick={() => reviseDone({ reps: r + 1 })}><Plus aria-hidden="true" /></Button>
+                      <Button variant="outline" size="icon" className="mv-hit size-10 rounded-xl" aria-label={t("Eine Wiederholung weniger")} disabled={r <= 0} onClick={() => reviseDone({ reps: Math.max(0, r - 1) })}><Minus aria-hidden="true" /></Button>
+                      <Button variant="outline" size="icon" className="mv-hit size-10 rounded-xl" aria-label={t("Eine Wiederholung mehr")} onClick={() => reviseDone({ reps: r + 1 })}><Plus aria-hidden="true" /></Button>
                     </div>
                     <div className="mt-2.5" role="group" aria-label={t("Wie viele Wiederholungen wären noch gegangen?")}>
                       <p className="text-xs font-medium text-foreground/85">{t("Wie viele Wiederholungen wären noch gegangen?")}</p>
@@ -1123,6 +1127,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
       {/* Ton & Stimme */}
       <Sheet open={sheet === "audio"} onClose={() => setSheet(null)} title={t("Ton & Stimme")}>
         <VoiceSettings onCoach={setCoach} onSound={setSnd} />
+        {wake.supported && (
+          <label className="mt-3 flex min-h-12 items-center gap-3 rounded-xl border border-line bg-sunken px-3">
+            <Sun className="size-4 shrink-0 text-[oklch(.86_.15_90)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-sm"><span className="block font-medium">{t("Bildschirm anlassen")}</span><span className="block text-xs text-foreground/70">{wake.wanted ? (wake.held ? t("Aktiv – der Bildschirm bleibt an.") : t("Wartet auf den Browser …")) : t("Aus – der Bildschirm darf ausgehen.")}</span></span>
+            <Switch checked={wake.wanted} onCheckedChange={() => wake.toggle()} aria-label={t("Bildschirm anlassen")} />
+          </label>
+        )}
         <p className="mt-3 text-xs text-foreground/65">{t("Gilt für Büro und Studio – dieselben Einstellungen wie unter Profil › Coach & Ansagen.")}</p>
         <div className="mt-4 space-y-2 border-t border-line pt-4">
           <Button variant={mic ? "default" : "outline"} className="h-12 w-full justify-start rounded-xl" aria-pressed={mic} onClick={() => setMic(!mic)}>

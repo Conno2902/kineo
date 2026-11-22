@@ -36,8 +36,10 @@ function bestOf(sessions: GymSession[], sig: string) {
   }, null);
 }
 
-export function DeathBy({ open, onOpenChange, gym, exclusions, kgBase, onSave }: {
-  open: boolean; onOpenChange: (v: boolean) => void; gym: GymStore; exclusions: Tag[]; kgBase: number; onSave: (s: GymSession, cfg: DeathByConfig) => void;
+export function DeathBy({ open, onOpenChange, gym, exclusions, kgBase, onSave, onRemove, onPatch }: {
+  open: boolean; onOpenChange: (v: boolean) => void; gym: GymStore; exclusions: Tag[]; kgBase: number;
+  /** Speichert beim Spielende automatisch (ohne zu schließen). */
+  onSave: (s: GymSession, cfg: DeathByConfig) => void; onRemove: (at: string) => void; onPatch: (at: string, p: Partial<GymSession>) => void;
 }) {
   const tools = useMemo(() => DECK_TOOLS.filter((q) => gym.prefs.equipment.includes(q)), [gym.prefs.equipment]);
   const pickCfg = useMemo(() => ({ useTools: true, tools, level: 3 as const }), [tools]);
@@ -57,7 +59,8 @@ export function DeathBy({ open, onOpenChange, gym, exclusions, kgBase, onSave }:
   const set = (p: Partial<DeathByConfig>) => setCfg((c) => ({ ...c, ...p }));
 
   if (playing) return <DeathByPlayer cfg={playing.cfg} party={playing.party} sessions={gym.sessions} kgBase={kgBase}
-    onExit={() => setPlaying(null)} onSave={(s) => { onSave(s, playing.cfg); setPlaying(null); }} />;
+    onExit={() => setPlaying(null)} onDone={() => { setPlaying(null); onOpenChange(false); }}
+    onSave={(s) => onSave(s, playing.cfg)} onRemove={onRemove} onPatch={onPatch} />;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -130,7 +133,7 @@ export function DeathBy({ open, onOpenChange, gym, exclusions, kgBase, onSave }:
 }
 
 type Out = { minute: number; partial: number };
-function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onSave }: { cfg: DeathByConfig; party?: Party; sessions: GymSession[]; kgBase: number; onExit: () => void; onSave: (s: GymSession) => void }) {
+function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onDone, onSave, onRemove, onPatch }: { cfg: DeathByConfig; party?: Party; sessions: GymSession[]; kgBase: number; onExit: () => void; onDone: () => void; onSave: (s: GymSession) => void; onRemove: (at: string) => void; onPatch: (at: string, p: Partial<GymSession>) => void }) {
   const ex = gById(cfg.exId)!;
   const n = party?.players.length ?? 1;
   const [startAt] = useState(() => Date.now() + 5000);
@@ -140,6 +143,8 @@ function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onSave }: { cfg: 
   const [partial, setPartial] = useState(0);
   const [endAt, setEndAt] = useState<number | null>(null);
   const [rpe, setRpe] = useState(8);
+  /** Beim Spielende automatisch gespeichert (Zeitstempel des Eintrags). */
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const confirm = useConfirm();
   const pre = now < startAt;
   const el = Math.max(0, (endAt ?? now) - startAt);
@@ -175,24 +180,32 @@ function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onSave }: { cfg: 
   };
   const score = (i: number) => { const o = out[i]; if (!o) return { min: minute - 1, reps: Math.round(repsUntil(cfg, minute - 1) * (party?.players[i]?.f ?? 1)) }; return { min: o.minute - 1, reps: Math.round(repsUntil(cfg, o.minute - 1) * (party?.players[i]?.f ?? 1)) + o.partial }; };
   const ranking = Array.from({ length: n }, (_, i) => ({ i, ...score(i) })).sort((a, b) => b.min - a.min || b.reps - a.reps);
-  const best = useMemo(() => bestOf(sessions, deathSig(cfg)), [sessions, cfg]);
+  const best = useMemo(() => bestOf(sessions.filter((x) => x.at !== savedAt), deathSig(cfg)), [sessions, cfg, savedAt]);
   const mine = score(0);
   const pb = done && (!best || mine.min > best.min || (mine.min === best.min && mine.reps > best.reps));
   const sec = Math.round(el / 1000);
   const close = async () => {
-    if (done || pre) { onExit(); return; }
+    if (done) { onDone(); return; }
+    if (pre) { onExit(); return; }
     if (await confirm({ title: t("Spiel beenden?"), description: t("Alle, die noch dabei sind, werden mit der aktuellen Minute gewertet."), confirmLabel: t("Beenden und auswerten") })) {
       const o = { ...out }; alive.forEach((i) => { o[i] = { minute, partial: 0 }; }); setOut(o); setEndAt(Date.now());
     }
   };
-  const save = () => {
+  const build = (r: number, at: string): GymSession => {
     const minutes = Math.max(1, Math.round(sec / 60));
     const total = mine.reps; const per = 15; const k = Math.max(1, Math.round(total / per));
     const sets: GymSet[] = Array.from({ length: k }, () => ({ kg: ex.unit === "kg" ? cfg.kg ?? null : null, reps: Math.max(1, Math.round(total / k)), rir: null, done: true }));
-    const kcal = Math.round(kcalSession({ at: "", title: "", goal: "fitness", focus: "ganz", minutes, items: [], variant: "spiel" }, kgBase) * (0.8 + (rpe - 3) * 0.06));
-    onSave({ at: new Date().toISOString(), title: t("Death by {e}", { e: gName(ex) }), goal: "fitness", focus: "ganz", minutes, items: total > 0 ? [{ exId: ex.id, sets }] : [], rpe, variant: "spiel", kcal,
-      game: { kind: "deathby", id: deathSig(cfg), sec, tasks: mine.min, complete: true, score: total, ...(n > 1 ? { players: n } : {}) } });
+    const kcal = Math.round(kcalSession({ at: "", title: "", goal: "fitness", focus: "ganz", minutes, items: [], variant: "spiel" }, kgBase) * (0.8 + (r - 3) * 0.06));
+    return { at, title: t("Death by {e}", { e: gName(ex) }), goal: "fitness", focus: "ganz", minutes, items: total > 0 ? [{ exId: ex.id, sets }] : [], rpe: r, variant: "spiel", kcal,
+      game: { kind: "deathby", id: deathSig(cfg), sec, tasks: mine.min, complete: true, score: total, ...(n > 1 ? { players: n } : {}) } };
   };
+  const buildRef = useRef(build); buildRef.current = build;
+  /* Spielende: sofort speichern (wie bei Workouts) – Anstrengung und Verwerfen ändern danach nur noch den Eintrag */
+  useEffect(() => {
+    if (!done || savedAt || mine.reps <= 0) return;
+    const at = new Date().toISOString();
+    onSave(buildRef.current(rpe, at)); setSavedAt(at);
+  }, [done, savedAt, mine.reps, rpe, onSave]);
   const scope = useShortcutScope("deathby");
   useAppShortcut("escape", () => void close(), { scope, description: t("Spiel beenden") });
 
@@ -273,10 +286,13 @@ function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onSave }: { cfg: 
                 ))}
               </ol>
             )}
-            <RpeScale label={t("Wie anstrengend war es? (1–10)")} value={rpe} onChange={setRpe} />
+            <RpeScale label={t("Wie anstrengend war es? (1–10)")} value={rpe} onChange={(v) => { setRpe(v); if (savedAt) onPatch(savedAt, { rpe: v, kcal: build(v, savedAt).kcal }); }} />
+            <p role="status" className={cn("flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium", savedAt ? "border-emerald-400/40 bg-emerald-500/10" : "border-line bg-sunken")}>
+              {savedAt ? <><Check className="size-4 text-emerald-300" aria-hidden="true" />{t("Gespeichert – im Fortschritt sichtbar")}</> : t("Noch nichts erledigt – es wird nichts gespeichert.")}
+            </p>
             <div className="grid gap-2">
-              <Button className="h-12 w-full text-base" disabled={mine.reps <= 0} onClick={save}><Check aria-hidden="true" />{t("Speichern")}</Button>
-              <Button variant="ghost" className="h-11" onClick={onExit}>{t("Nicht speichern")}</Button>
+              <Button className="h-12 w-full text-base" onClick={onDone}><Check aria-hidden="true" />{t("Fertig")}</Button>
+              {savedAt && <Button variant="ghost" className="h-11" onClick={() => void (async () => { if (await confirm({ title: t("Ergebnis verwerfen?"), description: t("Erledigte Aufgaben und Werte werden nicht gespeichert."), confirmLabel: t("Verwerfen") })) { onRemove(savedAt); onExit(); } })()}>{t("Verwerfen")}</Button>}
             </div>
             <p className="text-[11px] text-foreground/65"><Eyebrow>{t("Hinweis")}</Eyebrow> {t("Gespeichert wird nur dein eigener Teil; im Tagebuch zählen die Wiederholungen als Ersatz-Sätze à etwa 15.")}</p>
           </div>

@@ -1,5 +1,7 @@
 import { Activity as KeepAlive, lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HScroll } from "@/components/hscroll";
+import { ChapterPanel, ChapterTabs } from "@/components/chapter-tabs";
+import { useChapter } from "@/lib/chapter";
 import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -9,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,7 +21,7 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import type { View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
-import { coachOn, setSoundOn as setSignalPref, soundOn as signalsOn, talkLevel } from "@/components/training/training-shared";
+import { coachOn, setSoundOn as setSignalPref, setTalkLevel, soundOn as signalsOn, talkLevel } from "@/components/training/training-shared";
 import { AudioToggles } from "@/components/audio-toggles";
 import { VoiceSettings } from "@/components/training/voice-settings";
 import { personOf } from "@/lib/person";
@@ -45,7 +48,8 @@ import { rememberProfileSex } from "@/lib/figure";
 import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
 import { viewTransition } from "@/lib/motion-tokens";
-import { Celebration3D } from "@/components/celebration-3d";
+import { Celebration3D } from "@/components/celebration-lazy";
+import { preloadCelebration } from "@/lib/celebration-preload";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { usePauseCompanion } from "@/components/pause-companion";
@@ -55,12 +59,12 @@ import { buzz, clearStartParams, pauseLink, readNudge, readStartParams, sendTeam
 import { playNudge, playSignal, playSwitch, unlockSound } from "@/lib/splash-sound";
 import { DayRings } from "@/components/day-rings";
 import { buildYearDays } from "@/lib/year-days";
-import { useWakeLock } from "@/lib/wake-lock";
+import { setWakeWanted, useWakeLock } from "@/lib/wake-lock";
 import { tempoBegin, tempoEnd, tempoRep, useTempoPrefs } from "@/lib/tempo";
 import { WakeChip } from "@/components/wake-chip";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { requestStudio, type StudioRequest } from "@/lib/assistant-bridge";
-import { Briefcase, CalendarDays, LineChart, type LucideIcon } from "lucide-react";
+import { Briefcase, CalendarDays, Check, History, LineChart, Mountain, type LucideIcon } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
 /** Nachladen mit Wiederholung: Im Studio bricht der Empfang oft kurz weg – dann einfach erneut versuchen, sobald wieder Netz da ist. */
@@ -381,7 +385,7 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
   const [env, setEnvState] = useState(readEnv);
   useEffect(() => { const h = () => setEnvState(readEnv()); window.addEventListener("kineo-env", h); return () => window.removeEventListener("kineo-env", h); }, []);
   const cycleEnv = () => { const next = ENVS[(ENVS.indexOf(env) + 1) % ENVS.length]; localStorage.setItem("movelet:env", next); window.dispatchEvent(new Event("kineo-env")); };
-  const chip = (on: boolean) => cn("h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", on ? "bg-fill text-foreground" : "text-foreground/80 hover:text-foreground");
+  const chip = (on: boolean) => cn("mv-hit h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", on ? "bg-white text-neutral-950" : "text-white/90 hover:text-white");
   return (
     <div className={cn("mv-stage dark relative overflow-hidden rounded-2xl border border-line text-foreground", className)}>
       {photo ? <PhotoStage ex={ex} speed={speed} playing={playing} still={still} show={show} onCycle={onCycle} /> : (
@@ -458,7 +462,7 @@ function BodyMap({ secs, title, onPick }: { secs: Partial<Record<Region, number>
             {rows.map((r) => (
               <li key={r} className="border-b border-line pb-1.5">
                 {onPick ? (
-                  <button type="button" onClick={() => onPick(r)} className="flex w-full justify-between gap-3 rounded text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
+                  <button type="button" onClick={() => onPick(r)} className="mv-hit flex min-h-7 w-full items-center justify-between gap-3 rounded text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
                     <span>{regionLabel(r)}</span><span className="tabular-nums">{fmt(secs[r] ?? 0)}</span>
                   </button>
                 ) : (<span className="flex justify-between gap-3"><span>{regionLabel(r)}</span><span className="tabular-nums">{fmt(secs[r] ?? 0)}</span></span>)}
@@ -539,10 +543,11 @@ function Onboarding({ initial, onDone }: { initial: Profile; onDone: (p: Profile
                 </div>
               </div>
             </details>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="lg" onClick={() => setStep(0)}>{tr("Zurück")}</Button>
-              <Button size="lg" className="mv-cta" onClick={() => onDone(p, true)}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("3-Minuten-Pause starten")}</Button>
-              <Button variant="ghost" size="lg" onClick={() => onDone(p, false)}>{tr("Später")}</Button>
+            {/* Hauptknopf bleibt unten sichtbar – auch am kleinen Handy ohne Scrollen erreichbar */}
+            <div className="mv-ob-bar sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t border-line bg-background/90 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:-mx-0 sm:rounded-2xl sm:border sm:px-3">
+              <Button variant="outline" size="lg" className="h-12" onClick={() => setStep(0)}>{tr("Zurück")}</Button>
+              <Button size="lg" className="mv-cta h-12 flex-1 sm:flex-none" onClick={() => onDone(p, true)}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("3-Minuten-Pause starten")}</Button>
+              <Button variant="ghost" size="lg" className="h-12" onClick={() => onDone(p, false)}>{tr("Später")}</Button>
             </div>
           </section>
         )}
@@ -659,7 +664,7 @@ function Player({
   const next = r.items[idx + 1];
   const elapsed = r.items.slice(0, idx).reduce((a, b) => a + b.total, 0) + (phase === "work" ? item.transition + item.secs - left : item.transition - left);
 
-  useEffect(() => { rootRef.current?.focus(); return () => stopSpeaking(); }, []);
+  useEffect(() => { rootRef.current?.focus(); preloadCelebration(); return () => stopSpeaking(); }, []);
 
   /* Coach: Ansagen beim Start jeder Phase, Signaltöne im Countdown, Seitenwechsel zur Halbzeit */
   const info = clipInfo(item.ex.id);
@@ -1042,21 +1047,34 @@ function Player({
 
 /* ───────────── Abschluss ───────────── */
 
-function Feedback({ routine, completed, complaint, onSave }: {
+function Feedback({ routine, completed, complaint, day, onSave, onAgain }: {
   routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise };
+  /** Stand nach dieser Pause: heute erledigt/Tagesziel, Serie (Arbeitstage) */
+  day: { done: number; goal: number; streak: number };
   onSave: (e: Partial<Entry>, lessIds: string[]) => void;
+  /** Speichern und direkt noch eine kurze Runde */
+  onAgain: (e: Partial<Entry>, lessIds: string[]) => void;
 }) {
   const [fit, setFit] = useState<NonNullable<Entry["fit"]> | "">("");
   const [intensity, setIntensity] = useState<NonNullable<Entry["intensity"]> | "">("");
   const [less, setLess] = useState<string[]>([]);
   const [effect, setEffect] = useState<NonNullable<Entry["effect"]> | "">("");
+  const [more, setMore] = useState(false);
   const urgent = complaint && (complaint.symptom === "atemnot" || complaint.symptom === "schwindel");
   const h = useRef<HTMLHeadingElement>(null);
   useEffect(() => { h.current?.focus(); }, []);
-  const mins = Math.round(routine.totalSecs / 60);
+  const mins = Math.max(1, Math.round(routine.totalSecs / 60));
+  const nEx = new Set(routine.items.map((x) => x.ex.id)).size;
+  const goalHit = completed && day.done >= day.goal;
+  const pay = (eff: Entry["effect"] | "" = effect): Partial<Entry> => ({ fit: fit || undefined, intensity: intensity || undefined, effect: eff || undefined, complaint: !!complaint, completed });
+  /* Ein Tipp genügt: Gefühl antippen speichert und schließt – außer „Mehr Rückmeldung“ ist offen */
+  const pick = (v: NonNullable<Entry["effect"]>) => { setEffect(v); if (!more) window.setTimeout(() => onSave(pay(v), less), prefersReduced() ? 0 : 260); };
+  const FEELS: { v: NonNullable<Entry["effect"]>; l: string; icon: LucideIcon }[] = [
+    { v: "mueder", l: tr("Müder"), icon: Feather }, { v: "gleich", l: tr("Gleich"), icon: Wind }, { v: "frischer", l: tr("Frischer"), icon: Sparkles },
+  ];
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-12">
-      <Panel className="space-y-7 p-6 md:p-8">
+    <div className="mx-auto w-full max-w-xl px-4 py-6 md:py-12">
+      <Panel className="mv-finish relative isolate space-y-6 overflow-hidden p-5 md:p-8" data-done={completed ? "1" : undefined}>
         {urgent ? (
           <div role="alert" className="rounded-xl border border-danger-fg/70 bg-danger-bg p-5">
             <h1 ref={h} tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold outline-none"><AlertTriangle className="size-5" aria-hidden="true" />{tr("Bewegungspause beendet")}</h1>
@@ -1064,28 +1082,74 @@ function Feedback({ routine, completed, complaint, onSave }: {
             <p className="mt-2 text-sm">{tr("Heute schlagen wir dir keine weiteren Pausen vor.")}</p>
           </div>
         ) : (
-          <div className="flex items-center gap-5">
-            <div className="relative">{completed && <Celebration />}<RingTimer left={completed ? 1 : 0.5} total={1} size={96}><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[10px] uppercase tracking-[0.16em]">{tr("Min")}</span></RingTimer></div>
-            <h1 ref={h} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{completed ? tr("Geschafft.") : tr("Bewegungspause beendet")}</h1>
+          <div className="flex flex-col items-center text-center">
+            <span className="mv-finish-glow pointer-events-none absolute -top-24 left-1/2 -z-10 size-72 -translate-x-1/2 rounded-full bg-primary/30 blur-3xl" aria-hidden="true" />
+            <div className="mv-finish-ring relative">
+              {completed && <Celebration />}
+              <RingTimer left={completed ? 1 : 0.5} total={1} size={112}>
+                {completed ? <Check className="mv-finish-check mx-auto size-10 text-primary" strokeWidth={2.6} aria-hidden="true" />
+                  : <><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[10px] uppercase tracking-[0.16em]">{tr("Min")}</span></>}
+              </RingTimer>
+            </div>
+            <h1 ref={h} tabIndex={-1} className="mt-4 text-3xl font-semibold tracking-tight outline-none">{completed ? tr("Pause geschafft!") : tr("Bewegungspause beendet")}</h1>
+            <p className="mt-1 text-sm text-foreground/80">{tn(nEx, "{m} Min · {n} Übung", "{m} Min · {n} Übungen", { m: mins, n: nEx })} · {tr("gespeichert")}</p>
+            {completed && (
+              <dl className="mt-5 grid w-full grid-cols-2 gap-2 text-left">
+                <div className="rounded-2xl border border-line bg-sunken p-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">{tr("Heute")}</dt>
+                  <dd className="mt-0.5 text-xl font-semibold tabular-nums"><CountUp value={day.done} /> <span className="text-sm font-medium text-foreground/75">/ {day.goal} {tr("Pausen")}</span></dd>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-track" aria-hidden="true"><div className="mv-finish-bar h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (day.done / Math.max(1, day.goal)) * 100)}%` }} /></div>
+                </div>
+                <div className="rounded-2xl border border-line bg-sunken p-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">{tr("Serie")}</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5 text-xl font-semibold tabular-nums"><Flame className={cn("size-5", day.streak >= 2 ? "text-[#ff7a3d]" : "text-foreground/50")} aria-hidden="true" /><CountUp value={day.streak} /> <span className="text-sm font-medium text-foreground/75">{tn(day.streak, "Tag", "Tage")}</span></dd>
+                  <p className="mt-1 text-[11px] text-foreground/75">{tr("Arbeitstage in Folge")}</p>
+                </div>
+              </dl>
+            )}
+            {goalHit && <p className="mv-finish-goal mt-3 inline-flex items-center gap-2 rounded-full bg-primary/15 px-3 py-1.5 text-sm font-semibold text-primary"><Award className="size-4" aria-hidden="true" />{tr("Tagesziel erreicht")}</p>}
           </div>
         )}
         {complaint && !urgent && <p className="text-sm">{tr("„{name}“ ist vorsorglich gesperrt. Bei anhaltenden Beschwerden lass sie ärztlich abklären.", { name: exName(complaint.ex) })}</p>}
         {!urgent && (
-          <>
-            <Segmented label={tr("Wie fühlst du dich jetzt im Vergleich zu vorher?")} value={effect} onChange={setEffect}
-              options={[{ value: "mueder", label: tr("Müder") }, { value: "gleich", label: tr("Gleich") }, { value: "frischer", label: tr("Frischer") }]} />
-            <Segmented label={tr("Wie passend war die Pause?")} value={fit} onChange={setFit}
-              options={[{ value: "nein", label: tr("Nicht passend") }, { value: "teils", label: tr("Teils") }, { value: "ja", label: tr("Passend") }]} />
-            <Segmented label={tr("Wie war die Intensität?")} value={intensity} onChange={setIntensity}
-              options={[{ value: "zu leicht", label: tr("Zu leicht") }, { value: "passend", label: tr("Passend") }, { value: "zu viel", label: tr("Zu viel") }]} />
-            <ToggleGroupField label={tr("Eine Übung künftig seltener zeigen?")}>
-              {routine.items.filter((x, k, a) => a.findIndex((y) => y.ex.id === x.ex.id) === k).map((x) => (
-                <Toggle key={x.ex.id} pressed={less.includes(x.ex.id)} onClick={() => setLess((l) => (l.includes(x.ex.id) ? l.filter((y) => y !== x.ex.id) : [...l, x.ex.id]))}>{exName(x.ex)}</Toggle>
+          <div role="group" aria-labelledby="fb-feel">
+            <p id="fb-feel" className="mb-2 text-center text-sm font-semibold">{tr("Wie fühlst du dich jetzt?")}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {FEELS.map(({ v, l, icon: Icon }) => (
+                <button key={v} type="button" aria-pressed={effect === v} onClick={() => pick(v)}
+                  className={cn("mv-press flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
+                    effect === v ? "border-primary bg-primary/15 text-foreground" : "border-line bg-sunken text-foreground/90 hover:border-primary/60")}>
+                  <Icon className={cn("size-5", effect === v ? "text-primary" : "text-foreground/70")} aria-hidden="true" />{l}
+                </button>
               ))}
-            </ToggleGroupField>
-          </>
+            </div>
+            {!more && <p className="mt-2 text-center text-xs text-foreground/75">{tr("Ein Tipp genügt – Kineo lernt daraus.")}</p>}
+          </div>
         )}
-        <Button size="lg" className="h-12 w-full text-base" onClick={() => onSave({ fit: fit || undefined, intensity: intensity || undefined, effect: effect || undefined, complaint: !!complaint, completed }, less)}>{tr("Fertig")}</Button>
+        {!urgent && (
+          <div className="rounded-2xl border border-line">
+            <button type="button" aria-expanded={more} onClick={() => setMore((m) => !m)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-2xl px-4 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+              {tr("Mehr Rückmeldung")}<span className="text-xs text-foreground/70">{tr("Passung, Intensität, Übungen")}</span><ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} aria-hidden="true" />
+            </button>
+            {more && (
+              <div className="space-y-5 border-t border-line p-4">
+                <Segmented label={tr("Wie passend war die Pause?")} value={fit} onChange={setFit}
+                  options={[{ value: "nein", label: tr("Nicht passend") }, { value: "teils", label: tr("Teils") }, { value: "ja", label: tr("Passend") }]} />
+                <Segmented label={tr("Wie war die Intensität?")} value={intensity} onChange={setIntensity}
+                  options={[{ value: "zu leicht", label: tr("Zu leicht") }, { value: "passend", label: tr("Passend") }, { value: "zu viel", label: tr("Zu viel") }]} />
+                <ToggleGroupField label={tr("Eine Übung künftig seltener zeigen?")}>
+                  {routine.items.filter((x, k, a) => a.findIndex((y) => y.ex.id === x.ex.id) === k).map((x) => (
+                    <Toggle key={x.ex.id} pressed={less.includes(x.ex.id)} onClick={() => setLess((l) => (l.includes(x.ex.id) ? l.filter((y) => y !== x.ex.id) : [...l, x.ex.id]))}>{exName(x.ex)}</Toggle>
+                  ))}
+                </ToggleGroupField>
+              </div>
+            )}
+          </div>
+        )}
+        <div className={cn("grid gap-2", !urgent && completed && !complaint && "sm:grid-cols-2")}>
+          <Button size="lg" className="h-12 w-full text-base" onClick={() => onSave(pay(), less)}><Check aria-hidden="true" />{tr("Fertig")}</Button>
+          {!urgent && completed && !complaint && <Button size="lg" variant="outline" className="h-12 w-full text-base" onClick={() => onAgain(pay(), less)}><RotateCcw aria-hidden="true" />{tr("Noch eine Runde")}</Button>}
+        </div>
       </Panel>
     </div>
   );
@@ -1125,10 +1189,12 @@ function sourcesFor(ex: Exercise): string[] {
   return out;
 }
 
-function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel = "EX-017", favorites, onToggleFav, builder, onAdd }: {
+function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel, favorites, onToggleFav, builder, draft, savedCount, onStartDraft, onAdd }: {
   input: GenInput; posMode: PosMode; onUnblock: (id: string) => void; initialRegion?: Region | "alle"; initialSel?: string;
-  favorites: string[]; onToggleFav: (id: string) => void; builder: ReactNode; onAdd: (id: string) => void;
+  favorites: string[]; onToggleFav: (id: string) => void; builder: ReactNode; draft: string[]; savedCount: number; onStartDraft: () => void; onAdd: (id: string) => void;
 }) {
+  /* Gleiches Muster wie die Studio-Bibliothek: Suche + eine wischbare Zeile Körperbereiche + Filter-Blatt,
+     Karten mit Bild (12 auf einmal), Details als großes Fenster. Eigene Pause wie ein Korb unten am Rand. */
   const [fPos, setFPos] = useState<"alle" | Pos>("alle");
   const [fEq, setFEq] = useState<"alle" | "ohne" | "mit">("alle");
   const [fLen, setFLen] = useState<"alle" | "kurz" | "mittel" | "lang">("alle");
@@ -1136,135 +1202,208 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const [discreetOnly, setDiscreetOnly] = useState(false);
   const [q, setQ] = useState("");
   const [region, setRegion] = useState<Region | "alle">(initialRegion);
-  const [sel, setSelRaw] = useState<string>(initialSel);
-  /* Handy/Tablet: Liste und Details stehen untereinander – nach dem Antippen direkt zu den Details springen, mit Weg zurück */
-  const artRef = useRef<HTMLElement | null>(null);
-  const listTopRef = useRef<HTMLDivElement | null>(null);
-  const setSel = (id: string, jump = false) => {
-    setSelRaw(id);
-    if (jump && typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => artRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  const [sel, setSel] = useState<string | null>(initialSel || null);
+  const [limit, setLimit] = useState(12);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const more = () => setLimit(12);
+  const filtered = (o: { pos?: typeof fPos; eq?: typeof fEq; len?: typeof fLen; fav?: boolean; disc?: boolean } = {}) => {
+    const pos = o.pos ?? fPos, eq = o.eq ?? fEq, len = o.len ?? fLen, fav = o.fav ?? favOnly, disc = o.disc ?? discreetOnly;
+    const needle = q.trim().toLowerCase();
+    return EXERCISES.filter((e) => (region === "alle" || e.regions.includes(region))
+      && (pos === "alle" || e.pos.includes(pos))
+      && (eq === "alle" || (eq === "ohne" ? e.req.length === 0 : e.req.length > 0))
+      && (len === "alle" || (len === "kurz" ? itemSecs(e) <= 30 : len === "mittel" ? itemSecs(e) > 30 && itemSecs(e) <= 60 : itemSecs(e) > 60))
+      && (!fav || favorites.includes(e.id))
+      && (!disc || !!e.discreet)
+      && (needle === "" || `${e.de} ${e.en} ${e.cat} ${catLabel(e.cat)}`.toLowerCase().includes(needle)));
   };
-  const list = EXERCISES.filter((e) => (region === "alle" || e.regions.includes(region))
-    && (fPos === "alle" || e.pos.includes(fPos))
-    && (fEq === "alle" || (fEq === "ohne" ? e.req.length === 0 : e.req.length > 0))
-    && (fLen === "alle" || (fLen === "kurz" ? itemSecs(e) <= 30 : fLen === "mittel" ? itemSecs(e) > 30 && itemSecs(e) <= 60 : itemSecs(e) > 60))
-    && (!favOnly || favorites.includes(e.id))
-    && (!discreetOnly || !!e.discreet)
-    && (q.trim() === "" || `${e.de} ${e.en} ${e.cat} ${catLabel(e.cat)}`.toLowerCase().includes(q.trim().toLowerCase())));
-  const ex = EXERCISES.find((e) => e.id === sel) ?? list[0];
+  /* Passende zuerst – was gerade nicht passt, steht dahinter (mit kurzem Grund auf der Karte) */
+  const list = filtered().map((e, i) => ({ e, i, bad: hardExclusion(e, input) ? 1 : 0 })).sort((a, b) => a.bad - b.bad || a.i - b.i).map((x) => x.e);
+  const nActive = (fPos !== "alle" ? 1 : 0) + (fEq !== "alle" ? 1 : 0) + (fLen !== "alle" ? 1 : 0) + (favOnly ? 1 : 0) + (discreetOnly ? 1 : 0);
+  const resetAll = () => { setFPos("alle"); setFEq("alle"); setFLen("alle"); setFavOnly(false); setDiscreetOnly(false); setQ(""); setRegion("alle"); more(); };
+  const ex = sel ? EXERCISES.find((e) => e.id === sel) ?? null : null;
   const reason = ex ? hardExclusion(ex, input) : null;
   const d = ex ? detailFor(ex.id) : undefined;
+  const draftSecs = draft.length ? buildCustomRoutine(draft, posMode).totalSecs : 0;
+  const pill = (on: boolean) => cn("mv-press mv-hit flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
+    on ? "border-primary bg-primary/15 text-foreground" : "border-line bg-sunken text-foreground/85 hover:border-primary/50");
   return (
-    <section aria-labelledby="lib-h" className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
-      <div ref={listTopRef} className="sr-only" aria-hidden="true" />
-      <Panel className="flex max-h-[calc(100dvh-7rem)] flex-col p-4">
+    <section aria-labelledby="lib-h" className="mx-auto max-w-6xl space-y-3">
+      <div>
         <h1 id="lib-h" className="mv-page-title">{tr("Übungen")}</h1>
-        <div className="relative mt-3">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/70" aria-hidden="true" />
-          <Label htmlFor="lib-q" className="sr-only">{tr("Suche")}</Label>
-          <Input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Suchen")} className="h-10 border-line-strong bg-sunken pl-9" />
-        </div>
-        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={tr("Region")}>
-          <Toggle pressed={region === "alle"} onClick={() => setRegion("alle")}>{tr("Alle")}</Toggle>
-          {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <Toggle key={f} pressed={region === f} onClick={() => setRegion(f)}>{regionLabel(f)}</Toggle>)}
-        </div>
-        <details className="group mt-3 rounded-xl border border-line bg-sunken">
-          <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
-            <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />{tr("Filter")}{(fPos !== "alle" || fEq !== "alle" || fLen !== "alle" || favOnly) && <span className="size-2 rounded-full bg-primary" aria-label={tr("aktiv")} />}</span>
-            <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-          </summary>
-          <div className="space-y-3 px-3 pb-3">
-            <Segmented label={tr("Position")} value={fPos} onChange={setFPos} options={[{ value: "alle", label: tr("Alle") }, { value: "S", label: tr("Sitzen") }, { value: "St", label: tr("Stehen") }, { value: "B", label: tr("Boden") }]} />
-            <Segmented label={tr("Hilfsmittel")} value={fEq} onChange={setFEq} options={[{ value: "alle", label: tr("Alle") }, { value: "ohne", label: tr("Ohne") }, { value: "mit", label: tr("Mit") }]} />
-            <Segmented label={tr("Dauer")} value={fLen} onChange={setFLen} options={[{ value: "alle", label: tr("Alle") }, { value: "kurz", label: "≤ 30 s" }, { value: "mittel", label: "≤ 60 s" }, { value: "lang", label: "> 60 s" }]} />
+        <p className="mt-1 text-sm text-foreground/75">{tr("{n} Bewegungen fürs Büro – mit Anleitung, Atmung und typischen Fehlern.", { n: EXERCISES.length })}</p>
+      </div>
+      {/* Werkzeugleiste bleibt beim Scrollen oben */}
+      <div className="mv-lib-bar sticky top-0 z-20 -mx-4 space-y-2 border-b border-line/60 bg-background/85 px-4 py-2.5 backdrop-blur-xl md:mx-0 md:rounded-2xl md:border">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/70" aria-hidden="true" />
+            <Label htmlFor="lib-q" className="sr-only">{tr("Übung suchen")}</Label>
+            <Input id="lib-q" type="search" enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value); more(); }} placeholder={tr("Übung suchen …")} className="h-11 rounded-xl border-line-strong bg-sunken pl-9" />
           </div>
-        </details>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-          <p className="mv-nowrap text-xs tabular-nums text-foreground/75" role="status">{list.length} {tr("Übungen")}</p>
-          <span className="flex gap-1.5">
-          <Toggle pressed={discreetOnly} onClick={() => setDiscreetOnly((v) => !v)}><Eye className="size-3.5" aria-hidden="true" />{tr("Meeting-tauglich")}</Toggle>
-          <Toggle pressed={favOnly} onClick={() => setFavOnly((v) => !v)}><Heart className={cn("size-3.5", favOnly && "fill-current")} aria-hidden="true" />{tr("Favoriten")}</Toggle>
-          </span>
+          <Button variant="outline" className="relative h-11 shrink-0 rounded-xl" aria-haspopup="dialog" onClick={() => setFilterOpen(true)}>
+            <SlidersHorizontal aria-hidden="true" />{tr("Filter")}
+            {nActive > 0 && <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground" aria-label={tn(nActive, "{n} Filter aktiv", "{n} Filter aktiv", { n: nActive })}>{nActive}</span>}
+          </Button>
         </div>
-        <ul className="-mx-1 mt-2 flex-1 space-y-1 overflow-auto px-1">
-          {list.map((e) => {
-            const blocked = !!hardExclusion(e, input);
-            return (
-              <li key={e.id}>
-                <button type="button" aria-current={ex?.id === e.id ? "true" : undefined} onClick={() => setSel(e.id, true)}
-                  className={cn("flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                    ex?.id === e.id ? "bg-primary/15 shadow-[inset_0_0_0_1px_var(--primary)]" : "hover:bg-glass")}>
-                  {officeThumb(e.id)
-                    ? <span className="relative shrink-0"><img src={officeThumb(e.id)} alt="" loading="lazy" decoding="async" className={cn("aspect-[4/3] w-14 rounded-md object-cover", blocked && "opacity-40 grayscale")} />{!officePhoto(e.id) && <span className="absolute right-0.5 top-0.5 rounded bg-black/60 px-0.5 text-[8px] font-bold leading-tight text-white/85" aria-hidden="true">3D</span>}</span>
-                    : <span className={cn("size-2 shrink-0 rounded-full", blocked ? "bg-fill" : "bg-primary")} aria-hidden="true" />}
-                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{exName(e)}</span><span className="block truncate text-xs text-foreground/75">{catLabel(e.cat)} · {e.regions.map((r) => regionLabel(r)).join(", ")}</span></span>
-                  {favorites.includes(e.id) && <Heart className="size-3.5 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-label={tr("Favorit")} />}
-                  <span className="sr-only">{blocked ? tr("passt gerade nicht") : tr("passt")}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </Panel>
-      {ex && (
-        <article ref={artRef} aria-labelledby="ex-h" className="grid scroll-mt-20 gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <div className="space-y-4">
-            <Button variant="ghost" size="sm" className="-mb-2 w-fit lg:hidden" onClick={() => listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}><ChevronLeft aria-hidden="true" />{tr("Zur Übungsliste")}</Button>
-            <Stage ex={ex} seated={seatedFor(ex, posMode)} className="h-[clamp(260px,50svh,460px)] xl:h-[560px]" />
-            {builder}
-          </div>
-          <Panel className="space-y-5 p-5">
-            <div>
-              <Eyebrow>{catLabel(ex.cat)} · {ex.id}{ex.discreet ? ` · ${tr("Meeting-tauglich")}` : ""}</Eyebrow>
-              <h2 id="ex-h" className="mt-1 text-2xl font-semibold tracking-tight">{exName(ex)}</h2>
-              <p className="text-sm text-foreground/80">{getLang() === "en" ? ex.de : ex.en}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" aria-pressed={favorites.includes(ex.id)} onClick={() => onToggleFav(ex.id)} className={cn(favorites.includes(ex.id) && "border-[var(--mv-accent2)] text-[var(--mv-accent2)]")}>
-                  <Heart className={cn(favorites.includes(ex.id) && "fill-current")} aria-hidden="true" />{favorites.includes(ex.id) ? tr("Favorit") : tr("Als Favorit merken")}
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => onAdd(ex.id)}><ListPlus aria-hidden="true" />{tr("Zur Pause")}</Button>
-              </div>
-            </div>
-            <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-line-strong bg-glass" : "border-primary/50 bg-primary/10")} role="status">
-              {reason ? <>{tr("Passt gerade nicht zu deinen Einstellungen: {reason}.", { reason: tr(reason) })}{" "}{reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>{tr("Wieder freigeben")}</Button>}</> : tr("Passt zu deinen Einstellungen.")}
-            </p>
-            <dl className="grid grid-cols-3 gap-4">
-              <Stat label={tr("Dauer")} value={`${ex.secs} s${ex.bilateral ? " × 2" : ""}`} />
-              <Stat label={tr("Intensität")} value={tr(INT_LABEL[ex.int])} />
-              <Stat label={tr("Stufe")} value={ex.lvl} />
-            </dl>
-            <div>
-              <Eyebrow>{tr("Ausführung")}</Eyebrow>
-              <ol className="mt-2 space-y-2 text-sm">{exSteps(ex).map((st, k) => <li key={st} className="flex gap-3"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-glass-strong text-xs font-semibold tabular-nums">{k + 1}</span><span className="pt-0.5">{st}</span></li>)}</ol>
-            </div>
-            {d && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div><Eyebrow>{tr("Atmung")}</Eyebrow><p className="mt-1.5 text-sm">{d.breath}</p></div>
-                <div><Eyebrow>{tr("So geht es richtig")}</Eyebrow><p className="mt-1.5 text-sm">{d.fix}</p></div>
-                <div className="sm:col-span-2"><Eyebrow>{tr("Typische Fehler")}</Eyebrow><ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm">{d.errors.map((e) => <li key={e}>{e}</li>)}</ul></div>
-              </div>
-            )}
-            {d && (d.easier || d.harder) && (
-              <div className="flex flex-wrap gap-2">
-                {d.easier && <Button size="sm" variant="outline" onClick={() => setSel(d.easier!)}><ChevronLeft aria-hidden="true" />{tr("Leichter")}: {byId(d.easier) ? exName(byId(d.easier)!) : ""}</Button>}
-                {d.harder && <Button size="sm" variant="outline" onClick={() => setSel(d.harder!)}>{tr("Anspruchsvoller")}: {byId(d.harder) ? exName(byId(d.harder)!) : ""}<ChevronRight aria-hidden="true" /></Button>}
-              </div>
-            )}
-            <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-line pt-4 text-sm">
-              <dt className="text-foreground/75">{tr("Positionen")}</dt><dd>{ex.pos.map((p) => tr({ S: "Sitzen", St: "Stehen", B: "Boden" }[p])).join(", ")}</dd>
-              <dt className="text-foreground/75">{tr("Hilfsmittel")}</dt><dd>{ex.req.length ? ex.req.map((r) => equipLabel(r)).join(", ") : tr("keine")}</dd>
-              <dt className="text-foreground/75">{tr("Risikoklasse")}</dt><dd>R{ex.risk}{ex.risk === 2 ? tr(", nur mit ausdrücklicher Freigabe") : ""}</dd>
-              <dt className="text-foreground/75">{tr("Nicht bei")}</dt><dd>{ex.contra.length ? ex.contra.map((t) => tagLabel(t)).join(", ") : tr("keine Angabe")}</dd>
-            </dl>
-            <p className="flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(ex) ?? tr("Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit.")}</p>
-            <details className="group rounded-xl border border-line bg-sunken p-3 text-sm">
-              <summary className="cursor-pointer font-medium">{tr("Evidenz")} {ex.ev}: {tr(EV_LABEL[ex.ev])}</summary>
-              {ex.ev === "E3" && <p className="mt-2">{tr("Für diese Übung wird keine spezifische Wirkung behauptet.")}</p>}
-              <ul className="mt-2 space-y-1">{sourcesFor(ex).map((s) => <li key={s}>{tr(SOURCES[s])}</li>)}</ul>
-            </details>
-          </Panel>
-        </article>
+        <HScroll className="-mx-1 gap-1.5 px-1 py-0.5" role="group" label={tr("Körperbereich")}>
+          <button type="button" aria-pressed={region === "alle"} onClick={() => { setRegion("alle"); more(); }} className={pill(region === "alle")}>{tr("Alle")}</button>
+          {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <button key={f} type="button" aria-pressed={region === f} onClick={() => { setRegion(f); more(); }} className={pill(region === f)}>{regionLabel(f)}</button>)}
+        </HScroll>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs tabular-nums text-foreground/75" role="status">{tn(list.length, "{n} Übung", "{n} Übungen", { n: list.length })}{nActive > 0 || q || region !== "alle" ? ` · ${tr("gefiltert")}` : ""}</p>
+        <div className="flex items-center gap-1">
+          {(nActive > 0 || q || region !== "alle") && <Button variant="ghost" size="sm" className="h-9" onClick={resetAll}><RotateCcw aria-hidden="true" />{tr("Zurücksetzen")}</Button>}
+          {savedCount > 0 && draft.length === 0 && <Button variant="ghost" size="sm" className="h-9" onClick={() => setBuilderOpen(true)}><ListPlus aria-hidden="true" />{tn(savedCount, "Eigene Pause ({n})", "Eigene Pausen ({n})", { n: savedCount })}</Button>}
+        </div>
+      </div>
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        {list.slice(0, limit).map((e) => {
+          const why = hardExclusion(e, input);
+          const blocked = !!why;
+          const thumb = officeThumb(e.id);
+          return (
+            <li key={e.id}>
+              <button type="button" aria-haspopup="dialog" onClick={() => setSel(e.id)}
+                className="mv-press mv-glow-card flex h-full w-full flex-col overflow-hidden rounded-2xl border border-line bg-glass text-left focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="relative block aspect-[4/3] w-full overflow-hidden bg-sunken">
+                  {thumb ? <img src={thumb} alt="" loading="lazy" decoding="async" className={cn("size-full object-cover", blocked && "opacity-40 grayscale")} />
+                    : <span className="grid size-full place-items-center text-foreground/40" aria-hidden="true"><BookOpen className="size-8" /></span>}
+                  {!officePhoto(e.id) && <span className="absolute right-1.5 top-1.5 rounded bg-black/60 px-1 text-[10px] font-bold leading-tight text-white/90" aria-hidden="true">3D</span>}
+                  <span className="absolute left-1.5 top-1.5 flex gap-1" aria-hidden="true">
+                    {favorites.includes(e.id) && <span className="grid size-6 place-items-center rounded-full bg-black/55"><Heart className="size-3.5 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" /></span>}
+                    {e.discreet && <span className="grid size-6 place-items-center rounded-full bg-black/55 text-white/90"><Eye className="size-3.5" /></span>}
+                  </span>
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 p-2.5">
+                  <span className="line-clamp-2 text-sm font-semibold leading-tight">{exName(e)}</span>
+                  <span className="truncate text-[11px] text-foreground/75">{e.regions.map((r) => regionLabel(r)).join(", ")} · {e.secs} s{e.bilateral ? " × 2" : ""}</span>
+                  {why && <span className="text-[11px] font-medium text-foreground/70"><span className="sr-only">{tr("passt gerade nicht")}: </span>{why === "Intensität" ? tr("zu intensiv für jetzt") : why === "Schwierigkeit" ? tr("eher für Geübte") : tr(why)}</span>}
+                  {favorites.includes(e.id) && <span className="sr-only">{tr("Favorit")}</span>}
+                  {e.discreet && <span className="sr-only">{tr("Meeting-tauglich")}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {list.length > limit && <Button variant="outline" className="h-11 w-full rounded-xl sm:w-auto" onClick={() => setLimit((n) => n + 12)}>{tr("Mehr anzeigen ({n})", { n: list.length - limit })}</Button>}
+      {list.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-foreground/80">
+          <p>{tr("Keine Übung passt zu Suche und Filter.")}</p>
+          <Button variant="outline" className="mt-3 h-11" onClick={resetAll}><RotateCcw aria-hidden="true" />{tr("Alles zurücksetzen")}</Button>
+        </div>
       )}
+      {/* Eigene Pause: wie ein Korb – wächst mit „Zur Pause“, startet mit einem Tipp */}
+      {draft.length > 0 && (
+        <div className="mv-draft-bar sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 md:bottom-4">
+          <div className="flex items-center gap-2 rounded-2xl border border-primary/50 bg-background/92 p-2 pl-4 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.8)] backdrop-blur-xl">
+            <ListPlus className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <p className="min-w-0 flex-1 text-sm leading-tight"><span className="block font-semibold">{tr("Eigene Pause")}</span><span className="block text-xs text-foreground/75 tabular-nums">{tn(draft.length, "{n} Übung", "{n} Übungen", { n: draft.length })} · {fmt(draftSecs)}</span></p>
+            <Button variant="outline" className="h-11 rounded-xl" onClick={() => setBuilderOpen(true)}>{tr("Bearbeiten")}</Button>
+            <Button className="mv-cta h-11 rounded-xl" onClick={onStartDraft}><Play aria-hidden="true" />{tr("Starten")}</Button>
+          </div>
+        </div>
+      )}
+
+      {/* Filter */}
+      <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
+        <SheetContent side="bottom" className="max-h-[88dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-auto md:max-w-xl">
+          <SheetHeader className="px-0">
+            <SheetTitle className="flex items-center gap-2 text-xl"><SlidersHorizontal className="size-5 text-primary" aria-hidden="true" />{tr("Filter")}</SheetTitle>
+            <SheetDescription>{tr("Grenzt die Übungen ein – die Zahl unten zeigt sofort, wie viele passen.")}</SheetDescription>
+          </SheetHeader>
+          <div className="space-y-4">
+            <Segmented label={tr("Position")} value={fPos} onChange={(v) => { setFPos(v); more(); }} options={[{ value: "alle", label: tr("Alle") }, { value: "S", label: tr("Sitzen") }, { value: "St", label: tr("Stehen") }, { value: "B", label: tr("Boden") }]} />
+            <Segmented label={tr("Hilfsmittel")} value={fEq} onChange={(v) => { setFEq(v); more(); }} options={[{ value: "alle", label: tr("Alle") }, { value: "ohne", label: tr("Ohne") }, { value: "mit", label: tr("Mit") }]} />
+            <Segmented label={tr("Dauer")} value={fLen} onChange={(v) => { setFLen(v); more(); }} options={[{ value: "alle", label: tr("Alle") }, { value: "kurz", label: "≤ 30 s" }, { value: "mittel", label: "≤ 60 s" }, { value: "lang", label: "> 60 s" }]} />
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="flex min-h-12 items-center gap-3 rounded-xl border border-line bg-sunken px-3"><Switch checked={discreetOnly} onCheckedChange={(v) => { setDiscreetOnly(v); more(); }} /><span className="flex items-center gap-1.5 text-sm font-medium"><Eye className="size-4" aria-hidden="true" />{tr("Meeting-tauglich")}</span></label>
+              <label className="flex min-h-12 items-center gap-3 rounded-xl border border-line bg-sunken px-3"><Switch checked={favOnly} onCheckedChange={(v) => { setFavOnly(v); more(); }} /><span className="flex items-center gap-1.5 text-sm font-medium"><Heart className="size-4" aria-hidden="true" />{tr("Nur Favoriten")}</span></label>
+            </div>
+          </div>
+          <div className="mt-5 flex gap-2">
+            <Button variant="ghost" className="h-12 rounded-xl" disabled={nActive === 0} onClick={() => { setFPos("alle"); setFEq("alle"); setFLen("alle"); setFavOnly(false); setDiscreetOnly(false); more(); }}>{tr("Zurücksetzen")}</Button>
+            <Button className="h-12 flex-1 rounded-xl text-base" onClick={() => setFilterOpen(false)}>{tn(list.length, "{n} Übung anzeigen", "{n} Übungen anzeigen", { n: list.length })}</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* Eigene Pause bearbeiten, gespeicherte laden */}
+      <Sheet open={builderOpen} onOpenChange={setBuilderOpen}>
+        <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-auto md:max-w-2xl">
+          <SheetHeader className="px-0">
+            <SheetTitle className="flex items-center gap-2 text-xl"><ListPlus className="size-5 text-primary" aria-hidden="true" />{tr("Eigene Pause")}</SheetTitle>
+            <SheetDescription>{tr("Reihenfolge ändern, benennen, speichern – oder direkt starten.")}</SheetDescription>
+          </SheetHeader>
+          {builder}
+        </SheetContent>
+      </Sheet>
+
+      {/* Details */}
+      <Dialog open={!!ex} onOpenChange={(o) => { if (!o) setSel(null); }}>
+        <DialogContent className="mv-lib-detail h-[100dvh] max-h-[100dvh] w-full max-w-none gap-0 overflow-y-auto rounded-none p-0 sm:h-auto sm:max-h-[92dvh] sm:max-w-[min(64rem,calc(100%-2rem))] sm:rounded-2xl">
+          {ex && (
+            <article className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+              <div className="bg-black lg:sticky lg:top-0 lg:self-start">
+                <Stage ex={ex} seated={seatedFor(ex, posMode)} className="h-[clamp(240px,42svh,420px)] rounded-none border-0 lg:h-[min(80dvh,600px)]" />
+              </div>
+              <div className="space-y-5 p-5 md:p-6">
+                <DialogHeader className="text-left">
+                  <Eyebrow>{catLabel(ex.cat)} · {ex.id}{ex.discreet ? ` · ${tr("Meeting-tauglich")}` : ""}</Eyebrow>
+                  <DialogTitle className="text-2xl font-semibold tracking-tight">{exName(ex)}</DialogTitle>
+                  <DialogDescription>{getLang() === "en" ? ex.de : ex.en}</DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" className={cn("h-11 rounded-xl", favorites.includes(ex.id) && "border-[var(--mv-accent2)] text-[var(--mv-accent2)]")} aria-pressed={favorites.includes(ex.id)} onClick={() => onToggleFav(ex.id)}>
+                    <Heart className={cn(favorites.includes(ex.id) && "fill-current")} aria-hidden="true" />{favorites.includes(ex.id) ? tr("Favorit") : tr("Als Favorit merken")}
+                  </Button>
+                  <Button className="h-11 rounded-xl" onClick={() => onAdd(ex.id)}><ListPlus aria-hidden="true" />{tr("Zur Pause")}{draft.length > 0 ? ` (${draft.length})` : ""}</Button>
+                </div>
+                <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-line-strong bg-glass" : "border-primary/50 bg-primary/10")} role="status">
+                  {reason ? <>{tr("Passt gerade nicht zu deinen Einstellungen: {reason}.", { reason: tr(reason) })}{" "}{reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>{tr("Wieder freigeben")}</Button>}</> : tr("Passt zu deinen Einstellungen.")}
+                </p>
+                <dl className="grid grid-cols-3 gap-4">
+                  <Stat label={tr("Dauer")} value={`${ex.secs} s${ex.bilateral ? " × 2" : ""}`} />
+                  <Stat label={tr("Intensität")} value={tr(INT_LABEL[ex.int])} />
+                  <Stat label={tr("Stufe")} value={ex.lvl} />
+                </dl>
+                <div>
+                  <Eyebrow>{tr("Ausführung")}</Eyebrow>
+                  <ol className="mt-2 space-y-2 text-sm">{exSteps(ex).map((st, k) => <li key={st} className="flex gap-3"><span className="grid size-6 shrink-0 place-items-center rounded-full bg-glass-strong text-xs font-semibold tabular-nums">{k + 1}</span><span className="pt-0.5">{st}</span></li>)}</ol>
+                </div>
+                {d && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div><Eyebrow>{tr("Atmung")}</Eyebrow><p className="mt-1.5 text-sm">{d.breath}</p></div>
+                    <div><Eyebrow>{tr("So geht es richtig")}</Eyebrow><p className="mt-1.5 text-sm">{d.fix}</p></div>
+                    <div className="sm:col-span-2"><Eyebrow>{tr("Typische Fehler")}</Eyebrow><ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm">{d.errors.map((er) => <li key={er}>{er}</li>)}</ul></div>
+                  </div>
+                )}
+                {d && (d.easier || d.harder) && (
+                  <div className="flex flex-wrap gap-2">
+                    {d.easier && <Button variant="outline" className="h-11 rounded-xl" onClick={() => setSel(d.easier!)}><ChevronLeft aria-hidden="true" />{tr("Leichter")}: {byId(d.easier) ? exName(byId(d.easier)!) : ""}</Button>}
+                    {d.harder && <Button variant="outline" className="h-11 rounded-xl" onClick={() => setSel(d.harder!)}>{tr("Anspruchsvoller")}: {byId(d.harder) ? exName(byId(d.harder)!) : ""}<ChevronRight aria-hidden="true" /></Button>}
+                  </div>
+                )}
+                <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-line pt-4 text-sm">
+                  <dt className="text-foreground/75">{tr("Positionen")}</dt><dd>{ex.pos.map((p) => tr({ S: "Sitzen", St: "Stehen", B: "Boden" }[p])).join(", ")}</dd>
+                  <dt className="text-foreground/75">{tr("Hilfsmittel")}</dt><dd>{ex.req.length ? ex.req.map((r) => equipLabel(r)).join(", ") : tr("keine")}</dd>
+                  <dt className="text-foreground/75">{tr("Risikoklasse")}</dt><dd>R{ex.risk}{ex.risk === 2 ? tr(", nur mit ausdrücklicher Freigabe") : ""}</dd>
+                  <dt className="text-foreground/75">{tr("Nicht bei")}</dt><dd>{ex.contra.length ? ex.contra.map((tg) => tagLabel(tg)).join(", ") : tr("keine Angabe")}</dd>
+                </dl>
+                <p className="flex gap-2 text-sm"><Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{exSafety(ex) ?? tr("Bewege dich schmerzfrei. Brich ab bei Schmerz, Schwindel oder Taubheit.")}</p>
+                <details className="group rounded-xl border border-line bg-sunken p-3 text-sm">
+                  <summary className="cursor-pointer font-medium">{tr("Evidenz")} {ex.ev}: {tr(EV_LABEL[ex.ev])}</summary>
+                  {ex.ev === "E3" && <p className="mt-2">{tr("Für diese Übung wird keine spezifische Wirkung behauptet.")}</p>}
+                  <ul className="mt-2 space-y-1">{sourcesFor(ex).map((s) => <li key={s}>{tr(SOURCES[s])}</li>)}</ul>
+                </details>
+              </div>
+            </article>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -1272,18 +1411,18 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
 /* ───────────── Hauptansicht ───────────── */
 
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
-type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise } };
+type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise }; at: string };
 /** Tageszeit für den Himmel im Heldenbereich. */
 const dayPart = (h: number) => (h >= 5 && h < 11 ? "morgen" : h >= 11 && h < 17 ? "tag" : h >= 17 && h < 21 ? "abend" : "nacht");
 
-/* Zwei Welten, ein Zuhause: „Büro“ (Bewegungspausen) und „Studio“ (Training) mit gleicher Navigationslogik –
-   1–2 = Einstieg, 3 = Übungen, 4 = Planen, 5 = Fortschritt, 6 = Profil (gemeinsam für beide). */
+/* Zwei Welten, ein Zuhause: „Büro“ (Bewegungspausen) und „Studio“ (Training) mit derselben Reihenfolge –
+   1 = Start (Heute/Training), 2 = Planen/Plan, 3 = Übungen, 4 = Fortschritt, 5 = Profil (gemeinsam für beide). */
 type Mode = "buero" | "studio";
 type NavId = Tab | `tr-${TrainSub}`;
 const NAV_BUERO: { id: NavId; label: string; icon: typeof Zap }[] = [
   { id: "heute", label: "Heute", icon: House },
-  { id: "uebungen", label: "Übungen", icon: BookOpen },
   { id: "planen", label: "Planen", icon: CalendarClock },
+  { id: "uebungen", label: "Übungen", icon: BookOpen },
   { id: "fortschritt", label: "Fortschritt", icon: Activity },
   { id: "profil", label: "Profil", icon: UserRound },
 ];
@@ -1295,6 +1434,7 @@ const NAV_STUDIO: { id: NavId; label: string; icon: typeof Zap }[] = [
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 const NAV = [...NAV_BUERO, ...NAV_STUDIO.filter((n) => n.id !== "profil")];
+const FS_CHAPTERS = ["woche", "jahr", "erfolge", "verlauf"] as const;
 const MODE_KEY = "kineo:mode";
 const SUB_KEY = "movelet:trainSub";
 const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" ? "coach" : v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
@@ -1308,6 +1448,54 @@ function coachSummary(): string {
   const talk = talkLevel();
   if (!b && !st) return tr("Stimme aus");
   return `${b && st ? tr("Stimme an") : b ? tr("nur Büro") : tr("nur Studio")} · ${tr(talk === "knapp" ? "Knapp" : talk === "viel" ? "Viel" : "Normal")}`;
+}
+
+/** Einstellungen finden: ein Suchfeld über allen Abschnitten. Führt direkt an die richtige Stelle – auch zu „Planen“. */
+const SETTING_INDEX: { label: string; kw: string; to: string; where: string }[] = [
+  { label: "Stimme und Ansagen", kw: "stimme ansage ansagen sprecher vorlesen coach voice sprechen reden", to: "prof-coach", where: "Coach & Ansagen" },
+  { label: "Wie viel die Stimme sagt", kw: "knapp viel normal weniger reden gespraechig talk", to: "prof-coach", where: "Coach & Ansagen" },
+  { label: "Töne und Signale", kw: "ton toene piep signal klang klaenge sound geraeusch", to: "prof-coach", where: "Coach & Ansagen" },
+  { label: "Vibration", kw: "vibration vibrieren haptik ruetteln", to: "prof-coach", where: "Coach & Ansagen" },
+  { label: "Start-Countdown 3 · 2 · 1", kw: "countdown zaehlen start", to: "prof-coach", where: "Coach & Ansagen" },
+  { label: "Musik, Spotify, Bildschirm an", kw: "musik spotify takt klangwelt leiser lauter bildschirm display wach anlassen untertitel", to: "prof-coach", where: "Coach & Ansagen" },
+  { label: "Sprache", kw: "sprache deutsch englisch language", to: "prof-set", where: "Darstellung" },
+  { label: "Design hell oder dunkel", kw: "design hell dunkel theme farbe farben nachtmodus stil look", to: "prof-set", where: "Darstellung" },
+  { label: "3D-Figur und 3D-Umgebung", kw: "3d figur premium klassisch umgebung homeoffice futuristisch person frau mann", to: "prof-set", where: "Darstellung" },
+  { label: "Begrüßungsbildschirm", kw: "begruessung startbildschirm splash intro klang", to: "prof-set", where: "Darstellung" },
+  { label: "Bewegung reduzieren, größere Schrift", kw: "barrierefreiheit bewegung reduzieren animation animationen effekte schrift groesser", to: "prof-set", where: "Darstellung" },
+  { label: "Arbeitstage, Arbeitszeit, Mittagspause", kw: "arbeitstage arbeitszeit mittag mittagspause wochenende feierabend", to: "prof-day", where: "Mein Arbeitstag" },
+  { label: "Wochenziel", kw: "wochenziel ziel pausen pro woche", to: "prof-day", where: "Mein Arbeitstag" },
+  { label: "Sitzen/Stehen, Geräte, Bewegungen vermeiden", kw: "sitzen stehen geraete stuhl boden matte vermeiden einschraenkung knie ruecken schulter", to: "prof-day", where: "Mein Arbeitstag" },
+  { label: "Über dich: Alter, Größe, Gewicht", kw: "alter gewicht groesse geschlecht puls pulszonen energie grundumsatz", to: "prof-me", where: "Über dich" },
+  { label: "Deine Woche", kw: "woche wochenplan uebersicht termine", to: "prof-week", where: "Deine Woche" },
+  { label: "Mein Studio: Gewichte, Geräte, Gesundheits-Check", kw: "studio gym gewichte hanteln kurzhantel geraete gesundheit check ergometer", to: "prof-studio", where: "Mein Studio" },
+  { label: "Daten: Export, Sicherung, Löschen", kw: "daten export sicherung backup loeschen datenschutz privat speichern", to: "prof-data", where: "Daten & Datenschutz" },
+  { label: "Geräte abgleichen, aufs Handy holen", kw: "sync abgleich handy smartphone onedrive konto anmelden installieren", to: "prof-mobile", where: "Smartphone & Verbindungen" },
+  { label: "Erinnerungen, Kalender, Begleiter", kw: "erinnerung erinnerungen benachrichtigung kalender outlook teams begleiter wecker", to: "planen", where: "Planen" },
+];
+const fold = (x: string) => x.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+function SettingsFinder({ onPick }: { onPick: (to: string) => void }) {
+  const [q, setQ] = useState("");
+  const words = fold(q).split(/\s+/).filter((w) => w.length >= 2);
+  const hits = words.length ? SETTING_INDEX.filter((x) => words.every((w) => fold(`${tr(x.label)} ${x.kw} ${tr(x.where)}`).includes(w))).slice(0, 6) : [];
+  const pick = (to: string) => { onPick(to); setQ(""); };
+  return (
+    <form role="search" className="relative" onSubmit={(e) => { e.preventDefault(); if (hits[0]) pick(hits[0].to); }}>
+      <label htmlFor="pf-find" className="sr-only">{tr("Einstellung suchen")}</label>
+      <Search className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-foreground/60" aria-hidden="true" />
+      <Input id="pf-find" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Einstellung suchen – z. B. Stimme, Design, Erinnerung")}
+        type="search" enterKeyHint="search" className="h-11 rounded-xl pl-10" autoComplete="off" aria-controls="pf-find-list" aria-expanded={hits.length > 0} />
+      {words.length > 0 && (
+        <ul id="pf-find-list" className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-glass" aria-live="polite">
+          {hits.length ? hits.map((x) => (
+            <li key={x.label}><button type="button" onClick={() => pick(x.to)} className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm hover:bg-sunken focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="font-medium">{tr(x.label)}</span><span className="shrink-0 text-xs text-foreground/75">{tr(x.where)} ›</span>
+            </button></li>
+          )) : <li className="px-3.5 py-3 text-sm text-foreground/75">{tr("Nichts gefunden – frag gern „Frag Kineo“.")}</li>}
+        </ul>
+      )}
+    </form>
+  );
 }
 
 /** Aufklappbarer Profil-Abschnitt: Kopf mit Bereich, Kurzstatus und Pfeil; Inhalt bleibt beim Zuklappen erhalten. */
@@ -1348,11 +1536,11 @@ function ScopeChip({ k }: { k: "buero" | "studio" | "both" }) {
 function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mode, from?: { x: number; y: number }) => void; vertical?: boolean }) {
   const opts: { id: Mode; label: string; icon: typeof Zap }[] = [{ id: "buero", label: "Büro", icon: Briefcase }, { id: "studio", label: "Studio", icon: Dumbbell }];
   return (
-    <div role="radiogroup" aria-label={tr("Modus")} data-tour="mode" className={cn("relative grid rounded-2xl border border-line bg-sunken p-1", vertical ? "w-[76px] grid-rows-2 gap-1" : "grid-cols-2 gap-1")}>
+    <div role="radiogroup" aria-label={tr("Modus")} data-tour="mode" className={cn("relative grid rounded-2xl border border-line bg-sunken", vertical ? "w-[76px] grid-rows-2 gap-1 p-1" : "grid-cols-2 gap-0.5 p-0.5")}>
       {opts.map((o) => (
         <button key={o.id} type="button" role="radio" aria-checked={mode === o.id} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onChange(o.id, { x: r.left + r.width / 2, y: r.top + r.height / 2 }); }}
           className={cn("mv-press flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-            vertical ? "flex-col py-2 text-[10px]" : "h-9 whitespace-nowrap px-3 text-sm min-[400px]:px-4",
+            vertical ? "flex-col py-2 text-[10px]" : "h-11 whitespace-nowrap px-3 text-sm min-[400px]:px-4",
             mode === o.id ? (o.id === "studio" ? "mv-mode-studio" : "mv-mode-buero") : "text-foreground/70 hover:text-foreground")}>
           <o.icon className="size-4" aria-hidden="true" />{tr(o.label)}
         </button>
@@ -1372,7 +1560,10 @@ export function HomePage() {
   const [theme, setTheme] = useThemePref();
   const [look, setLook] = useAppearance();
   const [libRegion, setLibRegion] = useState<Region | "alle">("alle");
-  const [libSel, setLibSel] = useState("EX-017");
+  const [fsCh, setFsCh] = useChapter("fs", FS_CHAPTERS, "woche");
+  const [libSel, setLibSel] = useState("");
+  /** Zähler: erneutes Öffnen derselben Übung (Befehlspalette, Assistent) öffnet die Details wieder. */
+  const [libNonce, setLibNonce] = useState(0);
   const [tuneOpen, setTuneOpen] = useState(false);
   const [buildOpen, setBuildOpenState] = useState(() => { try { return localStorage.getItem("kineo:bueroBuild") === "1"; } catch { return false; } });
   const setBuildOpen = (f: (v: boolean) => boolean) => setBuildOpenState((v) => { const n = f(v); try { localStorage.setItem("kineo:bueroBuild", n ? "1" : "0"); } catch { /* voll */ } return n; });
@@ -1380,7 +1571,7 @@ export function HomePage() {
   /* Profil: aufklappbare Abschnitte (gemerkt). „Über dich“ ist anfangs offen, solange Angaben fehlen. */
   const [profOpen, setProfOpenState] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem("kineo:profOpen") ?? "null"); if (Array.isArray(v)) return v as string[]; } catch { /* leer */ }
-    return personOf(store.gym).missing.length ? ["prof-me"] : [];
+    return [];
   });
   const setProfOpen = (f: (o: string[]) => string[]) => setProfOpenState((o) => { const n = f(o); try { localStorage.setItem("kineo:profOpen", JSON.stringify(n)); } catch { /* voll */ } return n; });
   const toggleProf = (id: string) => setProfOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
@@ -1403,6 +1594,8 @@ export function HomePage() {
   const setTourOpen = (v: boolean) => setTourId(v ? "app" : null);
   const startSectionTour = () => setTourId(tourForTab(tab));
   useEffect(() => {
+    /* Im Datensparmodus nichts vorab laden – Studio und 3D kommen dann erst, wenn man sie öffnet */
+    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
     if (w.requestIdleCallback) { const id = w.requestIdleCallback(preloadHeavy, { timeout: 4000 }); return () => w.cancelIdleCallback?.(id); }
     const id = window.setTimeout(preloadHeavy, 2500); return () => window.clearTimeout(id);
@@ -1479,7 +1672,8 @@ export function HomePage() {
   const switchMode = (m: Mode, from?: { x: number; y: number }) => { if (m === mode) return; viewTransition(() => { if (tab === "profil") { setMode(m); return; } go(m === "studio" ? `tr-${trainSub}` : "heute"); }, from); };
   const navItems = mode === "studio" ? NAV_STUDIO : NAV_BUERO;
   const splashEnd = useRef(0);
-  const endSplash = useCallback((s?: Mode) => { splashEnd.current = Date.now(); setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); }, [go]);
+  const [pendingQuick, setPendingQuick] = useState<Mode | null>(null);
+  const endSplash = useCallback((s?: Mode, quick?: boolean) => { splashEnd.current = Date.now(); setSplash(false); if (s) go(s === "studio" ? "tr-start" : "heute"); if (s && quick) setPendingQuick(s); }, [go]);
   // Am Smartphone (falls eingestellt): ohne Begrüßung direkt zum Studio-Start
   const phoneJump = useRef(false);
   useEffect(() => { if (!phoneJump.current && phoneDirect()) { phoneJump.current = true; go("tr-start"); } }, [go]);
@@ -1629,6 +1823,13 @@ export function HomePage() {
     setMinutes(min); setFocus(f); setEnergy("normal"); setView({ kind: "player" });
   };
   const startNowRef = useRef(startNow); startNowRef.current = startNow;
+  /* Schnellstart von der Begrüßung: Büro → Pause läuft sofort; Studio → heutiges Workout (Player „Bereit“) */
+  useEffect(() => {
+    if (!pendingQuick) return;
+    setPendingQuick(null);
+    if (pendingQuick === "buero") startNowRef.current(3);
+    else requestStudio({ kind: "today" });
+  }, [pendingQuick]);
   /* Direktstart über Link (?pause=3&fokus=nacken&diskret=1) – z. B. aus dem Outlook-Termin oder dem Teams-Hinweis */
   useEffect(() => {
     if (!store.onboarded) return;
@@ -1865,32 +2066,47 @@ export function HomePage() {
               return { ...s, blocked: s.blocked.includes(complaint.ex.id) ? s.blocked : [...s.blocked, complaint.ex.id], adapt: { ...s.adapt, intensity: 1, regionLowUntil: low } };
             });
             if (completed && !complaint) setPauseCheer(true);
-            setView({ kind: "feedback", routine: r, completed, complaint });
+            /* Sofort speichern – die Rückmeldung danach ergänzt nur noch den Eintrag */
+            const at = new Date().toISOString();
+            const entry: Entry = { at, minutes: Math.round(r.totalSecs / 60), ids: r.items.map((x) => x.ex.id), completed, complaint: !!complaint };
+            if (completed) {
+              const before = new Set(milestones(store.history, store.weeklyGoal).filter((m) => m.done).map((m) => m.id));
+              const after = milestones([...store.history, entry], store.weeklyGoal);
+              for (const m of after.filter((x) => x.done && !before.has(x.id))) toast.success(tr("Meilenstein erreicht: {name}", { name: tr(m.title) }), { description: tr(m.desc) });
+            }
+            setStore((s) => ({ ...s, history: [...s.history, entry] }));
+            setView({ kind: "feedback", routine: r, completed, complaint, at });
           }} />
       </div>
     );
   }
 
+  /** Rückmeldung zur gerade gespeicherten Pause ergänzen (Eintrag per Zeitstempel), Übungen seltener zeigen, Intensität anpassen. */
+  const applyFeedback = (at: string, e: Partial<Entry>, less: string[]) => {
+    setStore((s) => ({
+      ...s,
+      history: s.history.map((h) => (h.at === at ? { ...h, fit: e.fit, intensity: e.intensity, effect: e.effect } : h)),
+      blocked: [...new Set([...s.blocked, ...less])],
+    }));
+    if (e.intensity === "zu viel") setIntensity(Math.max(1, intensity - 1) as 1 | 2 | 3);
+    setSeed((x) => x + 1); setDueAt(null);
+  };
+  const afterBreakHint = () => {
+    if (!companion.active && nudgeCfg.companionHint && companion.supported) toast(tr("Gut gemacht! Soll der Begleiter dich weiter erinnern?"), { action: { label: tr("Begleiter anheften"), onClick: () => void openCompanion() }, duration: 12000 });
+  };
   if (view.kind === "feedback") {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
         {companion.portal}
         <Celebration3D open={pauseCheer} onDone={() => setPauseCheer(false)} variant="buero" title={tr("Pause geschafft!")} subtitle={tr("Gut gemacht – dein Körper sagt danke.")} />
-        <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} onSave={(e, less) => {
-          if (e.completed) {
-            const before = new Set(milestones(store.history, store.weeklyGoal).filter((m) => m.done).map((m) => m.id));
-            const after = milestones([...store.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: true }], store.weeklyGoal);
-            for (const m of after.filter((x) => x.done && !before.has(x.id))) toast.success(tr("Meilenstein erreicht: {name}", { name: tr(m.title) }), { description: tr(m.desc) });
-          }
-          setStore((s) => ({
-            ...s,
-            history: [...s.history, { at: new Date().toISOString(), minutes: Math.round(view.routine.totalSecs / 60), ids: view.routine.items.map((x) => x.ex.id), completed: !!e.completed, fit: e.fit, intensity: e.intensity, effect: e.effect, complaint: e.complaint }],
-            blocked: [...new Set([...s.blocked, ...less])],
-          }));
-          if (e.intensity === "zu viel") setIntensity(Math.max(1, intensity - 1) as 1 | 2 | 3);
-          setSeed((x) => x + 1); setDueAt(null); setView({ kind: "home" }); setTab("heute");
-          if (!companion.active && nudgeCfg.companionHint && companion.supported) toast(tr("Gut gemacht! Soll der Begleiter dich weiter erinnern?"), { action: { label: tr("Begleiter anheften"), onClick: () => void openCompanion() }, duration: 12000 });
-        }} />
+        <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint}
+          day={(() => {
+            const todayStr = new Date().toDateString();
+            return { done: store.history.filter((h) => h.completed && new Date(h.at).toDateString() === todayStr).length,
+              goal: Math.max(2, Math.ceil(store.weeklyGoal / Math.max(1, store.workdays.length))), streak: workdayStreak(store.history) };
+          })()}
+          onSave={(e, less) => { applyFeedback(view.at, e, less); setView({ kind: "home" }); setTab("heute"); afterBreakHint(); }}
+          onAgain={(e, less) => { applyFeedback(view.at, e, less); startNow(3); }} />
       </div>
     );
   }
@@ -2069,6 +2285,9 @@ export function HomePage() {
       else if (key === "effects") setFxPref(value === "ruhig" ? "ruhig" : value === "voll" ? "voll" : "auto");
       else if (key === "weeklyGoal" && typeof value === "number") setStore((st) => ({ ...st, weeklyGoal: Math.max(1, Math.min(40, Math.round(value))) }));
       else if (key === "reminders") setRem(typeof value === "number" ? { on: true, mode: "intervall", interval: Math.max(15, Math.min(240, value)) } : { on: !!value });
+      else if (key === "talk") setTalkLevel(value === "knapp" ? "knapp" : value === "viel" ? "viel" : "normal");
+      else if (key === "haptics") { localStorage.setItem("kineo:haptics", on ? "1" : "0"); localStorage.setItem("movelet:haptics", on ? "1" : "0"); }
+      else if (key === "wake") setWakeWanted(on);
       else if (key === "music") { if (value === "leiser") void spNudgeVolume(-15).catch(() => undefined); else if (value === "lauter") void spNudgeVolume(15).catch(() => undefined); else if (value === false) void spPause().catch(() => undefined); else void spPlay().catch(() => undefined); }
     } catch { /* Speicher voll oder nicht verfügbar */ }
   };
@@ -2087,7 +2306,7 @@ export function HomePage() {
     else if (a.run === "quickStart") startNow(p.minutes ?? 3, { focus: p.focus, discreet: p.discreet });
     else if (a.run === "navigate" && p.to) go(p.to as NavId);
     else if (a.run === "mode" && (p.area === "buero" || p.area === "studio")) switchMode(p.area);
-    else if (a.run === "openExercise" && p.id) { if (p.area === "studio") go("tr-uebungen"); else { setLibRegion("alle"); setLibSel(p.id); setTab("uebungen"); } }
+    else if (a.run === "openExercise" && p.id) { if (p.area === "studio") go("tr-uebungen"); else { setLibRegion("alle"); setLibSel(p.id); setLibNonce((n) => n + 1); setTab("uebungen"); } }
     else if (a.run === "openBuilder") { if (p.area === "studio") { go("tr-start"); requestStudio({ kind: "builder" }); } else { if (p.ids?.length) setDraft(p.ids); setTab("uebungen"); } }
   };
   const paletteItems: PaletteItem[] = [
@@ -2108,12 +2327,18 @@ export function HomePage() {
     { id: "help-section-tour", group: tr("Hilfe"), label: tr("Tour für diesen Bereich starten"), icon: <Compass className="size-4" />, run: startSectionTour },
     { id: "help-keys", group: tr("Hilfe"), label: tr("Tastenkürzel anzeigen"), icon: <Keyboard className="size-4" />, run: () => setKeysOpen(true) },
     { id: "assistant", group: tr("Hilfe"), label: tr("Frag Kineo"), hint: "Alt J", keywords: "assistent assistant chat frage fragen ask plan alternative erklären explain woche week", icon: <Sparkles className="size-4" />, run: () => setAssistOpen(true) },
-    ...EXERCISES.map((e) => ({ id: `ex-${e.id}`, group: tr("Übungen"), label: exName(e), hint: catLabel(e.cat), keywords: `${e.de} ${e.en} ${e.regions.map((r) => regionLabel(r)).join(" ")}`, icon: <BookOpen className="size-4" />, run: () => { setLibRegion("alle"); setLibSel(e.id); setTab("uebungen"); } })),
+    ...EXERCISES.map((e) => ({ id: `ex-${e.id}`, group: tr("Übungen"), label: exName(e), hint: catLabel(e.cat), keywords: `${e.de} ${e.en} ${e.regions.map((r) => regionLabel(r)).join(" ")}`, icon: <BookOpen className="size-4" />, run: () => { setLibRegion("alle"); setLibSel(e.id); setLibNonce((k) => k + 1); setTab("uebungen"); } })),
   ];
 
   return (
     <div className="flex min-h-screen">
-      {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} day={splashDay} />}
+      {splash && <Splash name={myName} onDone={endSplash} last={mode} stats={splashStats} day={splashDay}
+        quick={(() => {
+          const wd = (store.workdays?.length ? store.workdays : [1, 2, 3, 4, 5]).includes(new Date().getDay());
+          const side: Mode = mode === "studio" || !wd ? "studio" : "buero";
+          if (side === "buero" && blockedToday) return undefined;
+          return { side, label: side === "buero" ? tr("Jetzt 3 Min bewegen") : tr("Workout starten") };
+        })()} />}
       {companion.portal}
       {/* Hintergrund der jeweiligen Welt, Doppel-Band im gemeinsamen Bereich, Wischer beim Wechsel */}
       <div className={cn("mv-world-bg", studioLook ? "mv-world-studio" : "mv-world-buero")} data-m={studioLook ? look.sMotto : look.bMotto} aria-hidden="true">
@@ -2144,7 +2369,7 @@ export function HomePage() {
         <div className="mb-4 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
         <div className="mb-4 hidden md:block"><ModeSwitch mode={mode} onChange={switchMode} vertical /></div>
         {mode === "buero" && <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
-          className="group relative hidden min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:flex md:w-[76px] md:flex-none md:rounded-xl md:py-3">
+          className="group relative hidden min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-foreground dark:text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:flex md:w-[76px] md:flex-none md:rounded-xl md:py-3">
           <span className="mv-now-btn grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
             <Play className="size-5 translate-x-px" fill="currentColor" aria-hidden="true" />
           </span>
@@ -2161,18 +2386,18 @@ export function HomePage() {
               {id === "profil" ? <span className="mv-dual-ring size-8"><span><Icon className="size-4" aria-hidden="true" /></span></span> : <Icon className="size-5" aria-hidden="true" />}
             </span>
             <span className="max-w-full truncate px-0.5">{tr(label)}</span>
-            {id === "profil" && <span className="hidden text-[9px] font-semibold uppercase tracking-wider text-foreground/55 md:block">{tr("Gemeinsam")}</span>}
+            {id === "profil" && <span className="hidden text-[10px] font-semibold uppercase tracking-wider text-foreground/75 md:block">{tr("Gemeinsam")}</span>}
           </button>
         ))}
+        <button type="button" onClick={() => setAssistOpen(true)} aria-keyshortcuts="Alt+J" aria-label={tr("Frag Kineo")} title={tr("Frag Kineo (Alt J)")}
+          className="mt-2 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
+          <span className="mv-ask-btn grid size-10 place-items-center rounded-xl border border-primary/50 bg-primary/12 text-primary"><Sparkles className="size-4" aria-hidden="true" /></span>
+          {tr("Frag Kineo")}
+        </button>
         <button type="button" data-tour="tour-btn" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
           className="mt-auto hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
           <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass"><Compass className="size-4" aria-hidden="true" /></span>
           {tr("Tour")}
-        </button>
-        <button type="button" onClick={() => setAssistOpen(true)} aria-keyshortcuts="Alt+J" aria-label={tr("Frag Kineo")} title={tr("Frag Kineo (Alt J)")}
-          className="mt-1 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
-          <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass text-primary"><Sparkles className="size-4" aria-hidden="true" /></span>
-          {tr("Frag Kineo")}
         </button>
         <button type="button" data-tour="palette" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K" aria-label={tr("Befehlspalette öffnen")}
           className="mt-1 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
@@ -2183,16 +2408,17 @@ export function HomePage() {
 
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:px-6 md:pb-8">
         <div className="mb-4 flex items-center justify-between gap-3 md:hidden">
-          <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark hidden text-[10px] font-semibold uppercase tracking-[0.3em] min-[420px]:inline">{BRAND}</span></button>
+          <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark hidden text-[10px] font-semibold uppercase tracking-[0.3em] min-[420px]:inline">{BRAND}</span></button>
           <div className="flex items-center gap-2">
             <ModeSwitch mode={mode} onChange={switchMode} />
             <button type="button" onClick={() => setAssistOpen(true)} aria-label={tr("Frag Kineo")}
-              className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-glass text-primary focus-visible:outline-2 focus-visible:outline-ring"><Sparkles className="size-4" aria-hidden="true" /></button>
+              className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-glass text-primary focus-visible:outline-2 focus-visible:outline-ring"><Sparkles className="size-4" aria-hidden="true" /></button>
             <button type="button" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
-              className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
+              className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
           </div>
         </div>
-        {IS_WEB && !splash && (
+        {/* Sicherungs-Hinweis (Web) nur auf den Startseiten und im Profil – nicht über jeder Seite */}
+        {IS_WEB && !splash && (tab === "heute" || tab === "profil" || (tab === "training" && trainSub === "start")) && (
           <WebCareBanner syncOn={sync.on} needLogin={sync.needLogin} onConnect={() => setConnectOpen(true)} onBackup={() => saveBackup(store)}
             items={store.history.length + (store.gym?.sessions.length ?? 0) + (store.gym?.tests?.length ?? 0) + (store.gym?.body?.length ?? 0)} />
         )}
@@ -2200,52 +2426,6 @@ export function HomePage() {
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
           <div className="space-y-5">
-          {(() => {
-            /* Steuerzentrale: je Bereich genau ein nächster Schritt */
-            const hm = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
-            const td = weekBoard.today;
-            const ev = Object.keys(store.gym?.events ?? {}).map(Number).filter((ms) => new Date(ms).toDateString() === new Date().toDateString()).sort((a, b) => a - b)[0];
-            const st = td.studio > 0 ? { title: tr("Workout erledigt"), sub: tr("{m} Min im Studio – gute Erholung!", { m: td.studioMin }), cta: tr("Ansehen") }
-              : ev ? { title: tr("Workout um {t}", { t: hm(ev) }), sub: tr("Im Kalender eingetragen"), cta: tr("Vorbereiten") }
-                : td.kind === "studio-plan" ? { title: tr("Workout geplant"), sub: tr("Heute laut Wochenplan"), cta: tr("Workout starten") }
-                  : td.kind === "studio-tipp" ? { title: tr("Heute passt ein Workout"), sub: tr("{n} von {g} diese Woche geschafft", { n: weekBoard.studioDone, g: weekBoard.studioGoal }), cta: tr("Workout starten") }
-                    : { title: tr("Studio-frei"), sub: tr("Erholung – Bewegungspausen reichen heute"), cta: tr("Zum Studio") };
-            const now = inWork && sitMin >= 45 && !blockedToday;
-            const bu = !inWork ? { title: tr("Feierabend"), sub: tr("Außerhalb deiner Arbeitszeit") }
-              : blockedToday ? { title: tr("Heute keine Pausen mehr"), sub: tr("Nach deiner Rückmeldung") }
-                : now ? { title: tr("Jetzt bewegen"), sub: tr("{n} Min ohne Bewegung", { n: sitMin }) }
-                  : nextSlot ? { title: tr("Pause um {t}", { t: hm(nextSlot.start) }), sub: tr("Nächste Lücke im Kalender") }
-                    : { title: tr("Pause in etwa {n} Min", { n: Math.max(5, 60 - sitMin) }), sub: tr("Spätestens nach 60 Minuten Sitzen") };
-            return (
-              <section aria-label={tr("Als Nächstes")} className="grid gap-2 sm:grid-cols-2">
-                <button type="button" onClick={() => startNow(3, { discreet: !!cMeeting })} disabled={blockedToday} className="mv-scope-buero mv-press hidden min-h-14 sm:flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)] text-white" aria-hidden="true"><Briefcase className="size-5" /></span>
-                  <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Büro")} · {tr("Als Nächstes")}</span><span className="block truncate font-semibold text-foreground">{bu.title}</span><span className="block truncate text-xs text-foreground/75">{bu.sub}</span></span>
-                  <span className="hidden shrink-0 text-xs font-semibold sm:inline">{cMeeting ? tr("Diskret starten") : tr("Jetzt starten")}</span><Play className="size-5 shrink-0" aria-hidden="true" />
-                </button>
-                <button type="button" onClick={() => go("tr-start")} className="mv-scope-studio mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)] text-white" aria-hidden="true"><Dumbbell className="size-5" /></span>
-                  <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Studio")} · {tr("Heute")}</span><span className="block truncate font-semibold text-foreground">{st.title}</span><span className="block truncate text-xs text-foreground/75">{st.sub}</span></span>
-                  <span className="hidden shrink-0 text-xs font-semibold sm:inline">{st.cta}</span><ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden="true" />
-                </button>
-              </section>
-            );
-          })()}
-          {/* Damit Kineo dich erreicht, während du in der Arbeit versunken bist – nur am Rechner sinnvoll (schwebt über Outlook/Teams) */}
-          {(companion.active || (companion.supported && devKind !== "phone")) && <section aria-label={tr("Pausen-Begleiter")} className={cn("mv-scope-buero flex flex-wrap items-center gap-3 rounded-2xl border px-3 py-2.5", companion.active ? "border-line bg-glass" : "border-[var(--mv-buero)]/50 bg-[color-mix(in_oklab,var(--mv-buero)_12%,transparent)]")}>
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)]/15 text-[var(--mv-buero)]" aria-hidden="true"><PictureInPicture2 className="size-5" /></span>
-            <div className="min-w-[12rem] flex-1">
-              <p className="font-semibold leading-tight">{companion.active ? tr("Begleiter ist angeheftet") : tr("Pausen-Begleiter anheften")}</p>
-              <p className="text-xs text-foreground/75">{companion.active ? tr("Er bleibt über Outlook, Teams & Co. sichtbar und leuchtet, wenn es Zeit ist.") : tr("Ein kleines Fenster bleibt über allen Programmen sichtbar und meldet sich im richtigen Moment – du musst an nichts denken.")}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" aria-pressed={nudgeCfg.sound} onClick={() => { void unlockSound(); setNudgeCfg({ sound: !nudgeCfg.sound }); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.sound ? "bg-fill text-foreground" : "text-foreground/70")}>{nudgeCfg.sound ? <Volume2 className="size-3.5" aria-hidden="true" /> : <VolumeX className="size-3.5" aria-hidden="true" />}{tr("Ton")}</button>
-              {!IS_WEB && (<button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>)}
-              {companion.active
-                ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
-                : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
-            </div>
-          </section>}
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
             <div data-tour="hero" className="mv-glow-card relative isolate col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
@@ -2352,6 +2532,41 @@ export function HomePage() {
                 : <Button variant="outline" className="h-10" onClick={() => setTab("planen")}><CalendarClock aria-hidden="true" />{tr("Im Planer ansehen")}</Button>}
             </div>
           )}
+          {(() => {
+            /* Steuerzentrale: je Bereich genau ein nächster Schritt */
+            const hm = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+            const td = weekBoard.today;
+            const ev = Object.keys(store.gym?.events ?? {}).map(Number).filter((ms) => new Date(ms).toDateString() === new Date().toDateString()).sort((a, b) => a - b)[0];
+            const st = td.studio > 0 ? { title: tr("Workout erledigt"), sub: tr("{m} Min im Studio – gute Erholung!", { m: td.studioMin }), cta: tr("Ansehen") }
+              : ev ? { title: tr("Workout um {t}", { t: hm(ev) }), sub: tr("Im Kalender eingetragen"), cta: tr("Vorbereiten") }
+                : td.kind === "studio-plan" ? { title: tr("Workout geplant"), sub: tr("Heute laut Wochenplan"), cta: tr("Workout starten") }
+                  : td.kind === "studio-tipp" ? { title: tr("Heute passt ein Workout"), sub: tr("{n} von {g} diese Woche geschafft", { n: weekBoard.studioDone, g: weekBoard.studioGoal }), cta: tr("Workout starten") }
+                    : { title: tr("Studio-frei"), sub: tr("Erholung – Bewegungspausen reichen heute"), cta: tr("Zum Studio") };
+            return (
+              <section aria-label={tr("Als Nächstes")} className="grid gap-2">
+                <button type="button" onClick={() => go("tr-start")} className="mv-scope-studio mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)] text-white" aria-hidden="true"><Dumbbell className="size-5" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Studio")} · {tr("Heute")}</span><span className="block truncate font-semibold text-foreground">{st.title}</span><span className="block truncate text-xs text-foreground/75">{st.sub}</span></span>
+                  <span className="hidden shrink-0 text-xs font-semibold sm:inline">{st.cta}</span><ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              </section>
+            );
+          })()}
+          {/* Damit Kineo dich erreicht, während du in der Arbeit versunken bist – nur am Rechner sinnvoll (schwebt über Outlook/Teams) */}
+          {(companion.active || (companion.supported && devKind !== "phone")) && <section aria-label={tr("Pausen-Begleiter")} className={cn("mv-scope-buero flex flex-wrap items-center gap-3 rounded-2xl border px-3 py-2.5", companion.active ? "border-line bg-glass" : "border-[var(--mv-buero)]/50 bg-[color-mix(in_oklab,var(--mv-buero)_12%,transparent)]")}>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)]/15 text-[var(--mv-buero)]" aria-hidden="true"><PictureInPicture2 className="size-5" /></span>
+            <div className="min-w-[12rem] flex-1">
+              <p className="font-semibold leading-tight">{companion.active ? tr("Begleiter ist angeheftet") : tr("Pausen-Begleiter anheften")}</p>
+              <p className="text-xs text-foreground/75">{companion.active ? tr("Er bleibt über Outlook, Teams & Co. sichtbar und leuchtet, wenn es Zeit ist.") : tr("Ein kleines Fenster bleibt über allen Programmen sichtbar und meldet sich im richtigen Moment – du musst an nichts denken.")}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" aria-pressed={nudgeCfg.sound} onClick={() => { void unlockSound(); setNudgeCfg({ sound: !nudgeCfg.sound }); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.sound ? "bg-fill text-foreground" : "text-foreground/70")}>{nudgeCfg.sound ? <Volume2 className="size-3.5" aria-hidden="true" /> : <VolumeX className="size-3.5" aria-hidden="true" />}{tr("Ton")}</button>
+              {!IS_WEB && (<button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>)}
+              {companion.active
+                ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
+                : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
+            </div>
+          </section>}
           <section aria-labelledby="qs-h">
             <div className="mb-3 flex items-end justify-between gap-3">
               <h2 id="qs-h" className="mv-section-title">{tr("Schnellstart")}</h2>
@@ -2559,7 +2774,8 @@ export function HomePage() {
         </KeepAlive>
         )}
 
-        {seen.includes("uebungen") && <KeepAlive mode={tab === "uebungen" ? "visible" : "hidden"}><Library key={`${libRegion}-${libSel}`} initialRegion={libRegion} initialSel={libSel} input={input}
+        {seen.includes("uebungen") && <KeepAlive mode={tab === "uebungen" ? "visible" : "hidden"}><Library key={`${libRegion}-${libSel}-${libNonce}`} initialRegion={libRegion} initialSel={libSel} input={input}
+          draft={draft} savedCount={store.customRoutines.length} onStartDraft={() => { if (draft.length) setView({ kind: "player", custom: buildCustomRoutine(draft, posMode) }); }}
           favorites={store.favorites} onToggleFav={(id) => setStore((s) => ({ ...s, favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id] }))}
           onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Pause hinzugefügt")); }}
           builder={<RoutineBuilder draft={draft} setDraft={setDraft} saved={store.customRoutines} posMode={posMode}
@@ -2711,6 +2927,10 @@ export function HomePage() {
               <Button data-tour="fs-story" className="mv-cta h-11" onClick={() => setStoryOpen(true)}><span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" />{tr("Wochenrückblick ansehen")}</Button>
             </div>
             <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={storyData} onSendTeams={() => void sendStoryToTeams()} onSendMail={() => void sendStoryMail()} onShare={canShare ? shareStory : undefined} sending={storySending} />
+            <ChapterTabs name="fs" label={tr("Kapitel im Fortschritt")} value={fsCh} onChange={setFsCh}
+              items={[{ id: "woche", label: tr("Woche"), icon: CalendarDays }, { id: "jahr", label: tr("Jahr"), icon: Mountain }, { id: "erfolge", label: tr("Erfolge"), icon: Award }, { id: "verlauf", label: tr("Verlauf"), icon: History }]} />
+            {fsCh === "woche" && (
+              <ChapterPanel key="woche" name="fs" label={tr("Woche")}>
             <Panel data-tour="fs-insight" className="relative overflow-hidden p-5">
               <span className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-[var(--mv-accent3)] opacity-20 blur-3xl" aria-hidden="true" />
               <div className="flex flex-wrap items-start gap-4">
@@ -2722,10 +2942,6 @@ export function HomePage() {
                 {insight.cta && <Button className="mv-cta" onClick={insight.cta.run}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{insight.cta.label}</Button>}
               </div>
             </Panel>
-            {/* Jahreslandschaft: das Bewegungsjahr als 3D-Relief (Büro orange, Studio violett) + teilbare Story-Karte */}
-            <Suspense fallback={<div className="h-[520px] animate-pulse rounded-2xl border border-line bg-glass" aria-hidden="true" />}>
-              <YearLandscape days={yearDays} name={myName} weeklyGoal={store.weeklyGoal} />
-            </Suspense>
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel className="flex items-center gap-5 p-5">
                 <RingTimer left={Math.min(week.length, store.weeklyGoal)} total={store.weeklyGoal} size={120}>
@@ -2784,6 +3000,15 @@ export function HomePage() {
                 <p className="text-xs text-foreground/65">{tr("Studienlage: Lally et al. 2010; Wenn-Dann-Pläne erhöhen die Umsetzung (Meta-Analyse, Silva et al. 2018).")}</p>
               </Panel>
             </div>
+            <div className="grid gap-5 md:grid-cols-2"><Panel className="p-5"><BodyMap secs={weekSecs} title={tr("Bewegte Regionen diese Woche")} onPick={(r) => { setLibRegion(r); setTab("uebungen"); }} /></Panel></div>
+              </ChapterPanel>
+            )}
+            {fsCh === "jahr" && (
+              <ChapterPanel key="jahr" name="fs" label={tr("Jahr")}>
+            {/* Jahreslandschaft: das Bewegungsjahr als 3D-Relief (Büro orange, Studio violett) + teilbare Story-Karte */}
+            <Suspense fallback={<div className="h-[520px] animate-pulse rounded-2xl border border-line bg-glass" aria-hidden="true" />}>
+              <YearLandscape days={yearDays} name={myName} weeklyGoal={store.weeklyGoal} />
+            </Suspense>
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel data-tour="fs-series" className="space-y-4 p-5">
                 <Eyebrow>{tr("Serien")}</Eyebrow>
@@ -2824,6 +3049,10 @@ export function HomePage() {
                   <span className="size-3 rounded-[4px] border border-line bg-glass-strong" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary/35" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary/65" aria-hidden="true" /><span className="size-3 rounded-[4px] bg-primary" aria-hidden="true" />{tr("mehr (0, 1, 2, 3+ Pausen)")}</p>
               </Panel>
             </div>
+              </ChapterPanel>
+            )}
+            {fsCh === "erfolge" && (
+              <ChapterPanel key="erfolge" name="fs" label={tr("Erfolge")}>
             <Panel className="p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold">{tr("Meilensteine")}</h2>
@@ -2849,15 +3078,17 @@ export function HomePage() {
                 ))}
               </ul>
             </Panel>
-            <div className="grid gap-5 md:grid-cols-2">
-              <Panel className="p-5"><BodyMap secs={weekSecs} title={tr("Bewegte Regionen diese Woche")} onPick={(r) => { setLibRegion(r); setTab("uebungen"); }} /></Panel>
-              <Panel className="p-5">
+              </ChapterPanel>
+            )}
+            {fsCh === "verlauf" && (
+              <ChapterPanel key="verlauf" name="fs" label={tr("Verlauf")}>
+            <Panel className="p-5">
                 <h2 className="mb-3 text-lg font-semibold">{tr("Letzte Pausen")}</h2>
                 {store.history.length === 0 ? <p className="text-sm">{tr("Noch keine Bewegungspause gemacht.")}</p> : (
                   <ul className="divide-y divide-line">
-                    {[...store.history].reverse().slice(0, 8).map((h, k) => (
+                    {[...store.history].reverse().slice(0, 20).map((h, k) => (
                       <li key={k} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                        <span className="tabular-nums">{new Date(h.at).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {h.minutes} {tr("Min")}</span>
+                        <span className="tabular-nums">{new Date(h.at).toLocaleString(locale(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {h.minutes} {tr("Min")}</span>
                         <span className="flex gap-2">
                           {h.fit === "ja" && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-800 dark:text-emerald-200">{tr("passt gut")}</span>}
                           {h.complaint && <span className="rounded-full bg-danger-bg px-2 py-0.5 text-danger-fg">{tr("Beschwerde")}</span>}
@@ -2868,7 +3099,8 @@ export function HomePage() {
                   </ul>
                 )}
               </Panel>
-            </div>
+              </ChapterPanel>
+            )}
           </section>
         </KeepAlive>
         )}
@@ -2893,17 +3125,13 @@ export function HomePage() {
                 <h1 id="dt-h" className="mv-page-title mt-2">{tr("Profil")}</h1>
                 <p className="mt-1 text-sm text-foreground/75">{tr("Hier pflegst du, was beide Teile nutzen – und die Einstellungen für jeden Teil.")}</p>
               </div>
-              <nav data-tour="pf-toc" aria-label={tr("Abschnitte")} className="flex flex-wrap gap-1.5">
-                {PROF_SECTIONS.map(([id, l], i) => (
-                  <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); openProf(id); }}
-                    className="flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-glass px-3 py-1.5 text-xs font-medium hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
-                    <span className="grid size-4 place-items-center rounded-full bg-primary/20 text-[10px] font-bold text-primary" aria-hidden="true">{i + 1}</span>{tr(l)}
-                  </a>
-                ))}
-                <button type="button" onClick={() => setProfOpenAll(profOpen.length < PROF_SECTIONS.length)} className="flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-                  {profOpen.length < PROF_SECTIONS.length ? tr("Alle aufklappen") : tr("Alle zuklappen")}
-                </button>
-              </nav>
+              
+            </div>
+            <div data-tour="pf-toc" className="flex flex-wrap items-start gap-2">
+              <div className="min-w-0 flex-1 basis-64"><SettingsFinder onPick={(to) => { if (to.startsWith("prof-")) { openProf(to); window.setTimeout(() => { const el = document.getElementById(to); el?.classList.add("mv-flash"); window.setTimeout(() => el?.classList.remove("mv-flash"), 1600); }, 380); } else go(to as NavId); }} /></div>
+              <Button variant="ghost" className="h-11 rounded-xl text-primary" onClick={() => setProfOpenAll(profOpen.length < PROF_SECTIONS.length)}>
+                <ChevronDown className={cn("transition-transform", profOpen.length >= PROF_SECTIONS.length && "rotate-180")} aria-hidden="true" />{profOpen.length < PROF_SECTIONS.length ? tr("Alle aufklappen") : tr("Alle zuklappen")}
+              </Button>
             </div>
             <ProfSection id="prof-me" title={tr("Über dich")} sub={tr("Geschlecht, Alter, Größe, Gewicht und Alltag – Grundlage für Energiebedarf, Normwerte und Pulszonen")} scope="both" icon={UserRound} status={meStatus} open={profOpen.includes("prof-me")} onToggle={toggleProf}>
             <PersonProfile gym={{ ...GYM_DEFAULT, ...store.gym, prefs: { ...GYM_DEFAULT.prefs, ...store.gym?.prefs } }}

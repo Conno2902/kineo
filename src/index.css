@@ -759,7 +759,7 @@ html.mv-reduce .mv-confetti { display: none; }
 .mv-sp-half[data-state="off"] .mv-sp-copy { opacity: .45; }
 .mv-sp-cta { position: relative; overflow: hidden; transition: transform .5s cubic-bezier(.2,.8,.2,1), box-shadow .5s; }
 .mv-sp-buero .mv-sp-cta { background: rgb(255 255 255 / .94); color: oklch(.3 .08 var(--b-h)); }
-.mv-sp-studio .mv-sp-cta { background: linear-gradient(90deg, oklch(.78 .16 var(--st-h2)), oklch(.64 .21 var(--st-h3))); color: #fff; }
+.mv-sp-studio .mv-sp-cta { background: linear-gradient(90deg, oklch(.78 .16 var(--st-h2)), oklch(.64 .21 var(--st-h3))); color: oklch(.16 .05 var(--st-h3)); }
 .mv-sp-half[data-state="on"] .mv-sp-cta { transform: translateY(-2px) scale(1.04); box-shadow: 0 10px 40px -8px rgb(255 190 120 / .7); }
 .mv-sp-studio[data-state="on"] .mv-sp-cta { box-shadow: 0 10px 44px -6px oklch(.64 .21 var(--st-h3) / .85); }
 .mv-sp-cta::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / .55) 50%, transparent 65%); transform: translateX(-120%); }
@@ -931,8 +931,8 @@ html.dark .mv-world-buero::after { opacity: .35; }
 .mv-scope-buero { color: var(--mv-buero); border-color: color-mix(in oklch, var(--mv-buero) 45%, transparent); background: color-mix(in oklch, var(--mv-buero) 12%, transparent); }
 .mv-scope-studio { color: var(--mv-studio); border-color: color-mix(in oklch, var(--mv-studio) 45%, transparent); background: color-mix(in oklch, var(--mv-studio) 12%, transparent); }
 .mv-scope-both { border-color: transparent; background: linear-gradient(var(--background), var(--background)) padding-box, linear-gradient(90deg, var(--mv-buero), var(--mv-studio)) border-box; }
-.mv-mode-buero { background: linear-gradient(135deg, oklch(0.76 0.14 var(--b-h)), oklch(0.6 0.16 calc(var(--b-h) + 14))); color: #fff; box-shadow: 0 6px 18px -8px var(--mv-buero); }
-.mv-mode-studio { background: linear-gradient(135deg, oklch(.78 .16 var(--st-h2)), oklch(.62 .21 var(--st-h3))); color: #fff; box-shadow: 0 6px 20px -6px oklch(.62 .21 var(--st-h3) / .8); }
+.mv-mode-buero { background: linear-gradient(135deg, oklch(0.76 0.14 var(--b-h)), oklch(0.6 0.16 calc(var(--b-h) + 14))); color: oklch(.2 .06 var(--b-h)); box-shadow: 0 6px 18px -8px var(--mv-buero); }
+.mv-mode-studio { background: linear-gradient(135deg, oklch(.78 .16 var(--st-h2)), oklch(.62 .21 var(--st-h3))); color: oklch(.18 .06 var(--st-h3)); box-shadow: 0 6px 20px -6px oklch(.62 .21 var(--st-h3) / .8); }
 
 /* Weltenwechsel: kurzer Licht-Wischer mit dem Namen der neuen Welt */
 .mv-wipe { position: fixed; inset: 0; z-index: 85; pointer-events: none; display: grid; place-items: center; animation: mv-wipe 0.9s cubic-bezier(.7,0,.2,1) forwards; }
@@ -1400,3 +1400,39 @@ html.mv-reduce :is(.mv-orb, .mv-orb-live, .mv-typing span, .mv-msg-in, .mv-chip-
 @keyframes mv-sp-day-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes mv-pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .mv-sp-day, .mv-sp-day-dot { animation: none; } }
+
+/* ───────── Runde 38 (Masterprompt): Schnellstart auf der Begrüßung, Abschluss als Erfolg ───────── */
+.mv-sp-quick { animation: mv-sp-day-in .6s cubic-bezier(.2,.8,.2,1) .55s both; transition: transform .15s ease, opacity .2s ease; }
+.mv-sp-quick:active { transform: scale(.97); }
+.mv-sp-picked .mv-sp-quick { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .mv-sp-quick { animation: none; transition: none; } }
+/* Abschluss: Ring springt auf, Häkchen erscheint, Tagesbalken wächst, Ziel-Abzeichen und Bestleistung leuchten */
+.mv-finish[data-done] .mv-finish-ring { animation: mv-fin-pop .7s cubic-bezier(.2,1.4,.4,1) both; }
+.mv-finish-check { animation: mv-fin-check .5s .35s cubic-bezier(.2,.8,.2,1) both; }
+.mv-finish-bar { transform-origin: left center; animation: mv-fin-bar .9s .5s cubic-bezier(.22,1,.36,1) both; }
+.mv-finish-goal { animation: mv-fin-pop .6s 1s cubic-bezier(.2,1.4,.4,1) both; }
+.mv-finish-glow { animation: mv-fin-glow 2.4s ease-out both; }
+.mv-finish-pr { animation: mv-fin-pop .6s .4s cubic-bezier(.2,1.4,.4,1) both; box-shadow: 0 0 0 1px rgb(245 196 81 / .25), 0 10px 40px -12px rgb(245 196 81 / .55); }
+@keyframes mv-fin-pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes mv-fin-check { from { opacity: 0; transform: scale(.4) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes mv-fin-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes mv-fin-glow { from { opacity: 0; } 35% { opacity: 1; } to { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .mv-finish-ring, .mv-finish-check, .mv-finish-bar, .mv-finish-goal, .mv-finish-glow, .mv-finish-pr { animation: none !important; } }
+html.mv-reduce .mv-finish-ring, html.mv-reduce .mv-finish-check, html.mv-reduce .mv-finish-bar, html.mv-reduce .mv-finish-goal, html.mv-reduce .mv-finish-glow, html.mv-reduce .mv-finish-pr, html.mv-reduce .mv-sp-quick { animation: none !important; }
+/* Trefferfläche mindestens 44 × 44 px, ohne die Optik zu vergrößern (für eng gesetzte Knöpfe in Playern und Leisten) */
+.mv-hit:not(.absolute, .fixed, .sticky) { position: relative; }
+.mv-hit::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+/* Einstellung gefunden: Abschnitt kurz hervorheben */
+.mv-flash { animation: mv-flash 1.5s ease-out; border-radius: 1.25rem; }
+@keyframes mv-flash { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent); } 20% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 55%, transparent); } 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .mv-flash { animation: none; outline: 3px solid var(--primary); } }
+
+/* ───────── Welle 4 „Klar & intuitiv“: Kapitel, Bibliothek, Korb ───────── */
+.mv-chapter-in { animation: mv-chapter-in .32s cubic-bezier(.22,1,.36,1) both; }
+@keyframes mv-chapter-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.mv-draft-bar { animation: mv-chapter-in .3s cubic-bezier(.22,1,.36,1) both; }
+@media (prefers-reduced-motion: reduce) { .mv-chapter-in, .mv-draft-bar { animation: none; } }
+html.mv-reduce .mv-chapter-in, html.mv-reduce .mv-draft-bar { animation: none !important; }
+/* Detailfenster der Bibliothek: Schließen-Knopf gut sichtbar über dem Bild */
+.mv-lib-detail [data-slot="dialog-close"] { z-index: 5; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 9999px; background: rgb(0 0 0 / .55); color: #fff; opacity: 1; top: calc(.75rem + var(--dialog-scroll-top, 0px)); right: .75rem; }
+.mv-lib-detail [data-slot="dialog-close"] svg { width: 1.15rem; height: 1.15rem; }

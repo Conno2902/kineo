@@ -38,7 +38,7 @@ export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate"
 export interface BrainAction { label: string; run: BrainRun; payload: unknown }
 export type NavTarget = "heute" | "uebungen" | "planen" | "fortschritt" | "profil" | "tr-start" | "tr-coach" | "tr-uebungen" | "tr-verlauf";
 export interface NavPayload { to: NavTarget }
-export type SettingKey = "voice" | "sound" | "captions" | "theme" | "lang" | "effects" | "weeklyGoal" | "reminders" | "music";
+export type SettingKey = "voice" | "sound" | "captions" | "theme" | "lang" | "effects" | "weeklyGoal" | "reminders" | "music" | "talk" | "haptics" | "wake";
 export interface SettingPayload { key: SettingKey; value: string | number | boolean }
 export interface ModePayload { area: Area }
 export interface QuickStartPayload { minutes: number; focus?: Region; discreet?: boolean }
@@ -103,7 +103,7 @@ const firstSentence = (s: string) => sentencesOf(s)[0] ?? s;
 const P = {
   planVerb: "plan|plane|planen|planst|plant|planung|planne\\w*|erstell\\w*|mach mir|mach uns|gib mir|stell mir|stelle mir|zusammenstell\\w*|zusammenstellen|mach (?:was|etwas|eine?n?)|ich brauche|brauche|brauch|ich will|ich moechte|moechte|haette gerne?|bau mir|empfiehl mir|build|create|give me|make me|suggest|i need|i want|generier\\w*|generate|organisier\\w*",
   planNoun: "pause|pausen|kurzpause|bewegungspause\\w*|workout\\w*|training\\w*|einheit|routine|session|uebungen|uebung|programm|zirkel|break|exercises?|circuit|bewegung|dehnpause|aktivpause|lockerung|something",
-  start: "starte\\w*|start|starten|los|leg los|lets go|let s go|go|auf gehts|auf geht s|beginn\\w*|begin|fang an|anfangen",
+  start: "starte\\w*|start|starten|los|leg los|pause an|pausen an|mach\\w* (?:mal )?(?:ne|eine|die|nen) pause an|fang\\w* (?:\\w+ ){1,5}an|beginn\\w* (?:\\w+ ){1,4}an|lets go|let s go|go|auf gehts|auf geht s|beginn\\w*|begin|fang an|anfangen",
   now: "jetzt|sofort|direkt|gleich|now|right now|immediately",
   question: "^(?:was|wie|wann|warum|wieso|weshalb|welche\\w*|wo|wofuer|wozu|ist|sind|soll|sollte|darf|kann man|kann ich|brauche ich|hilft|bringt|what|how|when|why|which|where|is|are|should|do i|does|can i)\\b",
   me: "ich|mir|mich|mein\\w*|bin|hab|habe|i|me|my|i m|im",
@@ -124,24 +124,24 @@ const P = {
   yes: "ja|jo|jep|jap|jawohl|yes|yep|yeah|sure|gerne?|klar|na klar|einverstanden|ja bitte|ja gerne|ja klar|genau|richtig|stimmt|correct|right",
   no: "nein|ne|nee|noe|no|nope|lieber nicht|nicht jetzt|spaeter|abbrechen|abbruch|cancel|stopp|stop|egal|vergiss es|weder noch|keins|keine davon|none|nichts|nevermind|never mind",
   startOnly: "ja|jo|jep|ok|okay|gerne?|los|los gehts|los geht s|start|starten|starte|go|leg los|lets go|let s go|mach|machen wir|passt|auf gehts|auf geht s|yes|yep|yeah|sure|do it|klingt gut|sounds good|einverstanden|ja bitte|ja gerne|ja los|ok los|okay los|starte (?:es|ihn|sie|das|den plan|die pause|das workout|jetzt)|start it|start now|jetzt starten|jetzt los|go for it|starten bitte|dann los|na dann los|und los",
-  recommend: "was soll ich (?:jetzt |heute |gerade |nun |als naechstes )?(?:machen|tun|trainieren|ueben)|was (?:passt|mache ich|machen wir|ist) (?:jetzt|gerade|heute|nun)(?: dran| sinnvoll| gut| am besten)?|was passt|was (?:empfiehlst|schlaegst|wuerdest) du|was (?:kannst|wuerdest) du mir empfehlen|empfehlung|vorschlag|what should i do|what now|what do you (?:recommend|suggest)|recommend\\w*|suggestion|what fits|was steht (?:heute |jetzt )?an|ueberrasch mich|surprise me|irgendwas|keine ahnung was|was waere (?:jetzt )?gut|was bietet sich an|womit soll ich anfangen|was ist sinnvoll|was mache ich als naechstes",
-  greet: "hallo|hi|hey|moin|moinsen|servus|gruess (?:dich|gott)|guten (?:morgen|tag|abend)|morgen|hello|good (?:morning|afternoon|evening)|yo|na|huhu|hallo zusammen|hey du|hi there|hey there",
+  recommend: "was soll ich (?:jetzt |heute |gerade |nun |als naechstes )?(?:im studio |im gym |im buero |am schreibtisch )?(?:machen|tun|trainieren|ueben)|was (?:wuerdest|wurdest) du (?:mir )?(?:jetzt |heute |gerade )?(?:raten|empfehlen|vorschlagen)|was raetst du(?: mir)?|(?:hast du|haettest du) (?:eine |ne )?idee,? was ich (?:jetzt |heute )?(?:machen|tun) (?:kann|koennte|soll)|was (?:ist|waere) (?:jetzt |gerade |heute )?(?:sinnvoll|gut|am besten|angesagt|dran)|womit soll ich (?:anfangen|beginnen|starten)|was passt (?:jetzt |gerade )?nach|any suggestions?(?: for (?:right )?now)?|was (?:passt|mache ich|machen wir|ist) (?:jetzt|gerade|heute|nun)(?: dran| sinnvoll| gut| am besten)?|was passt|was (?:empfiehlst|schlaegst|wuerdest) du|was (?:kannst|wuerdest) du mir empfehlen|empfehlung|vorschlag|what should i do|what now|what do you (?:recommend|suggest)|recommend\\w*|suggestion|what fits|was steht (?:heute |jetzt )?an|ueberrasch mich|surprise me|irgendwas|keine ahnung was|was waere (?:jetzt )?gut|was bietet sich an|womit soll ich anfangen|was ist sinnvoll|was mache ich als naechstes",
+  greet: "(?:hallo|hi|hey|moin|servus|huhu|hello) kineo|hallo|hi|hey|moin|moinsen|servus|gruess (?:dich|gott)|guten (?:morgen|tag|abend)|morgen|hello|good (?:morning|afternoon|evening)|yo|na|huhu|hallo zusammen|hey du|hi there|hey there",
   thanks: "danke\\w*|dankeschoen|vielen dank|merci|thx|thanks|thank you|ty|super danke|perfekt danke|top danke|cool danke|nice|klasse|prima|super|toll|cool|perfekt|great|awesome|love it|sehr gut|gut gemacht|well done|wunderbar|spitze|stark|mega",
   bye: "tschuess|tschau|ciao|bye|goodbye|bis dann|bis spaeter|bis morgen|bis bald|see you|gute nacht|schoenen feierabend|schoenen abend|schoenen tag|feierabend|ich bin dann weg|ich bin weg|machs gut|mach s gut|good night|have a nice day|ade",
   identity: "wer bist du|was bist du|who are you|what are you|bist du (?:ein |eine )?(?:ki|ai|bot|mensch|roboter|chatgpt|kuenstliche intelligenz|echt|computer|programm|maschine|chatbot|sprachmodell|llm|gpt)|are you (?:an? )?(?:ai|bot|human|robot|real|chatgpt|llm|language model)|kuenstliche intelligenz|sprachmodell|chatgpt|gpt|llm|language model|wie heisst du|what s your name|whats your name|dein name|bist du schlau|bist du intelligent",
   chat: "wie geht s(?: dir)?|wie gehts(?: dir)?|wie geht es dir|how are you|how s it going|was machst du|du bist (?:toll|super|klasse|cool|nett|lustig|dumm|bloed|doof|schlecht|nutzlos|witzig)|you re (?:great|stupid|awesome|useless|funny)|erzaehl (?:mir )?(?:einen )?witz|witz|joke|tell me a joke|a joke|ich liebe dich|magst du mich|hast du gefuehle|lol|haha|hm+|aha|ok|okay|alles klar|verstehe|i see|gut|nice one|interessant|interesting|cool cool",
   help: "hilfe|help|was kannst du(?: alles)?|what can you do|was kann ich (?:dich )?fragen|what can i ask|wie funktionierst du|befehle|commands|funktionen|wie benutze ich (?:dich|das)|how do i use (?:you|this)|was verstehst du|zeig (?:mir )?beispiele|beispiele|examples",
   undo: "rueckgaengig(?: machen)?|undo|mach das rueckgaengig|nimm das zurueck|doch nicht|zuruecksetzen|revert",
-  memoryShow: "was weisst du (?:ueber|von) (?:mir|mich)|was hast du (?:dir )?gemerkt|was merkst du dir|meine vorlieben|what do you know about me|what do you remember|kennst du mich|was hast du gespeichert|mein gedaechtnis",
+  memoryShow: "was weisst du (?:ueber|von) (?:mir|mich)|was hast du (?:dir )?(?:ueber mich |von mir )?gemerkt|was hast du (?:dir )?(?:ueber mich|von mir) gespeichert|was merkst du dir|meine vorlieben|what do you know about me|what do you remember|kennst du mich|was hast du gespeichert|mein gedaechtnis",
   forget: "vergiss\\w*|loesch\\w* (?:meine|alle|alles|das gedaechtnis|das)|forget|reset memory|vergessen",
   dislike: "ich mag kein\\w*|mag kein\\w*|ich mag \\w+ nicht|ich hasse|hasse|nervt mich|nerven mich|mag ich nicht|kann ich nicht leiden|nie wieder|bitte kein\\w*|lass \\w+ weg|ohne \\w+ bitte|i (?:don t|dont|do not) like|i hate|no more|keine? \\w+ mehr",
   like: "ich mag|ich liebe|mag ich|liebe ich|gefaellt mir|finde ich (?:gut|toll|super)|i like|i love|i enjoy|lieblingsuebung|meine lieblingsuebung",
-  remember: "merk dir|merke dir|merk es dir|remember|notier\\w*|speicher\\w* dir|ab jetzt|von jetzt an|in zukunft|kuenftig|standardmaessig|by default|from now on",
+  remember: "ich (?:trainiere|mache|bewege mich|mach) (?:lieber|am liebsten|meistens) (?:morgens|mittags|abends|frueh|spaet|vormittags|nachmittags)|merk dir|merke dir|merk es dir|remember|notier\\w*|speicher\\w* dir|ab jetzt|von jetzt an|in zukunft|kuenftig|standardmaessig|by default|from now on",
   habit: "meistens|normalerweise|immer|in der regel|usually|always|normally|typically|meist",
   limitBody: "knie|ruecken|schulter|nacken|handgelenk|huefte|hals|kreuz|back|knee|shoulder|neck|wrist|hip",
   limitWord: "problem\\w*|beschwerde\\w*|issues?|problems?|probleme|empfindlich\\w*|kaputt|angeschlagen|bad",
-  toStudio: "ins studio|zum studio|in das studio|ins gym|zum gym|studio ?modus|gym ?modus|studiomodus|wechsel\\w* (?:ins|zum|in den|in das) (?:studio|gym|training)|switch to (?:the )?(?:gym|studio)|gym mode|go to (?:the )?gym|zum training|ins training|trainingsbereich",
-  toOffice: "ins buero|zum buero|in das buero|zurueck ins buero|buero ?modus|bueromodus|wechsel\\w* (?:ins|zum|in den|in das) buero|switch to (?:the )?office|office mode|back to (?:the )?office|zu den pausen|zu den bewegungspausen|bewegungspausen modus",
+  toStudio: "ich bin (?:jetzt |gerade |grad |schon )?(?:im|beim) (?:gym|studio|fitnessstudio|training)|bin (?:jetzt |gerade )?im (?:gym|studio|fitnessstudio)|ins studio|zum studio|in das studio|ins gym|zum gym|studio ?modus|gym ?modus|studiomodus|wechsel\\w* (?:ins|zum|in den|in das) (?:studio|gym|training)|switch to (?:the )?(?:gym|studio)|gym mode|go to (?:the )?gym|zum training|ins training|trainingsbereich",
+  toOffice: "ich bin (?:jetzt |gerade |wieder )?im buero|ins buero|zum buero|in das buero|zurueck ins buero|buero ?modus|bueromodus|wechsel\\w* (?:ins|zum|in den|in das) buero|switch to (?:the )?office|office mode|back to (?:the )?office|zu den pausen|zu den bewegungspausen|bewegungspausen modus",
   gap: "luecke\\w*|gaps?|was fehlt|fehlt mir|zu kurz gekommen|kam zu kurz|vernachlaessig\\w*|what am i missing|what s missing|neglect\\w*",
   dataCue: "ich|mein\\w*|mir|i|my|me|bisher|schon|habe|hab|diese woche|this week|heute|today|letzte\\w*|zuletzt|last|aktuell\\w*|current",
   silence: "sei still|sei ruhig|halt die klappe|ruhe bitte|nicht reden|hoer auf zu reden|shut up|be quiet|stop talking|stumm",
@@ -277,6 +277,9 @@ function clean(raw: string): { n0: string; n: string } {
 
 /* ───────── Signale ───────── */
 
+/** „Kannst du …“, „Könntest du …“, „Würdest du …“ + Handlung = Auftrag (nicht als Frage werten). */
+const POLITE = /^(?:kannst|koenntest|wuerdest|magst|willst|could|can|would|will) (?:du|you)\b(?=.*\b(?:starte\w*|start|starten|plane?n?|erstell\w*|mach\w*|schalt\w*|stell\w*|oeffne\w*|zeig\w*|wechsel\w*|set|turn|open|show|switch|make|create)\b)/;
+
 interface Sig {
   raw: string; n0: string; n: string; tok: string[]; p: Parsed; rest: string;
   q: boolean;
@@ -291,7 +294,7 @@ function signals(raw: string, state: BrainState, ctx: AssistantContext, extra: B
   const tok = n.split(" ").filter(Boolean);
   const now = ctx.now ?? new Date();
   return {
-    raw, n0, n, tok, p, rest: lim.rest, q: RXB.question.test(n) || /\?\s*$/.test(raw),
+    raw, n0, n, tok, p, rest: lim.rest, q: (RXB.question.test(n) || /\?\s*$/.test(raw)) && !POLITE.test(n0),
     state, ctx, extra, mem, hour: extra.hour ?? now.getHours(), now,
   };
 }
@@ -381,9 +384,9 @@ function planCanon(p: Parsed): string {
 /* ───────── Detektoren ───────── */
 
 /** Zusätzliche Warnzeichen (ergänzend zu RX.red im Kern-Assistenten). */
-const RED_EXTRA = R("schwarz vor (?:den )?augen|kollabier\\w*|kollaps|zusammengebrochen|enge in der brust|brust (?:ist|wird) (?:so )?eng|stechen in der brust|schmerz\\w* im (?:linken )?arm|sehstoerung\\w*|sprachstoerung\\w*|ploetzlich\\w* (?:sehr )?(?:starke\\w* )?kopfschmerz\\w*|staerkste\\w* kopfschmerz\\w*|blut husten|bluthusten|seeing black|passed out|pass out|chest pressure|tight chest|left arm pain|pain in my left arm|herzstolpern|herzrasen");
+const RED_EXTRA = R("schwarz vor (?:den )?augen|kollabier\\w*|kollaps|zusammengebrochen|enge in der brust|brust (?:ist|wird) (?:so )?eng|stechen in der brust|schmerz\\w* im (?:linken )?arm|sehstoerung\\w*|sprachstoerung\\w*|ploetzlich\\w* (?:sehr )?(?:starke\\w* )?kopfschmerz\\w*|staerkste\\w* kopfschmerz\\w*|blut husten|bluthusten|seeing black|passed out|pass out|chest pressure|tight chest|left arm pain|pain in my left arm|herzstolpern|herzrasen|brust\\w* (?:\\w+ ){0,3}(?:weh|schmerz\\w*|drueck\\w*|sticht|stechen\\w*)|(?:weh|schmerz\\w*|drueck\\w*|sticht|stechen\\w*) (?:\\w+ ){0,3}(?:in der |in die |an der )?brust|tut (?:\\w+ ){0,5}brust (?:\\w+ )?weh|chest hurts|my chest");
 /** Umgangssprachlich für Schmerzen: „Ich hab Rücken“, „hab's im Kreuz“, „my back is killing me“. */
-const PAIN_EXTRA = /^(?:ich )?(?:hab|habe)(?: es| s)?(?: (?:am|im|mit dem|mit der|mit den))? (?:ruecken|nacken|knie|kreuz|schulter|hals|huefte)$|\b(?:is killing me|killing me)\b/;
+const PAIN_EXTRA = /^(?:ich )?(?:hab|habe)(?: es| s)?(?: (?:am|im|mit dem|mit der|mit den))? (?:ruecken|nacken|knie|kreuz|schulter|hals|huefte)$|\b(?:is killing me|killing me)\b|\b(?:tut|tun) (?:\w+ ){1,5}weh\b/;
 function safetyLevel(n: string): SafetyLevel | undefined {
   if (RX.red.test(n) || RED_EXTRA.test(n)) return "red";
   if (PAIN_EXTRA.test(n)) return "caution";
@@ -534,6 +537,9 @@ function slotOnly(s: Sig): boolean {
   return (p.minutes != null || !!p.focus || !!p.equipment || p.limitations.length > 0 || p.mobility || p.discreet) && s.tok.every(slotish);
 }
 
+/** „Mach mal ne Pause an“, „Fang mit 3 Minuten Rücken an“: trennbare Start-Verben. */
+const START_PHRASE = /\b(?:pause|pausen) an$|\bmach\w* (?:mal )?(?:ne|eine|die|nen) pause an\b|\bfang\w* (?:\w+ ){1,5}an$|\bbeginn\w* (?:\w+ ){1,4}an$/;
+
 function detPlan(s: Sig): Cand[] {
   const n = s.n, out: Cand[] = [];
   const verb = RXB.planVerb.test(n), noun = RXB.planNoun.test(n);
@@ -546,6 +552,8 @@ function detPlan(s: Sig): Cand[] {
   if (slotOnly(s)) score = Math.max(score, 0.65);
   if (s.q && (!verb || (!noun && !slots))) score *= 0.5;
   if (RXB.start.test(n) && !verb) score *= 0.8;
+  else if (RXB.start.test(n) && RXB.now.test(n)) score *= 0.85;
+  if (START_PHRASE.test(n)) score *= 0.6;
   const sitting = RXB.sitting.test(n);
   if (score > 0.05) out.push({ intent: "plan", score: Math.min(0.95, score), canon: planCanon(s.p), build: () => planOut("plan", s.p, s, { keepText: true, conf: score, sitting }) });
   if (RXB.gap.test(n) && (verb || noun)) out.push({ intent: "plan", score: 0.92, canon: t("Plane die Lücke"), build: () => gapPlanOut(s) });
@@ -554,6 +562,8 @@ function detPlan(s: Sig): Cand[] {
 
 function detQuick(s: Sig): Cand[] {
   const n = s.n;
+  /* „jetzt bewegen“ (wie der Hauptknopf) = sofort eine Pause */
+  if (/^(?:jetzt |sofort |gleich )?(?:bewegen|beweg mich|bewegung|lass uns (?:uns )?bewegen|move|let s move)$/.test(n)) return [{ intent: "quickstart", score: 0.85, canon: t("Starte 3 Minuten"), build: () => quickOut(s) }];
   const st = RXB.start.test(n), now = RXB.now.test(n);
   if (!st && !now) return [];
   if (RXB.startOnly.test(n) && s.state.lastPlan) return [];
@@ -566,7 +576,9 @@ function detQuick(s: Sig): Cand[] {
   if (s.p.focus) w.push(0.2);
   if (s.p.discreet) w.push(0.2);
   let score = noisyOr(w);
-  if (RXB.planVerb.test(n)) score *= 0.6;
+  if (/(?:^|\s)los$/.test(n)) score = noisyOr([score, 0.3]);
+  if (START_PHRASE.test(n)) score = noisyOr([score, 0.3]);
+  else if (RXB.planVerb.test(n)) score *= st && now ? 0.92 : 0.6;
   if (s.q) score *= 0.3;
   if (!st && w.length < 2) score *= 0.6;
   return [{ intent: "quickstart", score, canon: s.p.minutes ? t("Starte {n} Minuten", { n: s.p.minutes }) : t("Starte 3 Minuten"), build: () => quickOut(s) }];
@@ -604,9 +616,10 @@ function quickOut(s: Sig): Out {
 }
 
 function detRecommend(s: Sig): Cand[] {
-  if (!RXB.recommend.test(s.n)) return [];
+  if (!RXB.recommend.test(s.n) && !RXB.recommend.test(s.n0)) return [];
   const slots = s.p.minutes != null || !!s.p.focus;
-  return [{ intent: "recommend", score: slots ? 0.6 : 0.9, canon: t("Was soll ich jetzt machen?"), build: () => recommendOut(s) }];
+  const timed = /\b(jetzt|gerade|grad|heute|nun|now|right now)\b/.test(s.n0);
+  return [{ intent: "recommend", score: slots ? 0.6 : timed ? 0.97 : 0.9, canon: t("Was soll ich jetzt machen?"), build: () => recommendOut(s) }];
 }
 
 function todayBreaks(s: Sig) {
@@ -940,7 +953,7 @@ function planWhyOut(s: Sig, lp: LastPlan): Out {
 
 function detExplain(s: Sig): Cand[] {
   const n = s.n, out: Cand[] = [];
-  const explicit = /\b(erklaer\w*|erlaeuter\w*|wie geht|wie gehen|wie mache ich|wie macht man|wie fuehre ich|ausfuehrung|technik|explain\w*|how do i|how to|beschreib\w*|anleitung|zeig mir wie)\b/.test(n);
+  const explicit = /\b(erklaer\w*|erlaeuter\w*|wie geht|wie gehen|wie mache ich|wie mach ich|wie macht man|wie mach man|wie fuehrt man|richtig aus(?:fuehren|gefuehrt)|wie fuehre ich|ausfuehrung|technik|explain\w*|how do i|how to|beschreib\w*|anleitung|zeig mir wie)\b/.test(n);
   const ambiguous = /\b(was ist|was sind|was bringt|was bringen|warum|wieso|weshalb|wozu|what is|whats|why|wofuer)\b/.test(n);
   const repl = RX.replace.test(n);
   if (repl) {
@@ -964,7 +977,7 @@ function detExplain(s: Sig): Cand[] {
     if (f && exStrength(q, f) >= 0.5) {
       const ref: ExRef = { area: f.area, id: f.ex.id, name: f.area === "buero" ? exName(f.ex) : getLang() === "en" ? f.ex.en : f.ex.de };
       out.push({ intent: "show", score: 0.86, build: () => showOut(s, ref) });
-    }
+    } else if (/\b(uebung|exercise)\b/.test(n)) out.push({ intent: "explain", score: 0.7, build: () => notFoundOut(s) });
   }
   return out;
 }
@@ -1073,6 +1086,9 @@ function navOut(s: Sig, to: NavTarget): Out {
 }
 
 const SET_KEYS: { key: SettingKey; rx: RegExp }[] = [
+  { key: "talk", rx: R("sprich (?:weniger|mehr|knapper|ausfuehrlicher)|(?:weniger|mehr) (?:reden|sprechen|erklaeren|ansagen)|red\\w* (?:weniger|mehr)|nicht so viel (?:reden|quatschen|erklaeren)|knapper|ausfuehrlicher|gespraechig\\w*|talk (?:less|more)|less talking|more talking|fewer announcements") },
+  { key: "haptics", rx: R("vibration\\w*|vibrier\\w*|haptik|haptic\\w*|ruettel\\w*") },
+  { key: "wake", rx: R("bildschirm darf (?:wieder )?ausgehen|bildschirm (?:soll |muss )?(?:an ?bleiben|anlassen|an lassen|nicht ausgehen|nicht ausschalten|wach halten)|bildschirm an|display (?:an|wach)|screen (?:on|awake)|keep (?:the )?screen (?:on|awake)|anbleiben|wake ?lock|bildschirmsperre") },
   { key: "captions", rx: R("untertitel\\w*|captions?|subtitles?|einblendung\\w*") },
   { key: "weeklyGoal", rx: R("wochenziel\\w*|weekly goal|ziel pro woche|pausen pro woche|breaks per week") },
   { key: "reminders", rx: R("erinnerung\\w*|erinnere mich|erinner mich|reminders?|benachrichtigung\\w*|notifications?|remind me") },
@@ -1122,6 +1138,14 @@ function settingValue(key: SettingKey, n: string): string | number | boolean | u
       if (/\b(einschalten|anschalten|aktivier\w*|enable\w*|on|wieder an)\b/.test(n) || /\berinnerung\w* (an|ein)\b/.test(n)) return true;
       return undefined;
     }
+    case "talk":
+      if (/\b(weniger|knapper|less|fewer|nicht so viel)\b/.test(n)) return "knapp";
+      if (/\b(mehr|ausfuehrlicher|more|gespraechig\w*)\b/.test(n)) return "viel";
+      if (/\b(normal|standard)\b/.test(n)) return "normal";
+      return undefined;
+    case "wake":
+      if (/\b(darf ausgehen|ausgehen lassen|nicht anlassen|aus|off|deaktivier\w*)\b/.test(n) && !/\bnicht ausgehen|nicht ausschalten\b/.test(n)) return false;
+      return true;
     case "music":
       if (/\b(leiser|lower|quieter|softer|weniger laut|runter)\b/.test(n)) return "leiser";
       if (/\b(lauter|louder|higher|rauf|hoch)\b/.test(n)) return "lauter";
@@ -1142,6 +1166,7 @@ function detSetting(s: Sig): Cand[] {
   if (k) {
     if (k.key === "reminders" && /\b(remind me (?:of|about|to)|erinner\w* mich an (?:die|eine|den)\b)/.test(n) && !/\b(alle|every|aus|off)\b/.test(n)) return [];
     if (k.key === "lang" && !/\b(sprache|language|auf|in|switch|wechsel\w*|stell\w*|umstell\w*|change)\b/.test(n) && s.tok.length > 2) return [];
+    if (k.key === "voice" && /\b(leiser|lauter|quieter|louder|lautstaerke|volume)\b/.test(n)) return [{ intent: "setting", score: 0.9, canon: t("Sprich weniger"), build: () => voiceVolumeOut(s) }];
     const v = settingValue(k.key, n);
     let score = v != null ? 0.95 : s.tok.length <= 2 ? 0.62 : 0.5;
     if (s.q && v == null) score = 0.35;
@@ -1153,8 +1178,16 @@ function detSetting(s: Sig): Cand[] {
   return out;
 }
 
+/** Lautstärke der Stimme regelt das Gerät – ehrlich sagen und passende Alternativen anbieten. */
+function voiceVolumeOut(s: Sig): Out {
+  return { reply: mk("setting", t("Die Lautstärke der Stimme regelst du am Gerät. Ich kann sie knapper sprechen lassen oder ausschalten."), s, { confidence: 0.9, chips: [t("Sprich weniger"), t("Stimme aus"), t("Musik leiser")] }) };
+}
+
 function settingCanon(key: SettingKey): string {
   switch (key) {
+    case "talk": return t("Sprich weniger");
+    case "haptics": return t("Vibration an");
+    case "wake": return t("Bildschirm anlassen");
     case "voice": return t("Stimme aus");
     case "sound": return t("Töne aus");
     case "captions": return t("Untertitel an");
@@ -1179,6 +1212,9 @@ function settingAsk(key: SettingKey, s: Sig): Out {
     case "weeklyGoal": text = t("Auf wie viele Pausen pro Woche soll das Ziel stehen?"); options = [t("Wochenziel auf 5"), t("Wochenziel auf 10"), t("Wochenziel auf 15")]; break;
     case "reminders": text = t("Wie soll ich dich erinnern?"); options = [t("Erinnerungen alle 60 Minuten"), t("Erinnerungen alle 90 Minuten"), t("Erinnerungen aus")]; break;
     case "music": text = t("Musik leiser, lauter oder aus?"); options = [t("Musik leiser"), t("Musik lauter"), t("Musik aus")]; break;
+    case "talk": text = t("Soll ich weniger oder mehr sagen?"); options = [t("Sprich weniger"), t("Sprich mehr")]; break;
+    case "haptics": text = t("Vibration an oder aus?"); options = [t("Vibration an"), t("Vibration aus")]; break;
+    case "wake": text = t("Soll der Bildschirm während der Übungen an bleiben?"); options = [t("Bildschirm anlassen"), t("Bildschirm darf ausgehen")]; break;
   }
   return { reply: mk("clarify", text, s, { confidence: 0.5, chips: options }), patch: { pending: { kind: `setting:${key}`, options } } };
 }
@@ -1195,6 +1231,9 @@ function settingOut(key: SettingKey, value: string | number | boolean, s: Sig): 
     case "weeklyGoal": text = t("Okay, dein Wochenziel ist jetzt {n} Pausen.", { n: value as number }); break;
     case "reminders": text = value === false ? t("Okay, Erinnerungen sind aus.") : value === true ? t("Okay, Erinnerungen sind an.") : t("Okay, ich erinnere dich alle {n} Minuten.", { n: value as number }); undo = value === false ? t("Erinnerungen an") : t("Erinnerungen aus"); break;
     case "music": text = value === "leiser" ? t("Okay, die Musik wird leiser.") : value === "lauter" ? t("Okay, die Musik wird lauter.") : value ? t("Okay, die Musik ist an.") : t("Okay, die Musik ist aus."); undo = value === "leiser" ? t("Musik lauter") : value === "lauter" ? t("Musik leiser") : value ? t("Musik aus") : t("Musik an"); break;
+    case "talk": text = value === "knapp" ? t("Okay, ich sage nur noch das Nötigste.") : value === "viel" ? t("Okay, ich erkläre mehr.") : t("Okay, ich spreche wieder normal viel."); undo = value === "knapp" ? t("Sprich mehr") : t("Sprich weniger"); break;
+    case "haptics": text = value ? t("Okay, Vibration ist an.") : t("Okay, Vibration ist aus."); undo = value ? t("Vibration aus") : t("Vibration an"); break;
+    case "wake": text = value ? t("Okay, der Bildschirm bleibt während der Übungen an.") : t("Okay, der Bildschirm darf wieder ausgehen."); undo = value ? t("Bildschirm darf ausgehen") : t("Bildschirm anlassen"); break;
   }
   const chips = uniq([t("Rückgängig"), ...(undo ? [undo] : []), key === "voice" ? t("Töne aus") : t("Stimme aus"), t("Öffne Profil")]);
   return { reply: mk("setting", text, s, { confidence: 0.95, auto: { label: text, run: "setting", payload: { key, value } satisfies SettingPayload }, chips }), patch: { pending: undefined } };
@@ -1230,7 +1269,7 @@ function undoOut(s: Sig): Out {
   if (a?.run === "setting") {
     const { key, value } = a.payload as SettingPayload;
     const inv: string | number | boolean | undefined = typeof value === "boolean" ? !value : key === "theme" ? (value === "dunkel" ? "hell" : "dunkel") : key === "lang" ? (value === "en" ? "de" : "en")
-      : key === "effects" ? (value === "ruhig" ? "voll" : "ruhig") : key === "music" ? (value === "leiser" ? "lauter" : "leiser") : key === "reminders" ? false : undefined;
+      : key === "effects" ? (value === "ruhig" ? "voll" : "ruhig") : key === "music" ? (value === "leiser" ? "lauter" : "leiser") : key === "talk" ? (value === "knapp" ? "normal" : "knapp") : key === "reminders" ? false : undefined;
     if (inv != null) { const o = settingOut(key, inv, s); o.reply.kind = "undo"; return o; }
   }
   if (a?.run === "mode") { const o = modeOut((a.payload as ModePayload).area === "studio" ? "buero" : "studio", { ...s, ctx: { ...s.ctx, mode: (a.payload as ModePayload).area } }); o.reply.kind = "undo"; return o; }
@@ -1247,8 +1286,8 @@ function detStats(s: Sig): Cand[] {
   const data = RXB.dataCue.test(n) || s.q;
   const add = (sub: StatSub, score: number, canon: string) => out.push({ intent: "stats", score, canon, build: () => statsOut(sub, s) });
   if (RXB.gap.test(n) && !RXB.planVerb.test(n)) add("gaps", 0.9, t("Was fehlt mir?"));
-  if (/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|wie viel (?:drueck|heb|schaff|stemm)\w*|how much (?:do i|can i) (?:lift|bench|squat|press))\b/.test(n)) {
-    add("best", findExercise(s.rest.replace(/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|beim|bei|im|in|mein\w*|my|for|wie viel|drueck\w*|heb\w*|schaff\w*|stemm\w*|was ist|whats|ist|is)\b/g, " ").trim() || "x", "studio") ? 0.9 : 0.6, t("Was ist mein 1RM?"));
+  if (/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|mein\w* beste\w*|hoechste\w* gewicht|schwerste\w*|my best|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|wie viel (?:drueck|heb|schaff|stemm)\w*|how much (?:do i|can i) (?:lift|bench|squat|press))\b/.test(n)) {
+    add("best", findExercise(s.rest.replace(/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|beste\w*|hoechste\w*|schwerste\w*|gewicht|best|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|beim|bei|im|in|mein\w*|my|for|wie viel|drueck\w*|heb\w*|schaff\w*|stemm\w*|was ist|whats|ist|is)\b/g, " ").trim() || "x", "studio") ? 0.9 : 0.6, t("Was ist mein 1RM?"));
   }
   if (/\b(saetze|sets|satzzahl|volumen|volume)\b/.test(n) && (/\b(wie viele?|how many|anzahl|meine|my|diese woche|this week|letzte\w* (?:7|sieben) tage|bisher|so far)\b/.test(n)) && !/\bpro woche|per week|sollte|should\b/.test(n)) add("sets", 0.88, t("Wie viele Sätze diese Woche?"));
   if (/\b(wie (?:viele|oft)|how (?:many|often)|anzahl)\b/.test(n) && /\b(workouts?|einheiten|trainings?|sessions?|im studio|im gym|at the gym)\b/.test(n) && data && !/\bpro woche|per week|sollte|should\b/.test(n)) add("workouts", 0.88, t("Wie viele Workouts diese Woche?"));
@@ -1263,10 +1302,11 @@ function detStats(s: Sig): Cand[] {
 
 function detReview(s: Sig): Cand[] {
   const n = s.n;
-  const strong = /\b(wie (?:war|lief) (?:meine|die|diese|mein|der|das)|how (?:was|did) my|wochen(?:bilanz|rueckblick|statistik)|rueckblick|zusammenfassung|summary|bilanz|was (?:habe|hab) ich\b.*\b(?:trainiert|gemacht|bewegt)|what did i (?:do|train)|meine woche|my week)\b/.test(n);
-  if (!strong && !RX.review.test(n)) return [];
-  let score = strong ? 0.9 : 0.78;
-  if (!strong && /^(wie funktioniert|wie zaehlt|was ist|was bedeutet|was heisst|how does|what is|whats)\b/.test(n)) score = 0.4;
+  const strong = /\b(wie (?:war|lief) (?:meine|die|diese|mein|der|das)|how (?:was|did) my|wochen(?:bilanz|rueckblick|statistik)|rueckblick|zusammenfassung|fass\w* (?:\w+ ){0,4}zusammen|zusammenfass\w*|summary|bilanz|was (?:habe|hab) ich\b.*\b(?:trainiert|gemacht|bewegt)|what did i (?:do|train)|meine woche|my week)\b/.test(n);
+  const strong2 = strong || /\b(fass\w* (?:\w+ ){0,4}zusammen|zusammenfass\w*)\b/.test(s.n0);
+  if (!strong2 && !RX.review.test(n)) return [];
+  let score = strong2 ? 0.9 : 0.78;
+  if (!strong2 && /^(wie funktioniert|wie zaehlt|was ist|was bedeutet|was heisst|how does|what is|whats)\b/.test(n)) score = 0.4;
   if (RXB.navVerb.test(n) && navTarget(s)) score = 0.5;
   return [{ intent: "review", score, canon: t("Wie war meine Woche?"), build: () => reviewOut(s) }];
 }
@@ -1480,7 +1520,7 @@ function detRemember(s: Sig): Cand[] {
     const first = /\b(ich|mir|mein\w*|i|my|habe|hab)\b/.test(n);
     if (tags.length) out.push({ intent: "remember", score: first && !s.q ? 0.9 : 0.35, canon: t("Ich habe Knieprobleme"), build: () => rememberLimits(s, tags) });
   }
-  if (RXB.dislike.test(n) && !RXB.forget.test(n)) {
+  if (RXB.dislike.test(n) && !RXB.forget.test(n) && !/\b(ansage\w*|stimme|toene|ton|musik|vibration\w*|untertitel\w*|erinnerung\w*|benachrichtigung\w*|effekte?|animation\w*|sounds?|klaenge?|voice|announcements?|notifications?)\b/.test(n)) {
     out.push({ intent: "remember", score: 0.9, canon: t("Ich mag keine Burpees"), build: () => dislikeOut(s) });
   } else if (RXB.like.test(n) && !/\b(ich mag kein|mag kein|nicht)\b/.test(n) && !s.q) {
     const q = n.replace(R(P.like), " ").replace(/\b(sehr|total|besonders|die|den|das|übung|uebung|uebungen)\b/g, " ").trim();
@@ -1491,6 +1531,8 @@ function detRemember(s: Sig): Cand[] {
     out.push({ intent: "remember", score: RXB.remember.test(n) ? 0.92 : 0.8, canon: t("Merk dir: 10 Minuten"), build: () => rememberMinutes(s, s.p.minutes as number) });
   } else if (/\b(ich trainiere (?:lieber|meistens|meist|eher)|ich bin (?:meistens|eher|lieber)|i (?:usually|mostly|prefer to) train)\b/.test(n) && s.p.area) {
     out.push({ intent: "remember", score: 0.85, build: () => rememberArea(s, s.p.area as Area) });
+  } else if (/\bich (?:trainiere|mache|bewege mich|mach) (?:lieber|am liebsten|meistens) (?:morgens|mittags|abends|frueh|spaet|vormittags|nachmittags)\b/.test(n)) {
+    out.push({ intent: "remember", score: 0.85, build: () => rememberNote(s) });
   } else if (RXB.remember.test(n) && /^(merk dir|merke dir|merk es dir|remember|notier\w*)\b/.test(n) && !limitHit) {
     out.push({ intent: "remember", score: 0.85, build: () => rememberNote(s) });
   }
@@ -1827,3 +1869,9 @@ export const BRAIN_INTENTS = [
   "navigate", "setting", "mode", "undo", "remember", "memory", "help", "greet", "thanks", "bye", "identity", "smalltalk", "cancel", "clarify", "multi", "unknown",
 ] as const;
 export type { OpenBuilderPayload, OpenExercisePayload, StartPlanPayload };
+
+/** Nur für Prüfskripte: Kandidaten mit Bewertung (zeigt, warum eine Absicht gewinnt). */
+export function debugCandidates(text: string, ctx: AssistantContext, state: BrainState = BRAIN_START): { n: string; q: boolean; cands: { intent: string; score: number; canon?: string }[] } {
+  const s = signals(text, state, ctx, {}, state.memory ?? { likes: [], dislikes: [], notes: [] });
+  return { n: s.n, q: s.q, cands: classify(s).slice(0, 4).map((c) => ({ intent: c.intent, score: Math.round(c.score * 100) / 100, canon: c.canon })) };
+}

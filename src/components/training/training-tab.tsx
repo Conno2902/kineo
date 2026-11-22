@@ -1,6 +1,8 @@
 // Trainingsmodus: Ad-hoc-Workouts fürs Fitnessstudio – getrennt von den Bewegungspausen.
 // Gegliedert in Start (Empfehlung + Drei-Tipp-Konfigurator), Planen, Übungen und Verlauf; Durchführung im Fokus-Player.
 import { RpeScale } from "@/components/training/rpe-scale";
+import { ChapterPanel, ChapterTabs } from "@/components/chapter-tabs";
+import { useChapter } from "@/lib/chapter";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type React from "react";
@@ -72,6 +74,7 @@ const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string }[] = [
   { id: "mobil", icon: PersonStanding, desc: "Beweglichkeit & Dehnen", glow: "linear-gradient(135deg,#a3e635,#14b8a6)" },
 ];
 
+const SV_CHAPTERS = ["woche", "leistung", "koerper", "verlauf"] as const;
 export type TrainSub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
 type Sub = TrainSub;
 const SUBS: { id: Sub; label: string; icon: typeof Zap }[] = [
@@ -125,6 +128,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const sugg = useMemo(() => suggestFocus(gym.sessions), [gym.sessions]);
   const [active, setActive] = useState<Active | null>(readActive);
   const [preview, setPreview] = useState<Workout | null>(null);
+  const [svCh, setSvCh] = useChapter("sv", SV_CHAPTERS, "woche");
   /** „Über dich“ direkt im Studio bearbeiten (z. B. aus der Kalorienangabe der Vorschau) */
   const [meOpen, setMeOpen] = useState(false);
   useEffect(() => { const h = () => setMeOpen(true); window.addEventListener("kineo:about-me", h); return () => window.removeEventListener("kineo:about-me", h); }, []);
@@ -141,7 +145,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     window.addEventListener("kineo:mein-studio", open);
     return () => window.removeEventListener("kineo:mein-studio", open);
   }, []);
-  const [summary, setSummary] = useState<{ w: Workout; startedAt: number } | null>(null);
+  const [summary, setSummary] = useState<{ w: Workout; sess: GymSession; saved: boolean } | null>(null);
   /* Kartenspiel & Workouts auf Zeit: laufendes Spiel (übersteht Neuladen), Assistent, Auswahl */
   const [play, setPlayState] = useState<PlayState | null>(readPlay);
   const setPlay = (p: PlayState | null) => { writePlay(p); setPlayState(p); };
@@ -237,7 +241,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
   // „Frag Kineo“: geplantes Workout starten bzw. Baukasten öffnen (auch wenn die Anfrage vor dem Laden dieses Bereichs kam)
   useEffect(() => {
-    const h = () => { const r = takeStudioRequest(); if (!r) return; if (r.kind === "builder") setBuilder(0); else if (!needHealth()) start(r.workout); };
+    const h = () => { const r = takeStudioRequest(); if (!r) return; if (r.kind === "builder") setBuilder(0); else if (r.kind === "today") { if (!needHealth()) start(buildToday()); } else if (!needHealth()) start(r.workout); };
     h();
     window.addEventListener("kineo:assistant-studio", h);
     return () => window.removeEventListener("kineo:assistant-studio", h);
@@ -256,13 +260,21 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     ? { title: `${nextSlot.label} · ${nextSlot.minutes ?? prefs.minutes} ${t("Min")}`, detail: [phase ? `${t("Block")}: ${phase.label}` : "", coachRes.headline !== t("Als Nächstes: {l}", { l: nextSlot.label }) ? coachRes.headline : "", readyEff?.level === "niedrig" ? t("Heute etwas leichter – passend zu deiner Tagesform.") : ""].filter(Boolean).join(" · ") || sugg.reason }
     : { title: recoText, detail: `${phase ? `${t("Block")}: ${phase.label} · ` : ""}${sugg.reason}` };
   if (play) return <TaskPlayer state={play} setState={setPlay} sessions={gym.sessions} kgBase={energyBase(gym).k}
-    onSave={(sess) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess] })); setPlay(null); toast.success(t("Gespeichert – im Fortschritt sichtbar")); }}
+    onSave={(sess) => setGym((g) => ({ ...g, sessions: [...g.sessions.filter((x) => x.at !== sess.at), sess] }))}
+    onRemove={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((x) => x.at !== at) }))}
+    onPatch={(at, patch) => setGym((g) => ({ ...g, sessions: g.sessions.map((x) => (x.at === at ? { ...x, ...patch } : x)) }))}
     onExit={() => setPlay(null)} />;
   if (active) return <FocusPlayer onTour={onTour} active={active} setActive={setActive} sessions={gym.sessions} exclusions={exclusions} experience={experience} equipment={prefs.equipment}
     skip={prefs.skip} onSkip={(id) => setGym((g) => ({ ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs, skip: [...new Set([...(g.prefs.skip ?? []), id])] } }))}
     studio={studioOf(gym.studio)} notes={gym.exNotes ?? {}} onNote={(id, txt) => setGym((g) => ({ ...g, exNotes: { ...(g.exNotes ?? {}), [id]: txt } }))}
     hr={hrZones(personOf(gym))}
-    onFinish={(w) => { setSummary({ w, startedAt: active.startedAt }); setActive(null); }} />;
+    onFinish={(w) => {
+      /* Sofort speichern – ein versehentliches Schließen der Bilanz verliert kein Workout mehr. Nur sehr kurze Versuche ohne Sätze bleiben weg. */
+      const sess = sessionOf(w, active.startedAt, 7, energyBase(gym).k);
+      const saved = workSets(sess) > 0 || sess.minutes >= 3;
+      if (saved) setGym((g) => ({ ...g, sessions: [...g.sessions, sess] }));
+      setSummary({ w, sess, saved }); setActive(null);
+    }} />;
 
   return (
     <section aria-labelledby="tr-h" className="mv-train mx-auto max-w-5xl space-y-4">
@@ -399,7 +411,13 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
 
       {sub === "verlauf" && (
         <div className="mv-sub-in space-y-4">
+          <ChapterTabs name="sv" label={t("Kapitel im Fortschritt")} value={svCh} onChange={setSvCh}
+            items={[{ id: "woche", label: t("Woche"), icon: CalendarRange }, { id: "leistung", label: t("Leistung"), icon: Activity }, { id: "koerper", label: t("Körper"), icon: PersonStanding }, { id: "verlauf", label: t("Verlauf"), icon: LineChart }]} />
+          {svCh === "woche" && <ChapterPanel key="woche" name="sv" label={t("Woche")}>
           <WeekPanel sessions={gym.sessions} />
+          <AnalysisPanel sessions={gym.sessions} />
+          </ChapterPanel>}
+          {svCh === "leistung" && <ChapterPanel key="leistung" name="sv" label={t("Leistung")}>
           <AssessmentPanel tests={gym.tests ?? []} profile={{ ...gym.profile, age: ageOf(gym.profile), weight: personOf(gym).kg }} sessions={gym.sessions} restricted={restricted}
             weight={[...(gym.body ?? [])].reverse().find((b) => b.weight != null)?.weight}
             onSave={(a, pr) => { setGym((g) => {
@@ -410,12 +428,16 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               return { ...g, body, tests: [...(g.tests ?? []), a].slice(-24), profile: mergeCheckProfile(g.profile, pr) };
             }); toast.success(t("Leistungs-Check gespeichert")); }}
             onGoal={(g, v) => { setPrefs({ goal: g, variants: v ? { ...prefs.variants, [g]: v } : prefs.variants }); setSub("start"); window.scrollTo({ top: 0 }); setBuilder(1); }} />
+          </ChapterPanel>}
+          {svCh === "koerper" && <ChapterPanel key="koerper" name="sv" label={t("Körper")}>
           <WeightPanel body={gym.body ?? []} goalKg={gym.profile?.goalKg} onBody={(b) => setGym((g) => ({ ...g, body: b }))} onGoal={() => setMeOpen(true)} />
           <SixpackPanel sessions={gym.sessions} body={gym.body ?? []} heightCm={gym.heightCm} onStart={createSixpack}
             onBody={(b) => setGym((g) => ({ ...g, body: b }))} onHeight={(h) => setGym((g) => ({ ...g, heightCm: h }))} />
-          <AnalysisPanel sessions={gym.sessions} />
+          </ChapterPanel>}
+          {svCh === "verlauf" && <ChapterPanel key="verlauf" name="sv" label={t("Verlauf")}>
           <HistoryPanel kgNow={energyBase(gym).k} sessions={gym.sessions} onDelete={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((s) => s.at !== at) }))} />
           <p className="text-xs text-foreground/65">{t("Grundlagen: ACSM Position Stand 2026 zum Krafttraining (alle großen Muskelgruppen mindestens 2× pro Woche; ≥10 Sätze pro Muskel und Woche für Muskelaufbau), Meta-Analyse zu HIIT (Milanović 2015), Hyrox-Regelwerk 25/26. Inhalte sind ein Entwurf und ersetzen keine Trainerbetreuung.")}</p>
+          </ChapterPanel>}
         </div>
       )}
 
@@ -442,12 +464,17 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         estimate={(m) => { const w = build({ minutes: m, seed: 7 }); return Math.round(w.items.reduce((a, x) => a + estItem(x), 0) / 60); }} />
       {gameOpen && <GameWizard key={gameOpen} kind={gameOpen} open={!!gameOpen} onOpenChange={(v) => { if (!v) setGameOpen(null); }} gym={gym} exclusions={exclusions} experience={experience} onStart={startGame} />}
       {deathOpen && <DeathBy open={deathOpen} onOpenChange={setDeathOpen} gym={gym} exclusions={exclusions} kgBase={energyBase(gym).k}
-        onSave={(sess, c) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess], deathBy: c })); setDeathOpen(false); toast.success(t("Gespeichert – im Fortschritt sichtbar")); }} />}
+        onSave={(sess, c) => setGym((g) => ({ ...g, sessions: [...g.sessions.filter((x) => x.at !== sess.at), sess], deathBy: c }))}
+        onRemove={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((x) => x.at !== at) }))}
+        onPatch={(at, patch) => setGym((g) => ({ ...g, sessions: g.sessions.map((x) => (x.at === at ? { ...x, ...patch } : x)) }))} />}
       {deckOpen && <DeckWizard open={deckOpen} onOpenChange={setDeckOpen} gym={gym} exclusions={exclusions} experience={experience} onStart={startDeck} />}
       {benchOpen && <BenchPicker open={benchOpen} onOpenChange={setBenchOpen} gym={gym} exclusions={exclusions} experience={experience} onStart={startPlay} />}
       <HealthCheck open={healthOpen} onOpenChange={setHealthOpen} health={gym.health} onSave={(flags, cleared) => { setGym((g) => ({ ...g, health: { at: new Date().toISOString(), flags, cleared } })); setHealthOpen(false); toast.success(t("Gesundheits-Check gespeichert")); }} />
-      {summary && <Summary kg={energyBase(gym)} onFavorite={() => saveWorkout(summary.w)} w={summary.w} startedAt={summary.startedAt} sessions={gym.sessions} onClose={() => setSummary(null)}
-        onSave={(sess) => { setGym((g) => ({ ...g, sessions: [...g.sessions, sess] })); setSummary(null); toast.success(t("Workout gespeichert")); }} />}
+      {summary && <Summary kg={energyBase(gym)} onFavorite={() => saveWorkout(summary.w)} w={summary.w} sess={summary.sess} saved={summary.saved} sessions={gym.sessions}
+        onRpe={(rpe) => { const sess = sessionOf(summary.w, Date.parse(summary.sess.at) - summary.sess.minutes * 60000, rpe, energyBase(gym).k, summary.sess.at); setGym((g) => ({ ...g, sessions: g.sessions.map((x) => (x.at === sess.at ? { ...x, rpe, kcal: sess.kcal } : x)) })); }}
+        onDiscard={() => { setGym((g) => ({ ...g, sessions: g.sessions.filter((x) => x.at !== summary.sess.at) })); setSummary(null); toast(t("Workout verworfen")); }}
+        onSaveAnyway={() => { setGym((g) => ({ ...g, sessions: [...g.sessions, summary.sess] })); setSummary({ ...summary, saved: true }); }}
+        onClose={() => setSummary(null)} />}
     </section>
   );
 }
@@ -791,46 +818,89 @@ function Confetti() {
   );
 }
 
-function Summary({ w, startedAt, sessions, onSave, onClose, onFavorite, kg }: { w: Workout; startedAt: number; sessions: GymSession[]; onSave: (s: GymSession) => void; onClose: () => void; onFavorite: () => void; kg: ReturnType<typeof energyBase> }) {
-  const [fav, setFav] = useState(false);
-  const [rpe, setRpe] = useState(7);
-  useEffect(() => { say(t("Workout geschafft. Richtig stark!")); vibrate([100, 60, 100, 60, 200]); }, []);
-  const [minutes] = useState(() => Math.max(1, Math.round((Date.now() - startedAt) / 60000)));
+/** Abschluss-Daten eines Workouts – dieselbe Rechnung für das sofortige Speichern und die Anzeige. */
+function sessionOf(w: Workout, startedAt: number, rpe: number, kgK: number, at = new Date().toISOString()): GymSession {
+  const minutes = Math.max(1, Math.round((Date.parse(at) - startedAt) / 60000));
   const items = w.items.filter((x): x is SetsItem => x.kind === "sets").map((x) => ({ exId: x.exId, sets: x.sets.filter((s) => s.done) })).filter((x) => x.sets.length);
-  const sets = items.reduce((a, x) => a + x.sets.filter((s) => !s.warm).length, 0);
-  const volume = Math.round(items.reduce((a, x) => a + x.sets.filter((s) => !s.warm).reduce((b, s) => b + (s.kg ?? 0) * (s.reps ?? 0), 0), 0));
   const splits = w.items.flatMap((x) => (x.kind === "station" && x.splitSec ? [x.splitSec] : []));
-  const mobMin = Math.round(w.items.reduce((a, x) => a + (x.kind === "timed" && x.mob ? x.workSec * x.rounds : 0), 0) / 60);
   /* Energie: tatsächliche Dauer × MET des Trainingsziels, mit deiner Anstrengung (RPE) gewichtet */
-  const kcal = Math.round(kcalSession({ at: "", title: w.title, goal: w.goal, focus: w.focus, minutes, items: [], variant: w.variant }, kg.k) * (0.8 + (rpe - 3) * 0.06));
-  const prs = items.flatMap((x) => {
+  const kcal = Math.round(kcalSession({ at: "", title: w.title, goal: w.goal, focus: w.focus, minutes, items: [], variant: w.variant }, kgK) * (0.8 + (rpe - 3) * 0.06));
+  return { at, title: w.title, goal: w.goal, focus: w.focus, minutes, items, splits: splits.length ? splits : undefined, rpe, variant: w.variant, kcal };
+}
+const workSets = (s: GymSession) => s.items.reduce((a, x) => a + x.sets.filter((q) => !q.warm).length, 0);
+const volumeOf = (s: GymSession) => Math.round(s.items.reduce((a, x) => a + x.sets.filter((q) => !q.warm).reduce((b, q) => b + (q.kg ?? 0) * (q.reps ?? 0), 0), 0));
+
+/* Abschluss: Das Workout ist beim Beenden bereits gespeichert. Hier gibt es Bilanz, Bestleistungen und den Vergleich mit dem
+   letzten Mal; Anstrengung (RPE) und Favorit ergänzen nur noch. Verwerfen geht bewusst nur mit Rückfrage. */
+function Summary({ w, sess, saved, sessions, onRpe, onDiscard, onSaveAnyway, onClose, onFavorite, kg }: {
+  w: Workout; sess: GymSession; saved: boolean; sessions: GymSession[];
+  onRpe: (rpe: number) => void; onDiscard: () => void; onSaveAnyway: () => void; onClose: () => void; onFavorite: () => void; kg: ReturnType<typeof energyBase>;
+}) {
+  const [fav, setFav] = useState(false);
+  const [rpe, setRpe] = useState(sess.rpe ?? 7);
+  const [drop, setDrop] = useState(false);
+  useEffect(() => { say(saved ? t("Workout geschafft. Richtig stark!") : t("Workout beendet.")); if (saved) vibrate([100, 60, 100, 60, 200]); }, [saved]);
+  const prior = sessions.filter((s) => s.at !== sess.at);
+  const sets = workSets(sess);
+  const volume = volumeOf(sess);
+  const mobMin = Math.round(w.items.reduce((a, x) => a + (x.kind === "timed" && x.mob ? x.workSec * x.rounds : 0), 0) / 60);
+  const kcal = Math.round(kcalSession({ ...sess, items: [] }, kg.k) * (0.8 + (rpe - 3) * 0.06));
+  const prs = sess.items.flatMap((x) => {
     const best = Math.max(0, ...x.sets.filter((s) => !s.warm && s.kg && s.reps).map((s) => e1rm(s.kg!, s.reps!)));
-    const prev = Math.max(0, ...sessions.flatMap((s) => s.items.filter((y) => y.exId === x.exId).flatMap((y) => y.sets.filter((q) => !q.warm && q.done && q.kg && q.reps).map((q) => e1rm(q.kg!, q.reps!)))));
+    const prev = Math.max(0, ...prior.flatMap((s) => s.items.filter((y) => y.exId === x.exId).flatMap((y) => y.sets.filter((q) => !q.warm && q.done && q.kg && q.reps).map((q) => e1rm(q.kg!, q.reps!)))));
     return best > 0 && best > prev && prev > 0 ? [{ exId: x.exId, best }] : [];
   });
+  const last = [...prior].reverse().find((s) => s.title === sess.title && volumeOf(s) > 0);
+  const dVol = last && volume > 0 ? Math.round((volume / volumeOf(last) - 1) * 100) : null;
+  const nr = prior.length + 1;
+  const tiles: [string, string, string?][] = [
+    [t("Dauer"), `${sess.minutes} ${t("Min")}`],
+    [t("Arbeitssätze"), String(sets)],
+    volume || !mobMin ? [t("Volumen"), `${volume.toLocaleString(locale())} kg`, dVol != null ? `${dVol >= 0 ? "+" : ""}${dVol} % ${t("ggü. letztem Mal")}` : undefined] : [t("Mobility"), `${mobMin} ${t("Min")}`],
+    [t("Energie"), `≈ ${kcal} kcal`],
+  ];
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="mv-train overflow-hidden">
-        <Confetti />
-        <DialogHeader><DialogTitle>{t("Stark trainiert!")}</DialogTitle><DialogDescription>{w.title}</DialogDescription></DialogHeader>
+      <DialogContent className="mv-train mv-finish overflow-hidden">
+        {saved && <Confetti />}
+        <DialogHeader>
+          <DialogTitle className="text-2xl">{saved ? t("Workout geschafft!") : t("Workout beendet")}</DialogTitle>
+          <DialogDescription>{saved ? t("{title} · Workout Nr. {n}", { title: w.title, n: nr }) : w.title}</DialogDescription>
+        </DialogHeader>
+        <p role="status" className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium", saved ? "border-emerald-400/40 bg-emerald-500/10" : "border-[var(--mv-warn)]/50 bg-[var(--mv-warn)]/10")}>
+          {saved ? <Check className="size-4 shrink-0 text-emerald-300" aria-hidden="true" /> : <Info className="size-4 shrink-0" aria-hidden="true" />}
+          {saved ? t("Gespeichert – im Fortschritt sichtbar") : t("Sehr kurz und ohne erledigte Sätze – deshalb nicht gespeichert.")}
+        </p>
         <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Energie")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">≈ {kcal} kcal</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Dauer")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{minutes} {t("Min")}</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{t("Arbeitssätze")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{sets}</dd></div>
-          <div className="rounded-xl border border-line bg-sunken p-2"><dt className="text-[11px] text-foreground/75">{volume || !mobMin ? t("Volumen") : t("Mobility")}</dt><dd className="text-base sm:text-xl font-semibold tabular-nums">{volume || !mobMin ? `${volume.toLocaleString(locale())} kg` : `${mobMin} ${t("Min")}`}</dd></div>
+          {tiles.map(([l, v, sub]) => (
+            <div key={l} className="rounded-xl border border-line bg-sunken p-2">
+              <dt className="text-[11px] text-foreground/75">{l}</dt>
+              <dd className="text-base font-semibold tabular-nums sm:text-xl">{v}</dd>
+              {sub && <dd className={cn("text-[11px] font-semibold", dVol != null && dVol >= 0 ? "text-emerald-300" : "text-foreground/75")}>{sub}</dd>}
+            </div>
+          ))}
         </dl>
-        <p className="text-[11px] leading-snug text-foreground/65">{kg.corrected ? t("Energie geschätzt aus Dauer, Trainingsart, Anstrengung und deinem Grundumsatz laut Profil (korrigierte MET-Methode, ±15 %). Genauer geht es nur mit Pulsmessung.") : t("Energie geschätzt aus Dauer, Trainingsart, Anstrengung und {kg} kg Körpergewicht (MET-Methode, ±20 %). Mit vollständigem Profil wird es genauer.", { kg: String(kg.kg).replace(".", ",") })}</p>
-        {splits.length > 0 && <p className="text-sm">{t("Abschnitte")}: {splits.map(mmss).join(" · ")} ({t("gesamt")} {mmss(splits.reduce((a, b) => a + b, 0))})</p>}
+        <p className="text-[11px] leading-snug text-foreground/70">{kg.corrected ? t("Energie geschätzt aus Dauer, Trainingsart, Anstrengung und deinem Grundumsatz laut Profil (korrigierte MET-Methode, ±15 %). Genauer geht es nur mit Pulsmessung.") : t("Energie geschätzt aus Dauer, Trainingsart, Anstrengung und {kg} kg Körpergewicht (MET-Methode, ±20 %). Mit vollständigem Profil wird es genauer.", { kg: String(kg.kg).replace(".", ",") })}</p>
+        {sess.splits && sess.splits.length > 0 && <p className="text-sm">{t("Abschnitte")}: {sess.splits.map(mmss).join(" · ")} ({t("gesamt")} {mmss(sess.splits.reduce((a, b) => a + b, 0))})</p>}
         {prs.length > 0 && (
-          <ul className="space-y-1 rounded-xl border border-primary/50 bg-primary/10 p-3 text-sm">
-            {prs.map((p) => <li key={p.exId} className="flex items-center gap-2"><Trophy className="size-4 text-primary" aria-hidden="true" />{t("Neue Bestleistung")}: {gName(gById(p.exId))} ({t("ca. {kg} kg Maximalkraft", { kg: Math.round(p.best) })})</li>)}
+          <ul className="mv-finish-pr space-y-1 rounded-xl border border-[#f5c451]/60 bg-[#f5c451]/10 p-3 text-sm">
+            {prs.map((p) => <li key={p.exId} className="flex items-center gap-2"><Trophy className="size-4 text-[#f5c451]" aria-hidden="true" />{t("Neue Bestleistung")}: {gName(gById(p.exId))} ({t("ca. {kg} kg Maximalkraft", { kg: Math.round(p.best) })})</li>)}
           </ul>
         )}
-        <RpeScale label={t("Wie anstrengend war das Workout? (1–10)")} value={rpe} onChange={setRpe} />
+        {saved && <RpeScale label={t("Wie anstrengend war das Workout? (1–10)")} value={rpe} onChange={(v) => { setRpe(v); onRpe(v); }} />}
         <DialogFooter className="gap-2 sm:gap-2">
-          <Button variant="ghost" onClick={onClose}>{t("Nicht speichern")}</Button>
-          <Button variant="outline" disabled={fav} onClick={() => { onFavorite(); setFav(true); }}><Star aria-hidden="true" />{fav ? t("Als Favorit gespeichert") : t("Als Favorit speichern")}</Button>
-          <Button onClick={() => onSave({ at: new Date().toISOString(), title: w.title, goal: w.goal, focus: w.focus, minutes, items, splits: splits.length ? splits : undefined, rpe, variant: w.variant, kcal })}><Check aria-hidden="true" />{t("Speichern")}</Button>
+          {drop ? (
+            <div className="flex w-full flex-wrap items-center justify-end gap-2" role="group" aria-label={t("Workout wirklich verwerfen?")}>
+              <span className="mr-auto text-sm font-medium">{t("Workout wirklich verwerfen? Sätze und Werte gehen verloren.")}</span>
+              <Button variant="outline" onClick={() => setDrop(false)}>{t("Behalten")}</Button>
+              <Button variant="destructive" onClick={onDiscard}><Trash2 aria-hidden="true" />{t("Verwerfen")}</Button>
+            </div>
+          ) : (<>
+            {saved ? <Button variant="ghost" onClick={() => setDrop(true)}>{t("Verwerfen")}</Button>
+              : <Button variant="outline" onClick={onSaveAnyway}>{t("Trotzdem speichern")}</Button>}
+            <Button variant="outline" disabled={fav} onClick={() => { onFavorite(); setFav(true); }}><Star aria-hidden="true" />{fav ? t("Als Favorit gespeichert") : t("Als Favorit speichern")}</Button>
+            <Button onClick={onClose}><Check aria-hidden="true" />{t("Fertig")}</Button>
+          </>)}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -10,10 +10,11 @@ import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider
 import { BrandMark } from "@/components/brand-logo";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { openChapter } from "@/lib/chapter";
 
 export type TourTab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
 export type TourId = "app" | TourTab | "player";
-interface Step { target?: string; tab?: TourTab; icon: typeof Zap; title: string; text: string }
+interface Step { target?: string; tab?: TourTab; /** Kapitel öffnen, z. B. "fs:jahr" */ chapter?: string; icon: typeof Zap; title: string; text: string }
 
 /** Ziele über stabile Selektoren (data-tour, ids, aria-labelledby) – unabhängig von der Sprache. */
 export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
@@ -51,10 +52,10 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   ] },
   fortschritt: { title: "Fortschritt", steps: [
     { target: '[data-tour="fs-story"]', icon: Sparkles, title: "Wochenrückblick", text: "Deine Woche als animierte Story – auch zum Speichern in Teams oder per Mail." },
-    { target: '[data-tour="fs-insight"]', icon: Activity, title: "Wochen-Einblick", text: "Was gut lief und welcher Bereich zu kurz kam – mit passender Pause zum direkten Start." },
-    { target: '[data-tour="fs-body"]', icon: Target, title: "Körperbereiche", text: "Welche Bereiche du diese Woche bewegt hast. Ziel: möglichst alle." },
-    { target: '[data-tour="fs-effect"]', icon: TrendingUp, title: "Wirkung und Gewohnheit", text: "Wie du dich nach den Pausen fühlst – und wie weit deine neue Gewohnheit schon ist." },
-    { target: '[data-tour="fs-series"]', icon: Flame, title: "Serien und Aktivität", text: "Arbeitstage in Folge und deine letzten 12 Wochen auf einen Blick." },
+    { target: '[data-tour="fs-insight"]', chapter: "fs:woche", icon: Activity, title: "Wochen-Einblick", text: "Was gut lief und welcher Bereich zu kurz kam – mit passender Pause zum direkten Start." },
+    { target: '[data-tour="fs-body"]', chapter: "fs:woche", icon: Target, title: "Körperbereiche", text: "Welche Bereiche du diese Woche bewegt hast. Ziel: möglichst alle." },
+    { target: '[data-tour="fs-effect"]', chapter: "fs:woche", icon: TrendingUp, title: "Wirkung und Gewohnheit", text: "Wie du dich nach den Pausen fühlst – und wie weit deine neue Gewohnheit schon ist." },
+    { target: '[data-tour="fs-series"]', chapter: "fs:jahr", icon: Flame, title: "Serien und Aktivität", text: "Arbeitstage in Folge und deine letzten 12 Wochen auf einen Blick." },
   ] },
   training: { title: "Training", steps: [
     { target: ".mv-mainnav", icon: Compass, title: "Vier Bereiche im Studio", text: "Training zum Starten, Plan mit Wochenplan, Coach-Empfehlungen und Terminen, Übungen mit Bibliothek, Fortschritt mit Analyse und Leistungs-Checks." },
@@ -71,7 +72,7 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: '[data-tour="tr-done"]', icon: Zap, title: "Ein großer Knopf", text: "„Satz geschafft“ – danach läuft die Pause im Vollbild. Dort trägst du ein, wie viele noch gegangen wären; der Coach sagt an, was als Nächstes kommt. Oben links (X) beendest du jederzeit." },
   ] },
   profil: { title: "Profil", steps: [
-    { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Aufgeräumt in Abschnitten", text: "Jeder Abschnitt klappt auf und zu, der Kurzstatus zeigt, was eingestellt ist. Ein Tipp hier springt direkt hin." },
+    { target: '[data-tour="pf-toc"]', icon: UserRound, title: "Einstellung suchen", text: "Ein Stichwort genügt, etwa „Stimme“ oder „Design“ – Kineo öffnet den passenden Abschnitt. Darunter klappt jeder Abschnitt auf und zu, der Kurzstatus zeigt, was eingestellt ist." },
     { target: "#prof-me", icon: UserRound, title: "Über dich", text: "Geschlecht, Alter, Größe, Gewicht und Alltag – damit rechnen Kalorien, Normwerte und Pulszonen in Büro und Studio." },
     { target: "#prof-set", icon: Sparkles, title: "Darstellung", text: "Sprache, Motto und Farben je Bereich, 3D-Umgebung und Barrierefreiheit." },
     { target: "#prof-coach", icon: Sparkles, title: "Coach & Ansagen", text: "Eine Stelle für Stimme, Tempo, Gesprächigkeit, Signaltöne und Vibration – gilt für Büro und Studio." },
@@ -99,6 +100,7 @@ export function SpotlightTour({ id, onClose, onShowTab, brand }: { id: TourId | 
   useEffect(() => {
     if (!step) return;
     if (step.tab) onShowTab(step.tab);
+    if (step.chapter) { const [n, id] = step.chapter.split(":"); openChapter(n, id); }
     setRect(null);
     let raf = 0; let alive = true;
     let resetMargin: number | undefined;

@@ -5,7 +5,7 @@ import { useWakeLock } from "@/lib/wake-lock";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Check, ChevronsDown, Dices, FerrisWheel, Info, Pause, Play, RotateCcw, Timer, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Celebration3D } from "@/components/celebration-3d";
+import { Celebration3D } from "@/components/celebration-lazy";
 import { CountdownOverlay } from "@/components/countdown-overlay";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { useConfirm } from "@/hooks/use-confirm";
@@ -38,9 +38,10 @@ function Keys({ onMain, onClose }: { onMain: () => void; onClose: () => void }) 
   return null;
 }
 
-export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }: {
+export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onRemove, onPatch, onExit }: {
   state: PlayState; setState: (p: PlayState | null) => void; sessions: GymSession[]; kgBase: number;
-  onSave: (s: GymSession) => void; onExit: () => void;
+  /** Speichert (ohne zu schließen) – wird beim Ende automatisch aufgerufen. */
+  onSave: (s: GymSession) => void; onRemove: (at: string) => void; onPatch: (at: string, p: Partial<GymSession>) => void; onExit: () => void;
 }) {
   const { spec } = state;
   const deck = spec.kind === "deck";
@@ -56,7 +57,16 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const wasFinished = useRef(finished);
   useEffect(() => { if (!wasFinished.current && (finished === "fertig" || finished === "zeit")) setCheer(true); wasFinished.current = finished; }, [finished]);
   const [detail, setDetail] = useState<GymEx | null>(null);
+  const buildSessionRef = useRef<(r: number, at: string) => GymSession>(() => { throw new Error("noch nicht bereit"); });
   const [rpe, setRpe] = useState(7);
+  /* Beim Ende automatisch speichern – genau einmal, auch nach dem Neuladen nicht doppelt */
+  const nDone = Object.keys(state.done).length;
+  useEffect(() => {
+    if (!finished || state.savedAt || nDone === 0) return;
+    const at = new Date().toISOString();
+    onSave(buildSessionRef.current(rpe, at));
+    setState({ ...state, savedAt: at });
+  }, [finished, state, nDone, rpe, onSave, setState]);
   const paused = state.pausedAt != null;
   const task = effTask(state);
   const ex = task?.exId ? gById(task.exId) : undefined;
@@ -180,9 +190,17 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   const roundNow = !hidden && task?.round;
   const roundChanged = !hidden && state.idx > 0 && spec.tasks[state.idx - 1]?.round !== task?.round;
 
-  if (finished) return <><Finish state={state} sec={sec} finished={finished} sums={sums} sessions={sessions} kgBase={kgBase} rpe={rpe} setRpe={setRpe}
-    onSave={() => { const minutes = Math.max(1, Math.round(sec / 60)); const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : hidden ? "spiel" : "bench" }, kgBase) * (0.8 + (rpe - 3) * 0.06) * partyKcalFactor(spec)); onSave(sessionFor(spec, sec, state.done, picks.current, rpe, kcal)); }}
-    onExit={onExit} onResume={finished === "abbruch" ? () => { setFinished(null); togglePause(); } : undefined} />
+  /** Eintrag für den Verlauf (Energie mit Anstrengung gewichtet). */
+  const buildSession = (r: number, at: string): GymSession => {
+    const minutes = Math.max(1, Math.round(sec / 60));
+    const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : hidden ? "spiel" : "bench" }, kgBase) * (0.8 + (r - 3) * 0.06) * partyKcalFactor(spec));
+    return { ...sessionFor(spec, sec, state.done, picks.current, r, kcal), at };
+  };
+  buildSessionRef.current = buildSession;
+  if (finished) return <><Finish state={state} sec={sec} finished={finished} sums={sums} sessions={sessions.filter((x) => x.at !== state.savedAt)} kgBase={kgBase} rpe={rpe}
+    setRpe={(v) => { setRpe(v); if (state.savedAt) { const s2 = buildSession(v, state.savedAt); onPatch(state.savedAt, { rpe: v, kcal: s2.kcal }); } }}
+    onDiscard={() => { if (state.savedAt) onRemove(state.savedAt); onExit(); }}
+    onExit={onExit} onResume={finished === "abbruch" ? () => { if (state.savedAt) onRemove(state.savedAt); setState({ ...state, savedAt: undefined }); setFinished(null); togglePause(); } : undefined} />
     <Celebration3D open={cheer} onDone={() => setCheer(false)} variant="studio" title={finished === "zeit" ? t("Zeit ist um!") : t("Geschafft!")} subtitle={t("Stark – gleich siehst du deine Auswertung.")} /></>;
 
   const thumb = exThumb(ex);
@@ -413,10 +431,11 @@ export function TaskPlayer({ state, setState, sessions, kgBase, onSave, onExit }
   );
 }
 
-function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onSave, onExit, onResume }: {
+function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onDiscard, onExit, onResume }: {
   state: PlayState; sec: number; finished: "fertig" | "zeit" | "abbruch"; sums: ReturnType<typeof totals>; sessions: GymSession[]; kgBase: number;
-  rpe: number; setRpe: (v: number) => void; onSave: () => void; onExit: () => void; onResume?: () => void;
+  rpe: number; setRpe: (v: number) => void; onDiscard: () => void; onExit: () => void; onResume?: () => void;
 }) {
+  const confirm = useConfirm();
   const { spec } = state;
   const deck = spec.kind === "deck";
   const done = Object.keys(state.done).length;
@@ -429,7 +448,7 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onS
   const grade = bench && complete ? benchGrade(bench, spec.scale ?? 1, sec) : null;
   const minutes = Math.max(1, Math.round(sec / 60));
   const kcal = Math.round(kcalSession({ at: "", title: spec.title, goal: spec.goal, focus: "ganz", minutes, items: [], variant: deck ? "karten" : spec.kind === "bench" ? "bench" : "spiel" }, kgBase) * (0.8 + (rpe - 3) * 0.06) * partyKcalFactor(spec));
-  const [saved, setSaved] = useState(false);
+  const saved = !!state.savedAt;
   const party = spec.party;
   const board = useMemo(() => scoreboard(spec, state.done), [spec, state.done]);
   const hardest = party?.mode === "abwechselnd" && board.length ? [...board].sort((a, b) => b.reps + b.secs / 3 - (a.reps + a.secs / 3))[0] : undefined;
@@ -486,11 +505,14 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onS
         </div>
         <RpeScale label={t("Wie anstrengend war es? (1–10)")} value={rpe} onChange={setRpe} />
         <p className="text-[11px] text-foreground/65">{t("Energie geschätzt aus Dauer, Trainingsart und Anstrengung (MET-Methode, ±20 %). Im Tagebuch zählen die Karten als Ersatz-Sätze à etwa 15 Wiederholungen.")}{party ? ` ${t("Gespeichert wird nur dein Anteil.")}` : ""}</p>
+        <p role="status" className={cn("flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium", saved ? "border-emerald-400/40 bg-emerald-500/10" : "border-line bg-sunken")}>
+          {saved ? <><Check className="size-4 text-emerald-300" aria-hidden="true" />{t("Gespeichert – im Fortschritt sichtbar")}</> : t("Noch nichts erledigt – es wird nichts gespeichert.")}
+        </p>
         <div className="grid gap-2">
-          <Button className="h-12 w-full text-base" disabled={saved || done === 0} onClick={() => { setSaved(true); onSave(); }}><Check aria-hidden="true" />{t("Speichern")}</Button>
+          <Button className="h-12 w-full text-base" onClick={onExit}><Check aria-hidden="true" />{t("Fertig")}</Button>
           <div className="flex gap-2">
             {onResume && <Button variant="outline" className="h-11 flex-1" onClick={onResume}><RotateCcw aria-hidden="true" />{t("Weiterspielen")}</Button>}
-            <Button variant="ghost" className="h-11 flex-1" onClick={onExit}>{t("Nicht speichern")}</Button>
+            {saved && <Button variant="ghost" className="h-11 flex-1" onClick={() => void (async () => { if (await confirm({ title: t("Ergebnis verwerfen?"), description: t("Erledigte Aufgaben und Werte werden nicht gespeichert."), confirmLabel: t("Verwerfen") })) onDiscard(); })()}>{t("Verwerfen")}</Button>}
           </div>
         </div>
         <p className="text-center text-xs text-foreground/70">{tn(done, "{n} Aufgabe erledigt", "{n} Aufgaben erledigt")}</p>
