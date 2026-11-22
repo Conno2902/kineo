@@ -2,12 +2,13 @@
 import { HScroll } from "@/components/hscroll";
 import type React from "react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Wind, Gauge, Search, Pause, Play } from "lucide-react";
+import { ArrowDown, ArrowUp, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { Eyebrow, Panel, Segmented } from "@/components/movelet-ui";
+import { Eyebrow, Segmented } from "@/components/movelet-ui";
 import { musclesForExercise } from "@/lib/muscle-groups";
-import { t, getLang } from "@/i18n";
+import { t, tn, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
 import type { Region } from "@/data/movelet";
@@ -190,7 +191,7 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
       )}
       {!b && !compact && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white/85 backdrop-blur">{t("Schlüsselposition")}</span>}
       {!real && (compact
-        ? <span className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[9px] font-bold leading-tight text-white/85" aria-hidden="true">3D</span>
+        ? <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1 text-[9px] font-bold leading-tight text-white/85" aria-hidden="true">3D</span>
         : <span className="absolute bottom-3 right-3 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur">{t("3D-Darstellung")}</span>)}
     </figure>
   );
@@ -220,13 +221,15 @@ function DetailVisual({ ex }: { ex: GymEx }) {
 }
 
 /** Detail: Foto-Ablauf + Muskelkarte + Schritte. */
-export function ExerciseDetail({ ex, open, onOpenChange }: { ex: GymEx | null; open: boolean; onOpenChange: (v: boolean) => void }) {
+export function ExerciseDetail({ ex, open, onOpenChange, action }: { ex: GymEx | null; open: boolean; onOpenChange: (v: boolean) => void;
+  /** Aktionen unter dem Titel – z. B. „Zum Workout“ aus der Bibliothek */ action?: React.ReactNode }) {
   return (
     <Dialog open={open && !!ex} onOpenChange={onOpenChange}>
       <DialogContent className="mv-train max-h-[92vh] max-w-3xl overflow-y-auto">
         {ex && (
           <>
             <DialogHeader><DialogTitle>{gName(ex)}</DialogTitle><DialogDescription>{getLang() === "en" ? ex.cueEn : ex.cueDe}</DialogDescription></DialogHeader>
+            {action}
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_200px]">
               <DetailVisual key={ex.id} ex={ex} />
               <MuscleMap muscles={ex.muscles} showLegend />
@@ -257,67 +260,122 @@ const EQ_FILTER: { id: EqFilter; label: string; test: (g: GymEx, mine: GEquip[])
   { id: "matte", label: "Bauch auf der Matte", test: (g) => g.pattern === "core" && matOk(g) },
 ];
 
-export function GymLibrary({ equipment }: { equipment: GEquip[] }) {
+export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction }: {
+  equipment: GEquip[];
+  /** Eigenes Workout (Korb): Auswahl in Reihenfolge, Plus im Bild fügt hinzu bzw. entfernt */
+  draft?: string[]; onToggleDraft?: (id: string) => void;
+  /** Aktionen im Detailfenster (z. B. „Zum Workout“) */
+  renderAction?: (ex: GymEx) => React.ReactNode;
+}) {
   const [q, setQ] = useState("");
   const [pat, setPat] = useState<Pattern | "alle">("alle");
   const [eqf, setEqf] = useState<EqFilter>("alle");
+  const [lvl, setLvl] = useState<0 | 1 | 2 | 3>(0);
   const [limit, setLimit] = useState(12);
   const [sel, setSel] = useState<GymEx | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const needle = q.trim().toLowerCase();
   const list = useMemo(() => {
     const ef = EQ_FILTER.find((f) => f.id === eqf)!;
-    const needle = q.trim().toLowerCase();
-    return GYM.filter((g) => (pat === "alle" || g.pattern === pat) && ef.test(g, equipment) && (!needle || `${g.de} ${g.en}`.toLowerCase().includes(needle)));
-  }, [q, pat, eqf, equipment]);
+    return GYM.filter((g) => (pat === "alle" || g.pattern === pat) && ef.test(g, equipment) && (!lvl || g.lvl === lvl) && (!needle || `${g.de} ${g.en}`.toLowerCase().includes(needle)));
+  }, [pat, eqf, lvl, needle, equipment]);
+  const nFilters = (eqf !== "alle" ? 1 : 0) + (lvl ? 1 : 0);
+  const reset = () => { setEqf("alle"); setLvl(0); setLimit(12); };
+  const chip = (on: boolean) => cn("mv-press mv-hit flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring", on ? "border-primary bg-primary/15" : "border-line bg-sunken");
   return (
-    <Panel className="space-y-4 p-5" aria-label={t("Übungsbibliothek")}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><Eyebrow>{t("Übungsbibliothek")}</Eyebrow><p className="text-sm text-foreground/80">{t("{n} Studio-Übungen – mit Ablauf, Muskelkarte und Schritt-Anleitung.", { n: GYM.length })}</p></div>
-        <label className="relative w-full max-w-xs">
-          <span className="sr-only">{t("Übung suchen")}</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/50" aria-hidden="true" />
-          <input type="search" enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value); setLimit(12); }} placeholder={t("Übung suchen …")} className="h-11 w-full rounded-xl border border-line bg-sunken pl-9 pr-3 text-sm" />
-        </label>
+    <section aria-labelledby="glib-h" className="space-y-3">
+      <div>
+        <h2 id="glib-h" className="mv-section-title">{t("Übungsbibliothek")}</h2>
+        <p className="text-sm text-foreground/80">{t("{n} Studio-Übungen – mit Ablauf, Muskelkarte und Schritt-Anleitung.", { n: GYM.length })}</p>
       </div>
-      <HScroll className="-mx-1 gap-1.5 px-1 pb-1" role="group" label={t("Bewegungsmuster")}>
-        {(["alle", ...PATTERNS] as const).map((p) => (
-          <button key={p} type="button" aria-pressed={pat === p} onClick={() => { setPat(p); setLimit(12); }}
-            className={cn("mv-press mv-hit flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring", pat === p ? "border-primary bg-primary/15" : "border-line bg-sunken")}>
-            {p === "alle" ? t("Alle") : PATTERN_LABEL[p][L()]}
-          </button>
-        ))}
-      </HScroll>
-      <HScroll className="-mx-1 -mt-2 gap-1.5 px-1 pb-1" role="group" label={t("Geräte")}>
-        {EQ_FILTER.map((f) => (
-          <button key={f.id} type="button" aria-pressed={eqf === f.id} onClick={() => { setEqf(f.id); setLimit(12); }}
-            className={cn("mv-press mv-hit flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring", eqf === f.id ? "border-primary bg-primary/15" : "border-dashed border-line bg-transparent")}>
-            {t(f.label)}
-          </button>
-        ))}
-      </HScroll>
-      {(pat !== "alle" || eqf !== "alle" || q) && <p className="-mt-2 text-xs text-foreground/70" aria-live="polite">{t("{n} Treffer", { n: list.length })}</p>}
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Suche und Filter bleiben beim Scrollen oben – wie in der Büro-Bibliothek */}
+      <div className="sticky top-0 z-20 -mx-4 space-y-2 bg-background/85 px-4 py-2 backdrop-blur-xl md:mx-0 md:rounded-2xl md:px-0">
+        <div className="flex gap-2">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">{t("Übung suchen")}</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground/50" aria-hidden="true" />
+            <input type="search" enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value); setLimit(12); }} placeholder={t("Übung suchen …")} className="h-11 w-full rounded-xl border border-line bg-sunken pl-9 pr-3 text-sm" />
+          </label>
+          <Button variant="outline" className="relative h-11 shrink-0 rounded-xl" onClick={() => setFilterOpen(true)} aria-label={nFilters ? t("Filter ({n} aktiv)", { n: nFilters }) : t("Filter")}>
+            <SlidersHorizontal aria-hidden="true" />{t("Filter")}
+            {nFilters > 0 && <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground" aria-hidden="true">{nFilters}</span>}
+          </Button>
+        </div>
+        <HScroll className="-mx-1 gap-1.5 px-1 pb-1" role="group" label={t("Bewegungsmuster")}>
+          {(["alle", ...PATTERNS] as const).map((p) => (
+            <button key={p} type="button" aria-pressed={pat === p} onClick={() => { setPat(p); setLimit(12); }} className={chip(pat === p)}>
+              {p === "alle" ? t("Alle") : PATTERN_LABEL[p][L()]}
+            </button>
+          ))}
+        </HScroll>
+      </div>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground/70" aria-live="polite">
+        <span>{tn(list.length, "{n} Übung", "{n} Übungen")}</span>
+        {eqf !== "alle" && <span className="rounded-full border border-line px-2 py-0.5">{t(EQ_FILTER.find((f) => f.id === eqf)!.label)}</span>}
+        {lvl > 0 && <span className="rounded-full border border-line px-2 py-0.5">{t("Stufe {n}", { n: lvl })}</span>}
+        {onToggleDraft && draft.length === 0 && <span className="hidden sm:inline">{t("Plus im Bild: Übung fürs eigene Workout merken")}</span>}
+      </p>
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
         {list.slice(0, limit).map((g) => {
           const avail = g.equip.every((x) => x === "koerper" || equipment.includes(x));
+          const pos = draft.indexOf(g.id);
           return (
-            <li key={g.id}>
-              <button type="button" onClick={() => setSel(g)} className={cn("mv-press mv-glow-card flex h-full w-full flex-col overflow-hidden rounded-2xl border border-line bg-glass text-left focus-visible:outline-2 focus-visible:outline-ring", !avail && "opacity-60")}>
+            <li key={g.id} className="relative">
+              <button type="button" onClick={() => setSel(g)} className={cn("mv-press mv-glow-card flex h-full w-full flex-col overflow-hidden rounded-2xl border border-line bg-glass text-left focus-visible:outline-2 focus-visible:outline-ring", !avail && "opacity-60", pos >= 0 && "border-primary/70")}>
                 <ExercisePhoto ex={g} compact className="aspect-[4/3] w-full rounded-none border-0" />
-                <span className="flex min-w-0 items-center gap-2 p-3">
-                <MuscleMap muscles={g.muscles} className="w-10 shrink-0" />
-                <span className="min-w-0">
-                  <span className="block font-medium leading-tight">{gName(g)}</span>
-                  <span className="mt-0.5 block text-[11px] text-foreground/70">{PATTERN_LABEL[g.pattern][L()]} · {t("Stufe {n}", { n: g.lvl })}</span>
-                  <span className="mt-0.5 block truncate text-[11px] text-foreground/60">{g.equip.map((x) => GEQUIP_LABEL[x][L()]).join(", ")}</span>
-                </span>
+                <span className="flex min-w-0 flex-1 items-start gap-2 p-2.5 sm:p-3">
+                  <MuscleMap muscles={g.muscles} className="hidden w-10 shrink-0 sm:block" />
+                  <span className="min-w-0">
+                    <span className="line-clamp-2 block text-sm font-medium leading-tight sm:text-base">{gName(g)}</span>
+                    <span className="mt-0.5 block truncate text-[11px] text-foreground/70">{PATTERN_LABEL[g.pattern][L()]} · {t("Stufe {n}", { n: g.lvl })}</span>
+                    <span className="mt-0.5 block truncate text-[11px] text-foreground/60">{g.equip.map((x) => GEQUIP_LABEL[x][L()]).join(", ")}</span>
+                  </span>
                 </span>
               </button>
+              {onToggleDraft && (
+                <button type="button" onClick={() => onToggleDraft(g.id)} aria-pressed={pos >= 0}
+                  aria-label={pos >= 0 ? t("{n} aus dem eigenen Workout entfernen", { n: gName(g) }) : t("{n} zum eigenen Workout hinzufügen", { n: gName(g) })}
+                  className={cn("mv-press mv-hit absolute right-1.5 top-1.5 grid size-9 place-items-center rounded-full text-sm font-bold shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-ring",
+                    pos >= 0 ? "bg-primary text-primary-foreground" : "bg-black/60 text-white hover:bg-black/75")}>
+                  {pos >= 0 ? <span className="tabular-nums">{pos + 1}</span> : <Plus className="size-4.5" aria-hidden="true" />}
+                </button>
+              )}
             </li>
           );
         })}
       </ul>
-      {list.length > limit && <Button variant="outline" onClick={() => setLimit((n) => n + 12)}>{t("Mehr anzeigen ({n})", { n: list.length - limit })}</Button>}
-      {list.length === 0 && <p className="text-sm text-foreground/75">{t("Keine Übung gefunden.")}</p>}
-      <ExerciseDetail ex={sel} open={!!sel} onOpenChange={(v) => { if (!v) setSel(null); }} />
-    </Panel>
+      {list.length > limit && <Button variant="outline" className="h-11 w-full rounded-xl sm:w-auto" onClick={() => setLimit((n) => n + 12)}>{t("Mehr anzeigen ({n})", { n: list.length - limit })}</Button>}
+      {list.length === 0 && (
+        <div className="rounded-xl border border-dashed border-line px-3 py-4 text-sm text-foreground/80">
+          {t("Keine Übung gefunden.")}{" "}
+          {(nFilters > 0 || pat !== "alle" || q) && <Button variant="link" className="h-auto p-0" onClick={() => { reset(); setPat("alle"); setQ(""); }}>{t("Alle Filter zurücksetzen")}</Button>}
+        </div>
+      )}
+      {/* Filter: Geräte und Stufe – die Zahl im Knopf zeigt sofort, wie viele passen */}
+      <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
+        <SheetContent side="bottom" className="mv-train max-h-[88dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-auto md:max-w-xl">
+          <SheetHeader className="px-0">
+            <SheetTitle className="flex items-center gap-2 text-xl"><SlidersHorizontal className="size-5 text-primary" aria-hidden="true" />{t("Filter")}</SheetTitle>
+            <SheetDescription>{t("Grenzt die Übungen ein – die Zahl unten zeigt sofort, wie viele passen.")}</SheetDescription>
+          </SheetHeader>
+          <div className="space-y-4">
+            <fieldset className="min-w-0">
+              <legend className="mb-2"><Eyebrow>{t("Geräte")}</Eyebrow></legend>
+              <div className="flex flex-wrap gap-1.5">
+                {EQ_FILTER.map((f) => (
+                  <button key={f.id} type="button" aria-pressed={eqf === f.id} onClick={() => { setEqf(f.id); setLimit(12); }} className={chip(eqf === f.id)}>{t(f.label)}</button>
+                ))}
+              </div>
+            </fieldset>
+            <Segmented label={t("Stufe")} value={lvl} onChange={(v) => { setLvl(v); setLimit(12); }} options={[{ value: 0 as const, label: t("Alle") }, { value: 1 as const, label: t("Stufe {n}", { n: 1 }) }, { value: 2 as const, label: t("Stufe {n}", { n: 2 }) }, { value: 3 as const, label: t("Stufe {n}", { n: 3 }) }]} />
+          </div>
+          <div className="sticky bottom-0 -mx-4 mt-4 flex gap-2 border-t border-line bg-background/95 px-4 pt-3 backdrop-blur">
+            <Button variant="ghost" className="h-12 rounded-xl" disabled={!nFilters} onClick={reset}><RotateCcw aria-hidden="true" />{t("Zurücksetzen")}</Button>
+            <Button className="h-12 flex-1 rounded-xl" onClick={() => setFilterOpen(false)}>{tn(list.length, "{n} Übung anzeigen", "{n} Übungen anzeigen")}</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+      <ExerciseDetail ex={sel} open={!!sel} onOpenChange={(v) => { if (!v) setSel(null); }} action={sel && renderAction ? renderAction(sel) : undefined} />
+    </section>
   );
 }

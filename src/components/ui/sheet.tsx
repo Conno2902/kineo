@@ -4,6 +4,7 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { t } from "@/i18n"
+import { BackCloser } from "@/components/back-closer"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -54,6 +55,7 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const backRef = React.useRef<HTMLButtonElement>(null)
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -94,6 +96,9 @@ function SheetContent({
         }}
       >
         {children}
+        {/* Android-Zurück schließt das Blatt (unsichtbarer Schließen-Knopf, nur solange offen) */}
+        <SheetPrimitive.Close ref={backRef} hidden tabIndex={-1} aria-hidden="true" data-back-close="" />
+        <BackCloser target={backRef} />
         {showCloseButton && (
           <SheetPrimitive.Close
             data-slot="sheet-close"

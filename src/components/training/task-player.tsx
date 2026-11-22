@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Celebration3D } from "@/components/celebration-lazy";
 import { CountdownOverlay } from "@/components/countdown-overlay";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
+import { useBackClose } from "@/lib/back-close";
 import { useConfirm } from "@/hooks/use-confirm";
 import { RpeScale } from "@/components/training/rpe-scale";
 import { ExerciseDetail, ExercisePhoto, exThumb } from "@/components/training/exercise-visual";
@@ -35,6 +36,7 @@ function Keys({ onMain, onClose }: { onMain: () => void; onClose: () => void }) 
   useAppShortcut("space", onMain, { scope, description: t("Karte aufdecken / Erledigt") });
   useAppShortcut("enter", onMain, { scope, description: t("Karte aufdecken / Erledigt") });
   useAppShortcut("escape", onClose, { scope, description: t("Spiel beenden") });
+  useBackClose(true, onClose);
   return null;
 }
 
@@ -455,6 +457,7 @@ function Finish({ state, sec, finished, sums, sessions, kgBase, rpe, setRpe, onD
   useEffect(() => { if (complete) vibrate([100, 60, 100, 60, 200]); }, [complete]);
   const scope = useShortcutScope("taskend");
   useAppShortcut("escape", onExit, { scope, description: t("Schließen") });
+  useBackClose(true, onExit);
   return createPortal(
     <section className="mv-train dark fixed inset-0 z-[60] flex h-[100dvh] flex-col overflow-y-auto bg-background px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] text-foreground" aria-labelledby="tp-end-h">
       <div className="mx-auto w-full max-w-lg space-y-4">

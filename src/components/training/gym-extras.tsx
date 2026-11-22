@@ -1,5 +1,5 @@
 // Interaktive Trainings-Bausteine: Scheibenrechner, Fortschrittskurve, Muskel-Explorer, Sprachsteuerung.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mic, MicOff, Play, TrendingUp, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Eyebrow, Panel } from "@/components/movelet-ui";
@@ -136,7 +136,8 @@ function Chart({ pts, hover, setHover }: { pts: { at: string; v: number }[]; hov
 
 /* ───────── Muskel-Explorer ───────── */
 const ALL_M: Muscle[] = ["brust", "ruecken", "schultern", "bizeps", "trizeps", "rumpf", "quadrizeps", "beinbeuger", "gesaess", "waden"];
-export function MuscleExplorer({ sessions, onStartMuscle }: { sessions: GymSession[]; onStartMuscle: (m: Muscle) => void }) {
+export function MuscleExplorer({ sessions, onStartMuscle, renderAction }: { sessions: GymSession[]; onStartMuscle: (m: Muscle) => void;
+  /** Aktionen im Detailfenster (z. B. „Zum Workout“) */ renderAction?: (ex: GymEx) => ReactNode }) {
   const ws = useMemo(() => weeklySets(sessions), [sessions]);
   const tired = useMemo(() => recentMuscles(sessions, 48), [sessions]);
   const [sel, setSel] = useState<Muscle>("brust");
@@ -196,7 +197,7 @@ export function MuscleExplorer({ sessions, onStartMuscle }: { sessions: GymSessi
           </ul>
         </div>
       </div>
-      <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} />
+      <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} action={detail && renderAction ? renderAction(detail) : undefined} />
     </Panel>
   );
 }

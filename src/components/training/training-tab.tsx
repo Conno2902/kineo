@@ -9,7 +9,7 @@ import type React from "react";
 import { toast } from "sonner";
 import {
   Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
-  HeartPulse,
+  HeartPulse, AlertTriangle, CalendarClock, ChevronRight, Flag, ListPlus, Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,8 +19,11 @@ import { MuscleExplorer } from "@/components/training/gym-extras";
 import { FocusPlayer } from "@/components/training/focus-player";
 import { ACTIVE_KEY, gName, itemDetail, itemEx, itemLabel, mmss, readActive, say, vibrate, type Active } from "@/components/training/training-shared";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
+import { useBackClose } from "@/lib/back-close";
 import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, type Level3 } from "@/lib/gym-plan";
-import { BlockPanel, SavedWorkouts } from "@/components/training/plan-panels";
+import { BlockPanel, SavedPanel, SavedWorkouts } from "@/components/training/plan-panels";
+import { GymDraftBar, GymDraftSheet } from "@/components/training/gym-draft";
+import { MAX_DRAFT, useGymDraft } from "@/lib/gym-draft";
 import { GymScheduler } from "@/components/training/gym-scheduler";
 import { HealthCheck, StudioSettings } from "@/components/training/studio-settings";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -43,7 +46,7 @@ import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
-  alternatives, muscleWorkout, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, setStrengthBaseline, sixpackStatus, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
+  alternatives, customWorkout, muscleWorkout, e1rm, estItem, FOCUS_LABEL, generateWorkout, GOAL_LABEL, setStrengthBaseline, sixpackStatus, suggestFocus, suggestKg, VARIANT_LABEL, weeklySets,
   type GFocus, type GGoal, type GIntensity, type GymSession, type SetsItem, type Workout, type WItem,
 } from "@/lib/gym-gen";
 
@@ -75,6 +78,10 @@ const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string }[] = [
 ];
 
 const SV_CHAPTERS = ["woche", "leistung", "koerper", "verlauf"] as const;
+/** Plan im Studio: Woche (Review, Wochenplan, Empfehlungen) · Block (Trainingsblock, Rückblick) · Termine · Gespeichert */
+const PL_CHAPTERS = ["woche", "block", "termine", "gespeichert"] as const;
+/** Übungen im Studio: Bibliothek (Suche, Filter, Karten, eigenes Workout) · Muskeln (Muskel-Explorer) */
+const SU_CHAPTERS = ["bibliothek", "muskeln"] as const;
 export type TrainSub = "start" | "coach" | "planen" | "uebungen" | "verlauf";
 type Sub = TrainSub;
 const SUBS: { id: Sub; label: string; icon: typeof Zap }[] = [
@@ -129,6 +136,13 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const [active, setActive] = useState<Active | null>(readActive);
   const [preview, setPreview] = useState<Workout | null>(null);
   const [svCh, setSvCh] = useChapter("sv", SV_CHAPTERS, "woche");
+  const [plCh, setPlCh] = useChapter("pl", PL_CHAPTERS, "woche");
+  const [suCh, setSuCh] = useChapter("su", SU_CHAPTERS, "bibliothek");
+  /* Eigenes Workout aus der Bibliothek (Korb) – Ziel vorbelegt aus deinem Trainingsziel */
+  const [draft, setDraft] = useGymDraft(prefs.goal === "kraft" || prefs.goal === "fitness" ? prefs.goal : "aufbau");
+  const [draftOpen, setDraftOpen] = useState(false);
+  /** Kennung der Vorschau, die aus dem Korb entstand – Start leert dann den Korb */
+  const [draftWid, setDraftWid] = useState<string | null>(null);
   /** „Über dich“ direkt im Studio bearbeiten (z. B. aus der Kalorienangabe der Vorschau) */
   const [meOpen, setMeOpen] = useState(false);
   useEffect(() => { const h = () => setMeOpen(true); window.addEventListener("kineo:about-me", h); return () => window.removeEventListener("kineo:about-me", h); }, []);
@@ -226,7 +240,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   };
   const six = useMemo(() => sixpackStatus(gym.sessions), [gym.sessions]);
   const mobWeek = useMemo(() => { const cut = Date.now() - 7 * 864e5; return gym.sessions.filter((s) => s.goal === "mobil" && new Date(s.at).getTime() >= cut).length; }, [gym.sessions]);
-  const start = (w: Workout) => { setActive({ w: fitWorkout(w, studioOf(gym.studio)), idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w })); };
+  const start = (w: Workout) => {
+    setActive({ w: fitWorkout(w, studioOf(gym.studio)), idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w }));
+    /* Eigenes Workout gestartet: Korb leeren – es bleibt unter „Letztes wiederholen“ und lässt sich als Favorit speichern */
+    if (draftWid && w.id === draftWid) { setDraftWid(null); setDraft((d) => ({ ...d, ids: [] })); }
+  };
   const startPlay = (spec: PlaySpec) => { setPlay({ spec, idx: 0, revealed: spec.kind === "bench", startedAt: Date.now(), pausedMs: 0, done: {} }); setDeckOpen(false); setBenchOpen(false); };
   const startDeck = (cfg: DeckConfig) => { setGym((g) => ({ ...g, deck: cfg })); startPlay(deckSpec(cfg)); };
   const openDeck = () => { if (!needHealth()) setDeckOpen(true); };
@@ -239,6 +257,48 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     isAbs && abs.mat !== false ? t("Matte") : t("{n} Geräte", { n: prefs.equipment.filter((q) => q !== "koerper").length })].filter(Boolean).join(" · ");
   const createFromBuilder = () => { if (needHealth()) return; setBuilder(null); setPreview(build()); };
   const startSaved = (w: Workout) => { if (needHealth()) return; setPreview(adjust(refreshWorkout(w, gym.sessions))); };
+  /** Favorit löschen – mit „Rückgängig“ */
+  const deleteSaved = (id: string) => {
+    const prev = (gym.saved ?? []).find((x) => x.id === id);
+    setGym((g) => ({ ...g, saved: (g.saved ?? []).filter((x) => x.id !== id) }));
+    if (prev) toast(t("„{n}“ gelöscht", { n: prev.name }), { action: { label: t("Rückgängig"), onClick: () => setGym((g) => ({ ...g, saved: [...(g.saved ?? []).filter((x) => x.id !== prev.id), prev].slice(-12) })) } });
+  };
+  /* Eigenes Workout: Eingaben wie beim Generator (Geräte, Ausschlüsse, Stufe, Tagesform) */
+  const draftInput = { goal: draft.goal, focus: "ganz" as GFocus, minutes: prefs.minutes, intensity: effIntensity, level: experience, equipment: prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: 7, hyroxDiv: prefs.hyroxDiv };
+  const draftMin = useMemo(() => (draft.ids.length ? customWorkout(draft.ids, { goal: draft.goal, focus: "ganz", minutes: 45, intensity: effIntensity, level: experience, equipment: prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: 7, hyroxDiv: prefs.hyroxDiv }, draft).minutes : 0),
+    [draft, effIntensity, experience, prefs.equipment, exclusions, prefs.skip, gym.sessions, prefs.hyroxDiv]);
+  const toggleDraft = (id: string) => {
+    const has = draft.ids.includes(id);
+    if (!has && draft.ids.length >= MAX_DRAFT) { toast(t("Höchstens {n} Übungen je Workout", { n: MAX_DRAFT })); return; }
+    setDraft((d) => ({ ...d, ids: has ? d.ids.filter((x) => x !== id) : [...d.ids, id] }));
+    toast(has ? t("Aus dem eigenen Workout entfernt") : t("Zum eigenen Workout hinzugefügt"), { duration: 1600 });
+  };
+  const openDraft = () => {
+    if (!draft.ids.length || needHealth()) return;
+    const w = adjust(customWorkout(draft.ids, draftInput, draft));
+    setDraftWid(w.id); setDraftOpen(false); setPreview(w);
+  };
+  /** Hinweis je Übung im Korb: fehlendes Gerät oder Ausschluss aus deinen Gesundheitsangaben */
+  const draftWarn = (ex: GymEx): string | null => {
+    if (!ex.equip.every((q) => q === "koerper" || prefs.equipment.includes(q))) return t("Gerät fehlt in deinem Studio");
+    if (ex.contra.some((c) => exclusions.includes(c))) return t("Passt nicht zu deinen Gesundheitsangaben");
+    return null;
+  };
+  const draftAction = (ex: GymEx) => {
+    const k = draft.ids.indexOf(ex.id);
+    const w = draftWarn(ex);
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+          <Button className="h-11 rounded-xl" variant={k >= 0 ? "outline" : "default"} onClick={() => toggleDraft(ex.id)} aria-pressed={k >= 0}>
+            {k >= 0 ? <><Check aria-hidden="true" />{t("Im Workout (Nr. {n})", { n: k + 1 })}</> : <><Plus aria-hidden="true" />{t("Zum Workout")}{draft.ids.length > 0 ? ` (${draft.ids.length})` : ""}</>}
+          </Button>
+          {draft.ids.length > 0 && <Button variant="ghost" className="h-11 rounded-xl" onClick={() => setDraftOpen(true)}>{t("Eigenes Workout bearbeiten")}</Button>}
+        </div>
+        {w && <p className="flex items-center justify-center gap-1.5 text-xs text-warn sm:justify-start"><AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />{w}</p>}
+      </div>
+    );
+  };
   // „Frag Kineo“: geplantes Workout starten bzw. Baukasten öffnen (auch wenn die Anfrage vor dem Laden dieses Bereichs kam)
   useEffect(() => {
     const h = () => { const r = takeStudioRequest(); if (!r) return; if (r.kind === "builder") setBuilder(0); else if (r.kind === "today") { if (!needHealth()) start(buildToday()); } else if (!needHealth()) start(r.workout); };
@@ -375,6 +435,16 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               <Button size="sm" className="h-10" onClick={createFromBuilder}><Sparkles aria-hidden="true" />{t("So erstellen")}</Button>
               </span>
             </div>
+            {/* Oder selbst zusammenstellen: Übungen in der Bibliothek sammeln */}
+            <button type="button" onClick={() => { setSuCh("bibliothek"); setSub("uebungen"); window.scrollTo({ top: 0 }); }}
+              className="mv-press flex min-h-12 w-full items-center gap-3 rounded-2xl border border-dashed border-line px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary" aria-hidden="true"><ListPlus className="size-4.5" /></span>
+              <span className="min-w-0 flex-1 text-sm">
+                <span className="block font-medium">{t("Übungen selbst auswählen")}</span>
+                <span className="block truncate text-xs text-foreground/70">{draft.ids.length ? tn(draft.ids.length, "{n} Übung im eigenen Workout", "{n} Übungen im eigenen Workout") : t("In der Bibliothek aufs Plus tippen – Kineo baut daraus dein Workout")}</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-foreground/60" aria-hidden="true" />
+            </button>
           </section>
 
           {/* Spiele & Challenges */}
@@ -384,30 +454,59 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           {(gym.last || (gym.saved ?? []).length > 0) && (
             <section aria-labelledby="fav-h" className="space-y-2">
               <h2 id="fav-h" className="mv-section-title">{t("Zuletzt & Favoriten")}</h2>
-              <SavedWorkouts saved={gym.saved ?? []} last={gym.last} onStart={startSaved} onDelete={(id) => setGym((g) => ({ ...g, saved: (g.saved ?? []).filter((x) => x.id !== id) }))} />
+              <SavedWorkouts saved={gym.saved ?? []} last={gym.last} onStart={startSaved} onDelete={deleteSaved} />
             </section>
           )}
         </div>
       )}
 
-      {(sub === "coach" || sub === "planen") && (
-        <div className="mv-sub-in space-y-4">
-          <CoachView res={coachRes} gym={gym} onAction={onCoachAction} onSlot={(p) => startSlot(p)} />
-          <BlockPanel block={gym.block} goal={goal} onChange={(b) => setGym((g) => ({ ...g, block: b }))} />
-          {onCalendarEnable && <GymScheduler enabled={calendarOn} onEnable={onCalendarEnable} minutes={prefs.minutes} title={t(GOAL_LABEL[goal])}
-            events={gym.events ?? {}} onEvents={(fn) => setGym((g) => ({ ...g, events: fn(g.events ?? {}) }))} />}
-        </div>
-      )}
+      {(sub === "coach" || sub === "planen") && (() => {
+        /* Vier Kapitel statt einer langen Seite; „Termine“ nur, wenn der Kalender hier verfügbar ist */
+        const ch = plCh === "termine" && !onCalendarEnable ? "woche" : plCh;
+        const nSaved = (gym.saved ?? []).length;
+        return (
+          <div className="mv-sub-in space-y-4">
+            <ChapterTabs name="pl" label={t("Kapitel im Plan")} value={ch} onChange={setPlCh}
+              items={[{ id: "woche", label: t("Woche"), icon: CalendarRange }, { id: "block", label: t("Block"), icon: Flag },
+                ...(onCalendarEnable ? [{ id: "termine" as const, label: t("Termine"), icon: CalendarClock }] : []),
+                { id: "gespeichert", label: t("Favoriten"), icon: Star, hint: nSaved ? tn(nSaved, "{n} gespeichert", "{n} gespeichert") : undefined }]} />
+            {ch === "woche" && <ChapterPanel key="woche" name="pl" label={t("Woche")}>
+              <CoachView res={coachRes} gym={gym} onAction={onCoachAction} onSlot={(p) => startSlot(p)} show="woche" />
+            </ChapterPanel>}
+            {ch === "block" && <ChapterPanel key="block" name="pl" label={t("Block")}>
+              <BlockPanel block={gym.block} goal={goal} onChange={(b) => setGym((g) => ({ ...g, block: b }))} />
+              <CoachView res={coachRes} gym={gym} onAction={onCoachAction} onSlot={(p) => startSlot(p)} show="rueckblick" />
+            </ChapterPanel>}
+            {ch === "termine" && onCalendarEnable && <ChapterPanel key="termine" name="pl" label={t("Termine")}>
+              <GymScheduler enabled={calendarOn} onEnable={onCalendarEnable} minutes={prefs.minutes} title={t(GOAL_LABEL[goal])}
+                events={gym.events ?? {}} onEvents={(fn) => setGym((g) => ({ ...g, events: fn(g.events ?? {}) }))} />
+            </ChapterPanel>}
+            {ch === "gespeichert" && <ChapterPanel key="gespeichert" name="pl" label={t("Favoriten")}>
+              <SavedPanel saved={gym.saved ?? []} last={gym.last} onOpen={startSaved} onDelete={deleteSaved}
+                onBuild={() => { setSuCh("bibliothek"); setSub("uebungen"); window.scrollTo({ top: 0 }); }} />
+            </ChapterPanel>}
+          </div>
+        );
+      })()}
 
       {sub === "uebungen" && (
         <div className="mv-sub-in space-y-4">
-          <MuscleExplorer sessions={gym.sessions} onStartMuscle={(m) => {
-            if (needHealth()) return;
-            setPreview(adjust(muscleWorkout(m, { goal: "aufbau", focus: "ganz", minutes: 30, intensity: effIntensity, level: experience, equipment: prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv })));
-          }} />
-          <div data-tour="tr-library"><GymLibrary equipment={prefs.equipment} /></div>
+          {/* Zwei Kapitel: Bibliothek (wie im Büro: Suche, Filter, Karten, eigenes Workout) · Muskel-Explorer */}
+          <ChapterTabs name="su" label={t("Kapitel in Übungen")} value={suCh} onChange={setSuCh} className="static"
+            items={[{ id: "bibliothek", label: t("Bibliothek"), icon: Dumbbell }, { id: "muskeln", label: t("Muskeln"), icon: PersonStanding }]} />
+          {suCh === "bibliothek" && <ChapterPanel key="bibliothek" name="su" label={t("Bibliothek")}>
+            <div data-tour="tr-library"><GymLibrary equipment={prefs.equipment} draft={draft.ids} onToggleDraft={toggleDraft} renderAction={draftAction} /></div>
+          </ChapterPanel>}
+          {suCh === "muskeln" && <ChapterPanel key="muskeln" name="su" label={t("Muskeln")}>
+            <MuscleExplorer sessions={gym.sessions} renderAction={draftAction} onStartMuscle={(m) => {
+              if (needHealth()) return;
+              setPreview(adjust(muscleWorkout(m, { goal: "aufbau", focus: "ganz", minutes: 30, intensity: effIntensity, level: experience, equipment: prefs.equipment, exclusions, skip: prefs.skip, sessions: gym.sessions, seed: Math.floor(Math.random() * 1e6), hyroxDiv: prefs.hyroxDiv })));
+            }} />
+          </ChapterPanel>}
+          {draft.ids.length > 0 && <GymDraftBar count={draft.ids.length} minutes={draftMin} onEdit={() => setDraftOpen(true)} onOpen={openDraft} />}
         </div>
       )}
+      <GymDraftSheet open={draftOpen} onOpenChange={setDraftOpen} draft={draft} setDraft={setDraft} minutes={draftMin} warn={draftWarn} onOpen={openDraft} />
 
       {sub === "verlauf" && (
         <div className="mv-sub-in space-y-4">
@@ -441,7 +540,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         </div>
       )}
 
-      {preview && <Preview w={preview} setW={setPreview} onClose={() => setPreview(null)} onStart={() => start(preview)} onSave={() => saveWorkout(preview)} onReroll={create} exclusions={exclusions} experience={experience} equipment={prefs.equipment} skip={prefs.skip} sessions={gym.sessions} kg={energyBase(gym)} hr={hrZones(personOf(gym))} />}
+      {preview && <Preview w={preview} setW={setPreview} onClose={() => setPreview(null)} onStart={() => start(preview)} onSave={() => saveWorkout(preview)} onReroll={create}
+        onEdit={draftWid && preview.id === draftWid ? () => { setPreview(null); setDraftOpen(true); } : undefined} exclusions={exclusions} experience={experience} equipment={prefs.equipment} skip={prefs.skip} sessions={gym.sessions} kg={energyBase(gym)} hr={hrZones(personOf(gym))} />}
 
       <Dialog open={meOpen} onOpenChange={setMeOpen}>
         <DialogContent className="mv-train max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
@@ -506,6 +606,7 @@ function WeekPanel({ sessions }: { sessions: GymSession[] }) {
 function PreviewKeys({ onClose }: { onClose: () => void }) {
   const scope = useShortcutScope("preview");
   useAppShortcut("escape", onClose, { scope, description: t("Vorschau schließen") });
+  useBackClose(true, onClose);
   return null;
 }
 
@@ -565,8 +666,9 @@ function ItemActions({ it, k, open, onOpenChange, canUp, canDown, onMove, onSwap
 
 const isCardio = (id: string) => gById(id)?.pattern === "kondition";
 
-function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, experience, equipment, skip, sessions, kg, hr }: {
-  w: Workout; setW: (w: Workout) => void; onStart: () => void; onSave: () => void; onClose: () => void; onReroll: () => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; sessions: GymSession[]; kg: ReturnType<typeof energyBase>; hr?: Zones | null;
+function Preview({ w, setW, onStart, onSave, onReroll, onEdit, onClose, exclusions, experience, equipment, skip, sessions, kg, hr }: {
+  w: Workout; setW: (w: Workout) => void; onStart: () => void; onSave: () => void; onClose: () => void; onReroll: () => void;
+  /** Eigenes Workout aus der Bibliothek: „Auswahl ändern“ statt „Neu würfeln“ */ onEdit?: () => void; exclusions: Tag[]; experience: 1 | 2 | 3; equipment: GEquip[]; skip?: string[]; sessions: GymSession[]; kg: ReturnType<typeof energyBase>; hr?: Zones | null;
 }) {
   const total = Math.round(w.items.reduce((a, x) => a + estItem(x), 0) / 60);
   const [detail, setDetail] = useState<GymEx | null>(null);
@@ -793,7 +895,9 @@ function Preview({ w, setW, onStart, onSave, onReroll, onClose, exclusions, expe
       </div>
       <footer className="shrink-0 border-t border-line bg-background/95 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur">
         <div className="mx-auto flex max-w-3xl gap-2 lg:max-w-6xl">
-          <Button variant="outline" className="h-14 rounded-2xl px-4" onClick={onReroll}><Shuffle aria-hidden="true" />{t("Neu würfeln")}</Button>
+          {onEdit
+            ? <Button variant="outline" className="h-14 rounded-2xl px-4" onClick={onEdit}><SlidersHorizontal aria-hidden="true" />{t("Auswahl ändern")}</Button>
+            : <Button variant="outline" className="h-14 rounded-2xl px-4" onClick={onReroll}><Shuffle aria-hidden="true" />{t("Neu würfeln")}</Button>}
           <Button className="mv-cta h-14 flex-1 rounded-2xl text-lg" onClick={onStart}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{t("Los geht's")}</Button>
         </div>
       </footer>

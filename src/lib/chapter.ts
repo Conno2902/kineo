@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 export const CHAPTER_EVENT = "kineo:chapter";
 /** Öffnet z. B. openChapter("fs", "jahr") – das Kapitel „Jahr“ im Fortschritt. */
 export function openChapter(name: string, id: string): void {
+  /* Auch merken – ist der Bereich noch nicht aufgebaut, öffnet er beim ersten Anzeigen gleich das richtige Kapitel */
+  try { sessionStorage.setItem(`kineo:chapter:${name}`, id); } catch { /* egal */ }
   window.dispatchEvent(new CustomEvent(CHAPTER_EVENT, { detail: `${name}:${id}` }));
 }
 

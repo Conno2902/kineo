@@ -158,7 +158,7 @@ export const VARIANT_LABEL: Record<string, string> = {
   klassisch: "Klassische Sätze", supersatz: "Supersätze", zirkel: "Zirkel", "10x1": "10 × 1 Minute", "4x4": "4 × 4 Minuten", "30-30": "30/30-Intervalle", "40-20": "40/20-Intervalle",
   pyramide: "Pyramide", amrap: "AMRAP", emom: "EMOM", stationen: "Stationstraining", compromised: "Compromised Running", engine: "Ausdauer-Motor", kraft: "Hyrox-Kraft", simulation: "Simulation", saetze: "Rumpf in Sätzen", sixpack: "Sixpack-Programm", flow: "Ganzkörper-Flow", huefte: "Hüfte & Beine", oberkoerper: "Schultern & Rücken", regeneration: "Regeneration",
   triset: "Tri-Sätze", emomkraft: "EMOM-Kraft", tabata: "Tabata", koerper: "Körpergewicht-Zirkel", trx: "TRX-Zirkel", kettlebell: "Kettlebell-Zirkel",
-  stretch: "Stretching lang", faszien: "Faszienrolle & Dehnen", karten: "Kartenspiel", bench: "Auf Zeit",
+  stretch: "Stretching lang", faszien: "Faszienrolle & Dehnen", karten: "Kartenspiel", bench: "Auf Zeit", eigen: "Eigenes Workout",
 };
 /** Hyrox-Vorbereitung: Station → passende Vorbereitungsübungen (nicht nur die Originalübung). */
 const HYROX_PREP: string[][] = [
@@ -696,4 +696,73 @@ export function muscleWorkout(muscle: Muscle, i: GymInput): Workout {
   items.push(cooldown());
   return { id: `W-${Date.now().toString(36)}`, title: t("Fokus: {m}", { m: getLang() === "en" ? MUSCLE_LABEL[muscle][1] : MUSCLE_LABEL[muscle][0] }), goal: "aufbau", focus: "ganz", minutes: 30, intensity: i.intensity, items,
     why: [t("Drei Übungen mit Schwerpunkt auf diesem Muskel, 3 Sätze à 8–12 Wiederholungen.")], variant: "fokus" };
+}
+
+/** Eigenes Workout aus der Bibliothek: Ziel bestimmt Sätze und Wiederholungen, Ablauf „Satz für Satz“, Supersätze oder Zirkel. */
+export type DraftGoal = "kraft" | "aufbau" | "fitness";
+export type DraftFormat = "klassisch" | "supersatz" | "zirkel";
+export interface DraftOpts { goal: DraftGoal; format: DraftFormat; frame: boolean }
+
+/** Baut aus deiner Auswahl (in deiner Reihenfolge) ein startklares Workout – mit Gewichtsvorschlag aus deinem Verlauf. */
+export function customWorkout(ids: string[], i: GymInput, o: DraftOpts): Workout {
+  const exs = ids.map((x) => gById(x)).filter((g): g is GymEx => !!g);
+  const p = PARAMS[o.goal];
+  const rir = RIR[i.intensity];
+  const items: WItem[] = [];
+  if (o.frame) items.push(warmup(() => GYM.find((g) => g.id === "G-53" && available(g, i)), (g) => available(g, i)));
+  const isMob = (g: GymEx) => g.pattern === "mobil";
+  const isErg = (g: GymEx) => g.pattern === "kondition" && g.unit === "m" && CARDIO.includes(g.equip[0]);
+  const mobItem = (g: GymEx): TimedItem => {
+    const side = !!MOB[g.id]?.side;
+    const exIds = side ? [g.id, g.id] : [g.id];
+    return { kind: "timed", title: getName(g), exIds, workSec: 40, restSec: 10, rounds: exIds.length * 2, phase: "main", mob: true,
+      list: [side ? `${getName(g)} (${t("je Seite")})` : getName(g)], note: t("Ruhig atmen und in jeder Position kurz verweilen – nur so weit, wie es angenehm zieht.") };
+  };
+  const ergItem = (g: GymEx): TimedItem => {
+    const fit = o.goal === "fitness";
+    return { kind: "timed", title: getName(g), exIds: [g.id], workSec: fit ? 40 : 60, restSec: fit ? 20 : 60, rounds: fit ? 6 : 4, phase: "main",
+      note: fit ? t("40 s zügig, 20 s locker – Tempo halten, Technik vor Tempo.") : t("1 Minute zügig, 1 Minute locker – gleichmäßig, nicht ausbrennen.") };
+  };
+  const setsItem = (g: GymEx): SetsItem => {
+    const isM = g.unit === "m", isS = g.unit === "sek";
+    const lo = isM ? (g.pattern === "tragen" ? 50 : g.equip[0] === "schlitten" ? 20 : 200) : isS ? 30 : p.lo;
+    const hi = isM ? (g.pattern === "tragen" ? 80 : g.equip[0] === "schlitten" ? 30 : 300) : isS ? 45 : p.hi;
+    const sug = suggestKg(g, lo, hi, rir, i.sessions);
+    const n = g.compound ? p.setsC : p.setsI;
+    return { kind: "sets", exId: g.id, sets: Array.from({ length: n }, () => ({ kg: sug.kg, reps: null, rir: null })), lo, hi, rir,
+      rest: g.compound ? p.restC : p.restI, note: sug.note, suggestKg: sug.kg };
+  };
+  if (o.format === "zirkel") {
+    const st = exs.filter((g) => !isMob(g));
+    if (st.length) {
+      const per = i.intensity === "locker" ? [30, 30] : i.intensity === "normal" ? [40, 20] : [45, 15];
+      const passes = o.goal === "kraft" ? 3 : st.length <= 4 ? 4 : 3;
+      items.push({ kind: "timed", title: t("Eigener Zirkel"), exIds: st.map((g) => g.id), workSec: per[0], restSec: per[1], rounds: st.length * passes, phase: "main",
+        note: t("{w} s Übung, {p} s Wechsel – alle Stationen der Reihe nach, {n} Runden. Gewicht so wählen, dass die Technik sauber bleibt.", { w: per[0], p: per[1], n: passes }),
+        list: st.map((g) => getName(g)) });
+    }
+    exs.filter(isMob).forEach((g) => items.push(mobItem(g)));
+  } else {
+    exs.forEach((g) => items.push(isMob(g) ? mobItem(g) : isErg(g) ? ergItem(g) : setsItem(g)));
+    if (o.format === "supersatz") {
+      const sets = items.filter((x): x is SetsItem => x.kind === "sets");
+      for (let k = 0; k + 1 < sets.length; k += 2) {
+        const g = String.fromCharCode(65 + k / 2);
+        sets[k].group = `${g}1`; sets[k + 1].group = `${g}2`;
+        sets[k].rest = 20; sets[k + 1].rest = Math.max(60, Math.round(sets[k + 1].rest * 0.8));
+      }
+    }
+  }
+  if (o.frame) items.push(cooldown());
+  const minutes = Math.max(5, Math.round(items.reduce((a, x) => a + estItem(x), 0) / 60));
+  const fmtText = o.format === "zirkel" ? t("als Zirkel") : o.format === "supersatz" ? t("als Supersätze") : t("Satz für Satz");
+  /* Titel nach den Hauptmuskeln der Auswahl – so bleiben mehrere eigene Favoriten unterscheidbar */
+  const cnt = new Map<Muscle, number>();
+  exs.forEach((g) => { const m = g.muscles[0]; if (m && m !== "ausdauer") cnt.set(m, (cnt.get(m) ?? 0) + 1); });
+  const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([m]) => MUSCLE_LABEL[m][getLang() === "en" ? 1 : 0]);
+  return {
+    id: `W-${Date.now().toString(36)}`, title: top.length ? `${t("Eigenes Workout")} · ${top.join(" & ")}` : t("Eigenes Workout"), goal: o.goal, focus: "ganz", minutes, intensity: i.intensity, items, variant: "eigen",
+    why: [t("Deine Auswahl aus der Bibliothek – {n} Übungen in deiner Reihenfolge, {f}.", { n: exs.length, f: fmtText }),
+      o.format === "zirkel" ? t("Zirkel: kurze Wechsel halten den Puls oben – gut für Kraftausdauer.") : t("{goal}: {lo}–{hi} Wiederholungen, Gewichtsvorschlag aus deinem Verlauf.", { goal: t(GOAL_LABEL[o.goal]), lo: p.lo, hi: p.hi })],
+  };
 }

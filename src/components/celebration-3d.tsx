@@ -10,6 +10,7 @@ import { prefersReduced } from "@/lib/motion";
 import { calmFx } from "@/lib/device";
 import { DUR, EASE_OUT_CSS, haptic } from "@/lib/motion-tokens";
 import { ModalShortcutBoundary, useAppShortcut, useModalShortcutScope } from "@/components/shortcut-provider";
+import { useBackClose } from "@/lib/back-close";
 import { applyPose, buildRig, lerpPose, type Pose } from "@/components/mannequin/rig";
 import { basePose, CHEER_CLIP, fullKeys } from "@/components/mannequin/clips";
 import { figLook } from "@/lib/figure";
@@ -252,5 +253,6 @@ const SKIP_KEYS = ["escape", "enter", "space", "backspace", "arrowleft", "arrowr
 function SkipKeys({ onSkip }: { onSkip: () => void }) {
   const scope = useModalShortcutScope();
   useAppShortcut(SKIP_KEYS, onSkip, { scope, preventDefault: true, description: t("Weiter") });
+  useBackClose(true, onSkip);
   return null;
 }

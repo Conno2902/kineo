@@ -11,6 +11,7 @@ import { UI_EN_P4 } from "./ui-en-p4";
 import { UI_EN_WEB } from "./ui-en-web";
 import { UI_EN_R38 } from "./ui-en-r38";
 import { UI_EN_W4 } from "./ui-en-w4";
+import { UI_EN_W5 } from "./ui-en-w5";
 // Englische UI-Texte. Schlüssel = deutscher Quelltext.
 export const UI_EN: Record<string, string> = {
   ", diese Woche bewegt": ", moved this week",
@@ -3414,4 +3415,5 @@ export const UI_EN: Record<string, string> = {
   ...UI_EN_OFFEN,
   ...UI_EN_R38,
   ...UI_EN_W4,
+  ...UI_EN_W5,
 };

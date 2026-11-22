@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 import { t } from "@/i18n"
 import { Button } from "@/components/ui/button"
+import { BackCloser } from "@/components/back-closer"
 
 function Dialog({
   ...props
@@ -55,6 +56,7 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const backRef = React.useRef<HTMLButtonElement>(null)
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -72,6 +74,9 @@ function DialogContent({
         }}
       >
         {children}
+        {/* Android-Zurück schließt das Fenster (unsichtbarer Schließen-Knopf, nur solange offen) */}
+        <DialogPrimitive.Close ref={backRef} hidden tabIndex={-1} aria-hidden="true" data-back-close="" />
+        <BackCloser target={backRef} />
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"

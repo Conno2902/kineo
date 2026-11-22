@@ -79,8 +79,13 @@ function RecCard({ r, onAction, open, onToggle }: { r: CoachRec; onAction: (a: C
   );
 }
 
-export function CoachView({ res, gym, onAction, onSlot }: { res: CoachResult; gym: GymStore; onAction: (a: CoachAction) => void; onSlot: (s: PlanSlot) => void }) {
+/** Coach im Plan: Kapitel „Woche“ (Review, Wochenplan, Empfehlungen) bzw. „Rückblick“ (umgesetzte Empfehlungen, Grundlagen). */
+export function CoachView({ res, gym, onAction, onSlot, show = "alle" }: { res: CoachResult; gym: GymStore; onAction: (a: CoachAction) => void; onSlot: (s: PlanSlot) => void; show?: "alle" | "woche" | "rueckblick" }) {
   const [open, setOpen] = useState<string | null>(res.recs[0]?.id ?? null);
+  const week = show !== "rueckblick", back = show !== "woche";
+  /* Die drei wichtigsten Empfehlungen zuerst – der Rest auf Wunsch (hält das Kapitel „Woche“ kurz) */
+  const [allRecs, setAllRecs] = useState(false);
+  const recs = allRecs ? res.recs : res.recs.slice(0, 3);
   const review = coachReview(gym.coachLog, gym);
   const tw = res.thisWeek, lw = res.lastWeek;
   const stats: { label: string; v: string; d: number | null }[] = [
@@ -91,6 +96,7 @@ export function CoachView({ res, gym, onAction, onSlot }: { res: CoachResult; gy
   ];
   return (
     <div className="space-y-4">
+      {week && <>
       {/* Wochen-Review */}
       <div className="mv-glow-card relative overflow-hidden rounded-3xl border border-line bg-glass p-5 md:p-6">
         <span className="pointer-events-none absolute -right-16 -top-16 size-56 rounded-full bg-primary opacity-20 blur-3xl" aria-hidden="true" />
@@ -138,10 +144,20 @@ export function CoachView({ res, gym, onAction, onSlot }: { res: CoachResult; gy
         <Eyebrow>{t("Empfehlungen")}</Eyebrow>
         <p className="mb-3 mt-1 text-xs text-foreground/70">{t("Was, wann, warum und wie – tippe eine Empfehlung an.")}</p>
         {res.recs.length ? (
-          <ul className="space-y-2">{res.recs.map((r) => <RecCard key={r.id} r={r} onAction={onAction} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />)}</ul>
+          <>
+            <ul className="space-y-2">{recs.map((r) => <RecCard key={r.id} r={r} onAction={onAction} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />)}</ul>
+            {res.recs.length > 3 && (
+              <Button variant="ghost" className="mt-2 h-11 w-full rounded-xl border border-line" aria-expanded={allRecs} onClick={() => setAllRecs((v) => !v)}>
+                <ChevronDown className={cn("transition-transform", allRecs && "rotate-180")} aria-hidden="true" />
+                {allRecs ? t("Weniger zeigen") : t("Alle {n} Empfehlungen zeigen", { n: res.recs.length })}
+              </Button>
+            )}
+          </>
         ) : <p className="rounded-xl border border-line bg-sunken px-3 py-3 text-sm">{t("Alles im grünen Bereich – zieh deinen Plan durch.")}</p>}
       </Panel>
+      </>}
 
+      {back && <>
       {/* Rückblick */}
       <Panel className="p-4 md:p-5">
         <div className="flex items-baseline justify-between gap-2">
@@ -167,6 +183,7 @@ export function CoachView({ res, gym, onAction, onSlot }: { res: CoachResult; gy
         ) : <p className="mt-2 text-sm text-foreground/75">{t("Ab nächster Woche siehst du hier, welche Empfehlungen du umgesetzt hast – und ob deine Werte danach gestiegen sind.")}</p>}
       </Panel>
       <p className="text-xs text-foreground/60">{t("Grundlagen: Schoenfeld 2017 (10–20 Sätze je Muskel und Woche), ACSM (Häufigkeit, Beweglichkeit, Tests), Bell 2023 (Deload), WHO 2020 (Ausdauer), Vispute 2011 (kein punktuelles Fettverbrennen). Fachlicher Entwurf, keine medizinische Beratung.")}</p>
+      </>}
     </div>
   );
 }

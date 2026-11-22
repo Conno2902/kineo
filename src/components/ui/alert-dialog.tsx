@@ -3,6 +3,7 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { BackCancel } from "@/components/back-closer"
 
 function AlertDialog({
   ...props
@@ -45,6 +46,7 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
@@ -60,7 +62,11 @@ function AlertDialogContent({
           className
         )}
         {...props}
-      />
+      >
+        {children}
+        {/* Android-Zurück wirkt wie „Abbrechen“ (nur solange offen) */}
+        <BackCancel container='[data-slot="alert-dialog-content"]' cancel='[data-slot="alert-dialog-cancel"]' />
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }

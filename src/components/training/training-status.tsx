@@ -1,6 +1,6 @@
 // Kompakter Trainingsstatus für „Heute“: Erholung je Muskel, Block-Phase, nächster Studio-Termin, Trainingswoche.
 import { ChevronRight, Dumbbell } from "lucide-react";
-import { t, getLang, locale } from "@/i18n";
+import { t, tn, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { MUSCLE_LABEL, type Muscle } from "@/data/gym";
 import { recentMuscles, type GymSession } from "@/lib/gym-gen";
@@ -8,7 +8,8 @@ import { blockPhase, gymWeek, nextGymEvent, type Block } from "@/lib/gym-plan";
 
 const SHOW: Muscle[] = ["brust", "ruecken", "schultern", "quadrizeps", "beinbeuger", "gesaess", "rumpf"];
 
-export function TrainingStatus({ sessions, block, events, onOpen }: { sessions: GymSession[]; block?: Block; events?: Record<string, string>; onOpen: () => void }) {
+export function TrainingStatus({ sessions, block, events, onOpen, bare }: { sessions: GymSession[]; block?: Block; events?: Record<string, string>; onOpen: () => void;
+  /** In einer aufklappbaren Karte: ohne eigenen Rahmen und ohne Kopfzeile (die zeigt die Karte) */ bare?: boolean }) {
   const tired = recentMuscles(sessions, 48);
   const ph = blockPhase(block);
   const wk = gymWeek(sessions);
@@ -16,13 +17,14 @@ export function TrainingStatus({ sessions, block, events, onOpen }: { sessions: 
   if (!sessions.length && !block && !next) return null;
   const lbl = (m: Muscle) => MUSCLE_LABEL[m][getLang() === "en" ? 1 : 0];
   return (
-    <button type="button" onClick={onOpen} data-tour="gym-status"
-      className="mv-train mv-press group flex w-full flex-wrap items-center gap-x-5 gap-y-3 rounded-3xl border border-line bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring md:p-5">
-      <span className="flex min-w-0 items-center gap-3">
+    <button type="button" onClick={onOpen} data-tour={bare ? undefined : "gym-status"}
+      className={cn("mv-train mv-press group flex w-full flex-wrap items-center gap-x-5 gap-y-3 text-left focus-visible:outline-2 focus-visible:outline-ring",
+        bare ? "rounded-2xl p-1" : "rounded-3xl border border-line bg-glass p-4 md:p-5")}>
+      <span className={cn("flex min-w-0 items-center gap-3", bare && "hidden")}>
         <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary" aria-hidden="true"><Dumbbell className="size-5" /></span>
         <span className="min-w-0">
           <span className="block text-xs uppercase tracking-wider text-foreground/65">{t("Training")}</span>
-          <span className="block font-semibold">{t("{n} Workouts · {s} Sätze diese Woche", { n: wk.count, s: wk.sets })}</span>
+          <span className="block font-semibold">{tn(wk.count, "{n} Workout · {s} Sätze diese Woche", "{n} Workouts · {s} Sätze diese Woche", { s: wk.sets })}</span>
         </span>
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-label={t("Erholung je Muskelgruppe")}>

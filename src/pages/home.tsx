@@ -1,7 +1,7 @@
 import { Activity as KeepAlive, lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HScroll } from "@/components/hscroll";
 import { ChapterPanel, ChapterTabs } from "@/components/chapter-tabs";
-import { useChapter } from "@/lib/chapter";
+import { openChapter, useChapter } from "@/lib/chapter";
 import type React from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
+import { useBackClose, useBackToStart } from "@/lib/back-close";
 import type { View as CamView } from "@/components/mannequin/mannequin-3d";
 import { clipInfo } from "@/components/mannequin/clips";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
@@ -64,7 +65,7 @@ import { tempoBegin, tempoEnd, tempoRep, useTempoPrefs } from "@/lib/tempo";
 import { WakeChip } from "@/components/wake-chip";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { requestStudio, type StudioRequest } from "@/lib/assistant-bridge";
-import { Briefcase, CalendarDays, Check, History, LineChart, Mountain, type LucideIcon } from "lucide-react";
+import { Briefcase, CalendarDays, Check, History, LineChart, Mountain, Plus, type LucideIcon } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
 /** Nachladen mit Wiederholung: Im Studio bricht der Empfang oft kurz weg – dann einfach erneut versuchen, sobald wieder Netz da ist. */
@@ -85,7 +86,7 @@ const AssistantPanel = lazy(() => retryImport(() => import("@/components/assista
 const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d").catch(() => undefined); void import("@/components/training/training-tab").catch(() => undefined); void import("@/components/training/studio-settings").catch(() => undefined); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
 import { TrainingStatus } from "@/components/training/training-status";
-import { afterGymBreak, gymWeek } from "@/lib/gym-plan";
+import { afterGymBreak, gymWeek, nextGymEvent } from "@/lib/gym-plan";
 import { weekPlan } from "@/lib/week-plan";
 import { TARGET as STUDIO_TARGET } from "@/lib/gym-coach";
 import { WeekBoard } from "@/components/week-board";
@@ -795,6 +796,8 @@ function Player({
   useAppShortcut("t", () => replace(false), { scope, description: tr("Tauschen") });
   useAppShortcut("b", complain, { scope, description: tr("Beschwerde") });
   useAppShortcut("escape", () => onFinish(r, false), { scope, description: tr("Beenden"), enabled: !complaintOpen });
+  /* Android-Zurück beendet die Pause wie „Beenden“ (ein offenes Beschwerde-Fenster schließt sich zuerst) */
+  useBackClose(true, () => onFinish(r, false));
   useAppShortcut("s", () => setStill((v) => !v), { scope, description: tr("Standbild") });
   useAppShortcut("v", () => toggleVoice(!voiceOn), { scope, description: tr("Sprachansage an/aus") });
   useAppShortcut("m", () => toggleSound(!soundOn), { scope, description: tr("Töne an/aus") });
@@ -1069,6 +1072,8 @@ function Feedback({ routine, completed, complaint, day, onSave, onAgain }: {
   const pay = (eff: Entry["effect"] | "" = effect): Partial<Entry> => ({ fit: fit || undefined, intensity: intensity || undefined, effect: eff || undefined, complaint: !!complaint, completed });
   /* Ein Tipp genügt: Gefühl antippen speichert und schließt – außer „Mehr Rückmeldung“ ist offen */
   const pick = (v: NonNullable<Entry["effect"]>) => { setEffect(v); if (!more) window.setTimeout(() => onSave(pay(v), less), prefersReduced() ? 0 : 260); };
+  /* Android-Zurück: wie „Fertig“ – die Pause ist längst gespeichert, das Gefühl bleibt optional */
+  useBackClose(true, () => onSave(pay(), less));
   const FEELS: { v: NonNullable<Entry["effect"]>; l: string; icon: LucideIcon }[] = [
     { v: "mueder", l: tr("Müder"), icon: Feather }, { v: "gleich", l: tr("Gleich"), icon: Wind }, { v: "frischer", l: tr("Frischer"), icon: Sparkles },
   ];
@@ -1189,9 +1194,10 @@ function sourcesFor(ex: Exercise): string[] {
   return out;
 }
 
-function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel, favorites, onToggleFav, builder, draft, savedCount, onStartDraft, onAdd }: {
+function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel, favorites, onToggleFav, builder, draft, savedCount, onStartDraft, onAdd, onRemove }: {
   input: GenInput; posMode: PosMode; onUnblock: (id: string) => void; initialRegion?: Region | "alle"; initialSel?: string;
   favorites: string[]; onToggleFav: (id: string) => void; builder: ReactNode; draft: string[]; savedCount: number; onStartDraft: () => void; onAdd: (id: string) => void;
+  /** Plus im Bild: Übung aus der eigenen Pause nehmen (alle Vorkommen) */ onRemove: (id: string) => void;
 }) {
   /* Gleiches Muster wie die Studio-Bibliothek: Suche + eine wischbare Zeile Körperbereiche + Filter-Blatt,
      Karten mit Bild (12 auf einmal), Details als großes Fenster. Eigene Pause wie ein Korb unten am Rand. */
@@ -1265,13 +1271,13 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
           const blocked = !!why;
           const thumb = officeThumb(e.id);
           return (
-            <li key={e.id}>
+            <li key={e.id} className="relative">
               <button type="button" aria-haspopup="dialog" onClick={() => setSel(e.id)}
                 className="mv-press mv-glow-card flex h-full w-full flex-col overflow-hidden rounded-2xl border border-line bg-glass text-left focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="relative block aspect-[4/3] w-full overflow-hidden bg-sunken">
                   {thumb ? <img src={thumb} alt="" loading="lazy" decoding="async" className={cn("size-full object-cover", blocked && "opacity-40 grayscale")} />
                     : <span className="grid size-full place-items-center text-foreground/40" aria-hidden="true"><BookOpen className="size-8" /></span>}
-                  {!officePhoto(e.id) && <span className="absolute right-1.5 top-1.5 rounded bg-black/60 px-1 text-[10px] font-bold leading-tight text-white/90" aria-hidden="true">3D</span>}
+                  {!officePhoto(e.id) && <span className="absolute bottom-1.5 right-1.5 rounded bg-black/60 px-1 text-[10px] font-bold leading-tight text-white/90" aria-hidden="true">3D</span>}
                   <span className="absolute left-1.5 top-1.5 flex gap-1" aria-hidden="true">
                     {favorites.includes(e.id) && <span className="grid size-6 place-items-center rounded-full bg-black/55"><Heart className="size-3.5 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" /></span>}
                     {e.discreet && <span className="grid size-6 place-items-center rounded-full bg-black/55 text-white/90"><Eye className="size-3.5" /></span>}
@@ -1285,6 +1291,18 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                   {e.discreet && <span className="sr-only">{tr("Meeting-tauglich")}</span>}
                 </span>
               </button>
+              {/* Plus im Bild: direkt zur eigenen Pause – wie im Studio; Zahl = Platz in der Abfolge */}
+              {(() => {
+                const pos = draft.indexOf(e.id);
+                return (
+                  <button type="button" onClick={() => { if (pos >= 0) onRemove(e.id); else onAdd(e.id); }} aria-pressed={pos >= 0}
+                    aria-label={pos >= 0 ? tr("{n} aus der eigenen Pause nehmen", { n: exName(e) }) : tr("{n} zur eigenen Pause hinzufügen", { n: exName(e) })}
+                    className={cn("mv-press mv-hit absolute right-1.5 top-1.5 grid size-9 place-items-center rounded-full text-sm font-bold shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-ring",
+                      pos >= 0 ? "bg-primary text-primary-foreground" : "bg-black/60 text-white hover:bg-black/75")}>
+                    {pos >= 0 ? <span className="tabular-nums">{pos + 1}</span> : <Plus className="size-4.5" aria-hidden="true" />}
+                  </button>
+                );
+              })()}
             </li>
           );
         })}
@@ -1410,7 +1428,14 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
 
 /* ───────────── Hauptansicht ───────────── */
 
+/** Android-Zurück auf einem anderen Reiter: zurück zum Start des Bereichs (nur wenn kein Fenster offen ist). */
+function BackToStart({ enabled, onHome }: { enabled: boolean; onHome: () => void }) {
+  useBackToStart(enabled, onHome);
+  return null;
+}
+
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
+type HeuteCard = "qs" | "own" | "pr" | "ts";
 type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise }; at: string };
 /** Tageszeit für den Himmel im Heldenbereich. */
 const dayPart = (h: number) => (h >= 5 && h < 11 ? "morgen" : h >= 11 && h < 17 ? "tag" : h >= 17 && h < 21 ? "abend" : "nacht");
@@ -1565,9 +1590,17 @@ export function HomePage() {
   /** Zähler: erneutes Öffnen derselben Übung (Befehlspalette, Assistent) öffnet die Details wieder. */
   const [libNonce, setLibNonce] = useState(0);
   const [tuneOpen, setTuneOpen] = useState(false);
-  const [buildOpen, setBuildOpenState] = useState(() => { try { return localStorage.getItem("kineo:bueroBuild") === "1"; } catch { return false; } });
-  const setBuildOpen = (f: (v: boolean) => boolean) => setBuildOpenState((v) => { const n = f(v); try { localStorage.setItem("kineo:bueroBuild", n ? "1" : "0"); } catch { /* voll */ } return n; });
-  const [progOpen, setProgOpen] = useState(false);
+  /* „Heute“ unter der Hauptkarte: Schnellstart, Eigene Pause, Programme als aufklappbare Karten – immer nur eine offen, gemerkt */
+  const [heuteOpen, setHeuteOpenState] = useState<HeuteCard | null>(() => {
+    try {
+      const v = localStorage.getItem("kineo:heuteOpen");
+      if (v === "none") return null;
+      if (v === "qs" || v === "own" || v === "pr" || v === "ts") return v;
+      return localStorage.getItem("kineo:bueroBuild") === "1" ? "own" : "qs";
+    } catch { return "qs"; }
+  });
+  const toggleHeute = (c: HeuteCard) => setHeuteOpenState((v) => { const n = v === c ? null : c; try { localStorage.setItem("kineo:heuteOpen", n ?? "none"); } catch { /* voll */ } return n; });
+  const buildOpen = heuteOpen === "own", progOpen = heuteOpen === "pr", qsOpen = heuteOpen === "qs";
   /* Profil: aufklappbare Abschnitte (gemerkt). „Über dich“ ist anfangs offen, solange Angaben fehlen. */
   const [profOpen, setProfOpenState] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem("kineo:profOpen") ?? "null"); if (Array.isArray(v)) return v as string[]; } catch { /* leer */ }
@@ -2293,7 +2326,7 @@ export function HomePage() {
   };
   const onAssistant = (a: { run: string; payload: unknown }) => {
     const p = (a.payload ?? {}) as { area?: "buero" | "studio"; routine?: Routine; workout?: Extract<StudioRequest, { kind: "workout" }>["workout"]; id?: string; ids?: string[];
-      to?: string; key?: string; value?: string | number | boolean; minutes?: number; focus?: Region; discreet?: boolean; exerciseId?: string; unblock?: boolean; forget?: boolean };
+      to?: string; chapter?: string; key?: string; value?: string | number | boolean; minutes?: number; focus?: Region; discreet?: boolean; exerciseId?: string; unblock?: boolean; forget?: boolean };
     if (a.run === "setting") { if (p.key != null && p.value != null) applySetting(p.key, p.value); return; }
     if (a.run === "remember") {
       const ids = [...(p.ids ?? []), ...(p.exerciseId ? [p.exerciseId] : [])].filter((x) => EXERCISES.some((e) => e.id === x));
@@ -2304,7 +2337,7 @@ export function HomePage() {
     if ((a.run === "startPlan" || a.run === "startLast") && p.routine) setView({ kind: "player", custom: p.routine });
     else if ((a.run === "startPlan" || a.run === "startLast") && p.workout) { go("tr-start"); requestStudio({ kind: "workout", workout: p.workout }); }
     else if (a.run === "quickStart") startNow(p.minutes ?? 3, { focus: p.focus, discreet: p.discreet });
-    else if (a.run === "navigate" && p.to) go(p.to as NavId);
+    else if (a.run === "navigate" && p.to) { go(p.to as NavId); if (p.chapter) { const [n, id] = p.chapter.split(":"); if (n && id) openChapter(n, id); } }
     else if (a.run === "mode" && (p.area === "buero" || p.area === "studio")) switchMode(p.area);
     else if (a.run === "openExercise" && p.id) { if (p.area === "studio") go("tr-uebungen"); else { setLibRegion("alle"); setLibSel(p.id); setLibNonce((n) => n + 1); setTab("uebungen"); } }
     else if (a.run === "openBuilder") { if (p.area === "studio") { go("tr-start"); requestStudio({ kind: "builder" }); } else { if (p.ids?.length) setDraft(p.ids); setTab("uebungen"); } }
@@ -2422,6 +2455,8 @@ export function HomePage() {
           <WebCareBanner syncOn={sync.on} needLogin={sync.needLogin} onConnect={() => setConnectOpen(true)} onBackup={() => saveBackup(store)}
             items={store.history.length + (store.gym?.sessions.length ?? 0) + (store.gym?.tests?.length ?? 0) + (store.gym?.body?.length ?? 0)} />
         )}
+        {/* Android-Zurück auf einem anderen Reiter führt zum Start des Bereichs – erst dort verlässt „Zurück“ die App */}
+        <BackToStart enabled={!splash && navTab !== (mode === "studio" ? "tr-start" : "heute")} onHome={() => go(mode === "studio" ? "tr-start" : "heute")} />
         <div key={tab} className="mv-enter">
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
@@ -2567,31 +2602,41 @@ export function HomePage() {
                 : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
             </div>
           </section>}
-          <section aria-labelledby="qs-h">
-            <div className="mb-3 flex items-end justify-between gap-3">
-              <h2 id="qs-h" className="mv-section-title">{tr("Schnellstart")}</h2>
-              <span className="text-xs text-foreground/75">{tr("Ein Klick, sofort los")}</span>
-            </div>
+          <section aria-labelledby="qs-h" className="rounded-3xl border border-line bg-glass">
+            <h2 id="qs-h" className="m-0">
+              <button type="button" aria-expanded={qsOpen} aria-controls="qs-body" onClick={() => toggleHeute("qs")}
+                className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#ff7a3d]/15 text-[#ff7a3d]" aria-hidden="true"><Zap className="size-4" /></span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{tr("Schnellstart")}</span>
+                    <span className="block truncate text-xs font-normal text-foreground/75">{[tn(PRESETS.length, "{n} fertige Pause", "{n} fertige Pausen"), store.customRoutines.length ? tn(store.customRoutines.length, "{n} eigene", "{n} eigene") : "", tr("Ein Tipp, sofort los")].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </span>
+                <ChevronDown className={cn("size-5 shrink-0 transition-transform", qsOpen && "rotate-180")} aria-hidden="true" />
+              </button>
+            </h2>
+            {qsOpen && <div id="qs-body" className="mv-chapter-in border-t border-line p-3 md:p-4">
             <HScroll as="ul" className="-mx-1 gap-3 px-1 pb-2">
               {PRESETS.map((pr) => (
-                <li key={pr.id} className="w-[200px] shrink-0">
+                <li key={pr.id} className="w-[176px] shrink-0">
                   <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
                     onClick={() => setView({ kind: "player", custom: generate({ ...input, minutes: pr.minutes, focus: pr.focus, energy: pr.energy, posMode: pr.posMode ?? input.posMode, discreet: pr.discreet, goal: pr.goal, seed: Math.floor(Math.random() * 1e6),
                       ...(pr.goal === "power" ? { intensity: 3 as const, experience: Math.min(3, input.experience + 1) as 1 | 2 | 3 } : {}) }) })}
-                    className="mv-tilt mv-glow-card group relative flex h-full w-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                    className="mv-tilt mv-glow-card group relative flex h-full w-full flex-col gap-1.5 overflow-hidden rounded-2xl border border-line bg-glass p-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
                     <span className="absolute -right-6 -top-6 size-20 rounded-full opacity-40 blur-2xl transition-opacity group-hover:opacity-80" style={{ background: pr.glow }} aria-hidden="true" />
                     <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: pr.glow }} aria-hidden="true"><pr.icon className="size-5" /></span>
                     <span className="font-semibold leading-tight">{tr(pr.title)}</span>
-                    <span className="text-xs text-foreground/80">{tr(pr.desc)}</span>
+                    <span className="line-clamp-2 text-xs text-foreground/80">{tr(pr.desc)}</span>
                     <span className="mt-auto text-xs font-medium tabular-nums text-primary">{pr.minutes} {tr("Min")} · {regionLabel(pr.focus)}</span>
                   </button>
                 </li>
               ))}
               {store.customRoutines.map((cr) => (
-                <li key={cr.id} className="w-[200px] shrink-0">
+                <li key={cr.id} className="w-[176px] shrink-0">
                   <button type="button" disabled={blockedToday} onMouseMove={tilt} onMouseLeave={untilt}
                     onClick={() => setView({ kind: "player", custom: buildCustomRoutine(cr.ids, posMode) })}
-                    className="mv-tilt mv-glow-card relative flex h-full w-full flex-col gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                    className="mv-tilt mv-glow-card relative flex h-full w-full flex-col gap-1.5 rounded-2xl border border-[var(--mv-accent2)]/40 bg-glass p-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
                     <span className="grid size-10 place-items-center rounded-xl bg-[var(--mv-accent2)]/20 text-[var(--mv-accent2)]" aria-hidden="true"><Heart className="size-5" /></span>
                     <span className="font-semibold leading-tight">{cr.name}</span>
                     <span className="text-xs text-foreground/80">{tr("Eigene Pause")} · {tn(cr.ids.length, "{n} Übung", "{n} Übungen")}</span>
@@ -2600,10 +2645,11 @@ export function HomePage() {
                 </li>
               ))}
             </HScroll>
+            </div>}
           </section>
           <section aria-labelledby="own-h" className="rounded-3xl border border-line bg-glass">
             <h2 id="own-h" className="m-0">
-              <button type="button" aria-expanded={buildOpen} aria-controls="own-body" onClick={() => setBuildOpen((v) => !v)}
+              <button type="button" aria-expanded={buildOpen} aria-controls="own-body" onClick={() => toggleHeute("own")}
                 className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><SlidersHorizontal className="size-4" /></span>
@@ -2733,11 +2779,10 @@ export function HomePage() {
           </div>
             </div>}
           </section>
-          <TrainingStatus sessions={store.gym?.sessions ?? []} block={store.gym?.block} events={store.gym?.events} onOpen={() => go("tr-start")} />
           {!activeProg && (
             <section aria-labelledby="pr-h" className="rounded-3xl border border-line bg-glass">
               <h2 id="pr-h" className="m-0">
-                <button type="button" aria-expanded={progOpen} aria-controls="pr-body" onClick={() => setProgOpen((v) => !v)}
+                <button type="button" aria-expanded={progOpen} aria-controls="pr-body" onClick={() => toggleHeute("pr")}
                   className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="flex min-w-0 items-center gap-3">
                     <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-accent2)]/15 text-[var(--mv-accent2)]" aria-hidden="true"><CalendarClock className="size-4" /></span>
@@ -2770,6 +2815,33 @@ export function HomePage() {
               </div>}
             </section>
           )}
+          {/* Studio-Woche als vierte Karte – Erholung je Muskel, Block, nächstes Workout */}
+          {(() => {
+            const gs = store.gym;
+            if (!gs || (!gs.sessions.length && !gs.block && !nextGymEvent(gs.events))) return null;
+            const wk = gymWeek(gs.sessions);
+            const tsOpen = heuteOpen === "ts";
+            return (
+              <section aria-labelledby="ts-h" data-tour="gym-status" className="rounded-3xl border border-line bg-glass">
+                <h2 id="ts-h" className="m-0">
+                  <button type="button" aria-expanded={tsOpen} aria-controls="ts-body" onClick={() => toggleHeute("ts")}
+                    className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)]/15 text-[var(--mv-studio)]" aria-hidden="true"><Dumbbell className="size-4" /></span>
+                      <span className="min-w-0">
+                        <span className="block font-semibold">{tr("Studio-Woche")}</span>
+                        <span className="block truncate text-xs font-normal text-foreground/75">{tn(wk.count, "{n} Workout · {s} Sätze diese Woche", "{n} Workouts · {s} Sätze diese Woche", { s: wk.sets })}</span>
+                      </span>
+                    </span>
+                    <ChevronDown className={cn("size-5 shrink-0 transition-transform", tsOpen && "rotate-180")} aria-hidden="true" />
+                  </button>
+                </h2>
+                {tsOpen && <div id="ts-body" className="mv-chapter-in border-t border-line p-3 md:p-4">
+                  <TrainingStatus bare sessions={gs.sessions} block={gs.block} events={gs.events} onOpen={() => go("tr-start")} />
+                </div>}
+              </section>
+            );
+          })()}
           </div>
         </KeepAlive>
         )}
@@ -2777,7 +2849,8 @@ export function HomePage() {
         {seen.includes("uebungen") && <KeepAlive mode={tab === "uebungen" ? "visible" : "hidden"}><Library key={`${libRegion}-${libSel}-${libNonce}`} initialRegion={libRegion} initialSel={libSel} input={input}
           draft={draft} savedCount={store.customRoutines.length} onStartDraft={() => { if (draft.length) setView({ kind: "player", custom: buildCustomRoutine(draft, posMode) }); }}
           favorites={store.favorites} onToggleFav={(id) => setStore((s) => ({ ...s, favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id] }))}
-          onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Pause hinzugefügt")); }}
+          onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Pause hinzugefügt"), { duration: 1600 }); }}
+          onRemove={(id) => { setDraft((d) => d.filter((x) => x !== id)); toast(tr("Aus der Pause genommen"), { duration: 1600 }); }}
           builder={<RoutineBuilder draft={draft} setDraft={setDraft} saved={store.customRoutines} posMode={posMode}
             onSave={(name, ids) => { setStore((s) => ({ ...s, customRoutines: [...s.customRoutines, { id: `cr-${Date.now()}`, name, ids }] })); toast.success(tr("„{name}“ gespeichert – auch unter Heute › Schnellstart", { name })); }}
             onDelete={(id) => setStore((s) => ({ ...s, customRoutines: s.customRoutines.filter((r) => r.id !== id) }))}

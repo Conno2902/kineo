@@ -37,7 +37,7 @@ export const BRAIN_START: BrainState = { turn: 0, misses: 0, hintsShown: [] };
 export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate" | "setting" | "mode" | "quickStart" | "startLast" | "remember" | "openPanel";
 export interface BrainAction { label: string; run: BrainRun; payload: unknown }
 export type NavTarget = "heute" | "uebungen" | "planen" | "fortschritt" | "profil" | "tr-start" | "tr-coach" | "tr-uebungen" | "tr-verlauf";
-export interface NavPayload { to: NavTarget }
+export interface NavPayload { to: NavTarget; /** Kapitel öffnen, z. B. „pl:gespeichert“ (Plan › Favoriten) */ chapter?: string }
 export type SettingKey = "voice" | "sound" | "captions" | "theme" | "lang" | "effects" | "weeklyGoal" | "reminders" | "music" | "talk" | "haptics" | "wake";
 export interface SettingPayload { key: SettingKey; value: string | number | boolean }
 export interface ModePayload { area: Area }
@@ -1032,6 +1032,24 @@ const NAV: { b: NavTarget; s: NavTarget; rx: RegExp }[] = [
   { b: "profil", s: "profil", rx: R("profil|einstellungen|settings|profile|konto|account|praeferenzen|preferences") },
   { b: "heute", s: "tr-start", rx: R("heute|startseite|home|today|uebersicht|overview|dashboard|start|training") },
 ];
+/* Kapitel als Sprungziel (Welle 5): Favoriten, Trainingsblock, Studio-Termine, Muskel-Explorer, Übungen selbst auswählen */
+interface NavChapter { to: NavTarget; ch: string; name: string; rx: RegExp; studioOnly?: boolean }
+const NAV_CH: NavChapter[] = [
+  { to: "tr-coach", ch: "pl:gespeichert", name: "Favoriten", rx: R("favoriten|lieblingsworkouts?|gespeicherte(?:n)? workouts?|meine workouts|saved workouts?|favou?rite workouts?|favou?rites"), studioOnly: true },
+  { to: "tr-coach", ch: "pl:block", name: "Trainingsblock", rx: R("trainingsblock\\w*|training ?block|periodisierung|periodi[sz]ation|block planen|plan a block") },
+  { to: "tr-coach", ch: "pl:termine", name: "Studio-Termine", rx: R("studio ?termine?|trainingstermine?|workout ?termine?|gym schedule|training schedule") },
+  { to: "tr-uebungen", ch: "su:muskeln", name: "Muskel-Explorer", rx: R("muskel ?explorer|muskelkarte|muscle (?:map|explorer)") },
+  { to: "tr-uebungen", ch: "su:bibliothek", name: "Studio-Bibliothek", rx: R("uebungen (?:selbst |einzeln )?(?:aus)?waehlen|workout selbst zusammenstellen|eigenes workout aus (?:der bibliothek|uebungen)|pick (?:my own )?exercises|build my own workout") },
+];
+function navChapter(s: Sig): NavChapter | undefined {
+  for (const x of NAV_CH) {
+    if (!x.rx.test(s.n)) continue;
+    if (x.studioOnly && s.ctx.mode !== "studio" && !/\b(workouts?|studio|gym)\b/.test(s.n)) continue;
+    return x;
+  }
+  return undefined;
+}
+
 const navLabel = (to: NavTarget) => {
   switch (to) {
     case "heute": return t("Öffne Heute");
@@ -1047,6 +1065,8 @@ const navLabel = (to: NavTarget) => {
 };
 
 function navTarget(s: Sig): NavTarget | undefined {
+  const c = navChapter(s);
+  if (c) return c.to;
   const n = s.n;
   const studio = /\b(studio|gym|training\w*)\b/.test(n) ? true : /\b(buero|office)\b/.test(n) ? false : s.ctx.mode === "studio";
   for (const x of NAV) if (x.rx.test(n)) return /\btraining\b/.test(n) && x.b === "heute" ? "tr-start" : studio ? x.s : x.b;
@@ -1057,6 +1077,16 @@ function detNavigate(s: Sig): Cand[] {
   const to = navTarget(s);
   if (!to) return [];
   const verb = RXB.navVerb.test(s.n);
+  const ch = navChapter(s);
+  if (ch) {
+    /* „Zeig meine Favoriten“, „Muskelkarte“ – aber „Was ist ein Trainingsblock?“ bleibt eine Wissensfrage */
+    /* „Übungen selbst auswählen“ ist eindeutig (selbst wählen statt planen lassen), „Block planen“ fast */
+    const own = ch.ch === "su:bibliothek", act = /\b(block planen|plan a block)\b/.test(s.n);
+    let sc = own ? 0.97 : verb ? 0.94 : act ? 0.92 : s.tok.length <= 3 ? 0.7 : 0;
+    if (s.q && !/\b(wo|where)\b/.test(s.n)) sc *= 0.5;
+    if (!sc) return [];
+    return [{ intent: "navigate", score: sc, canon: t("Öffne {target}", { target: t(ch.name) }), build: () => navOut(s, ch.to, ch) }];
+  }
   let score = verb ? 0.93 : s.tok.length <= 2 && /\b(einstellungen|settings|profil|profile|bibliothek|library|kalender|calendar|coach)\b/.test(s.n) ? 0.62 : 0;
   if (s.q && !/\b(wo|where)\b/.test(s.n)) score *= 0.5;
   if (RXB.planVerb.test(s.n) && to === "planen" && !/\b(oeffne\w*|zeig\w*|open|show|go to|wechsel\w*)\b/.test(s.n)) score *= 0.4;
@@ -1078,11 +1108,12 @@ function navName(to: NavTarget): string {
   }
 }
 
-function navOut(s: Sig, to: NavTarget): Out {
-  const label = navLabel(to);
-  const text = t("Ich öffne {target}.", { target: navName(to) });
+function navOut(s: Sig, to: NavTarget, ch?: NavChapter): Out {
+  const label = ch ? t("Öffne {target}", { target: t(ch.name) }) : navLabel(to);
+  const text = t("Ich öffne {target}.", { target: ch ? t(ch.name) : navName(to) });
   const chips = to.startsWith("tr-") ? [t("Plane ein Studio-Workout"), t("Was fehlt mir?")] : [t("Was soll ich jetzt machen?"), t("Wie war meine Woche?")];
-  return { reply: mk("navigate", text, s, { confidence: 0.93, auto: { label, run: "navigate", payload: { to } satisfies NavPayload }, chips }) };
+  const payload: NavPayload = ch ? { to, chapter: ch.ch } : { to };
+  return { reply: mk("navigate", text, s, { confidence: 0.93, auto: { label, run: "navigate", payload }, chips }) };
 }
 
 const SET_KEYS: { key: SettingKey; rx: RegExp }[] = [

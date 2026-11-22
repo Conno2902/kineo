@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
+import { useBackClose } from "@/lib/back-close";
 import { BrandMark } from "@/components/brand-logo";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -32,10 +33,10 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
   heute: { title: "Heute", steps: [
     { target: '[data-tour="hero"]', icon: Timer, title: "Sitzzeit und Start", text: "Hier siehst du, wie lange du ohne Bewegung warst. Darunter startest du eine 3-Minuten-Pause oder einen Puls-Snack." },
     { target: '[data-tour="rings"]', icon: Target, title: "Tagesringe", text: "Drei Ringe für Pausen, Puls-Snacks und aktive Minuten. Ringe antippen zeigt, wofür sie stehen." },
-    { target: '[data-tour="gym-status"]', icon: Dumbbell, title: "Training im Blick", text: "Welche Muskeln sich noch erholen, deine Block-Woche und das nächste Studio-Training. Antippen öffnet den Trainingsbereich." },
+    { target: '[data-tour="gym-status"]', icon: Dumbbell, title: "Studio-Woche", text: "Aufklappen zeigt, welche Muskeln sich noch erholen, deine Block-Woche und das nächste Studio-Training. Antippen öffnet den Trainingsbereich." },
     { target: '[data-tour="week-cell"]', icon: Flame, title: "Woche und Serie", text: "Unter den Ringen: Fortschritt zum Wochenziel und wie viele Arbeitstage du in Folge aktiv warst." },
     { target: '[data-tour="gap-cell"]', icon: CalendarClock, title: "Nächste freie Lücke", text: "Aus deinem Outlook-Kalender: der nächste gute Moment für eine Pause. Antippen öffnet den Planer." },
-    { target: 'section[aria-labelledby="qs-h"]', icon: Zap, title: "Schnellstart", text: "Fertige Pausen für typische Situationen – zur Seite wischen für mehr. Eigene Pausen erscheinen hier auch." },
+    { target: 'section[aria-labelledby="qs-h"]', icon: Zap, title: "Schnellstart", text: "Fertige Pausen für typische Situationen – aufklappen und zur Seite wischen. Eigene Pausen erscheinen hier auch. Es ist immer nur eine Karte offen, Kineo merkt sich welche." },
     { target: 'section[aria-labelledby="pr-h"]', icon: Rocket, title: "Programme", text: "Mehrwöchige Programme, die sich automatisch steigern – etwa für Nacken oder Rücken. Läuft eins, steht die nächste Pause oben unter Heute." },
     { target: 'section[aria-labelledby="own-h"]', icon: Activity, title: "Eigene Pause", text: "Aufklappen, wenn du selbst wählen willst: 3D-Vorschau, Ablauf und Dauer, Fokus, Position und Intensität. Sonst reicht der große Knopf oben." },
   ] },
@@ -61,7 +62,7 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: ".mv-mainnav", icon: Compass, title: "Vier Bereiche im Studio", text: "Training zum Starten, Plan mit Wochenplan, Coach-Empfehlungen und Terminen, Übungen mit Bibliothek, Fortschritt mit Analyse und Leistungs-Checks." },
     { target: '[data-tour="tr-reco"]', icon: Sparkles, title: "Heute dran", text: "Das nächste Workout aus deinem Wochenplan – angepasst an deine Tagesform. „Workout starten“ – und los. Der Ring zeigt, wie viele Workouts diese Woche geschafft sind." },
     { target: '[data-tour="tr-ready"]', icon: Activity, title: "Tagesform", text: "Müde? Dann kürzt Kineo Sätze und lässt mehr Reserve. Richtig fit? Volles Programm." },
-    { target: '[data-tour="tr-config"]', icon: Sparkles, title: "Eigenes Workout", text: "Ziel antippen – Zeit, Härte und Geräte auf einer Seite, alles vorbelegt. Oder die letzte Einstellung mit einem Tipp wieder erstellen." },
+    { target: '[data-tour="tr-config"]', icon: Sparkles, title: "Eigenes Workout", text: "Ziel antippen – Zeit, Härte und Geräte auf einer Seite, alles vorbelegt. Oder die letzte Einstellung mit einem Tipp wieder erstellen – oder Übungen in der Bibliothek selbst auswählen." },
     { target: '[data-tour="tr-games"]', icon: Flame, title: "Spiele & Challenges", text: "Kartenspiel, Würfel, Glücksrad, Death by … und Workouts auf Zeit – allein oder mit bis zu drei Mitspielern." },
   ] },
   player: { title: "Workout läuft", steps: [
@@ -236,6 +237,7 @@ export function tourForTab(tab: TourTab): TourId {
 function TourKeys({ onClose, onNext, onPrev }: { onClose: () => void; onNext: () => void; onPrev: () => void }) {
   const scope = useShortcutScope("tour");
   useAppShortcut("escape", onClose, { scope, description: t("Tour beenden") });
+  useBackClose(true, onClose);
   useAppShortcut("arrowright", onNext, { scope, description: t("Nächster Schritt") });
   useAppShortcut("arrowleft", onPrev, { scope, description: t("Voriger Schritt") });
   return null;

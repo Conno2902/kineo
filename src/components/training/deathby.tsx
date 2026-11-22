@@ -14,6 +14,7 @@ import { ExercisePicker } from "@/components/training/deck-wizard";
 import { RpeScale } from "@/components/training/rpe-scale";
 import { mmss, say, soundOn, vibrate } from "@/components/training/training-shared";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
+import { useBackClose } from "@/lib/back-close";
 import { useConfirm } from "@/hooks/use-confirm";
 import { gById, type GymEx } from "@/data/gym";
 import type { Tag } from "@/data/movelet";
@@ -208,6 +209,7 @@ function DeathByPlayer({ cfg, party, sessions, kgBase, onExit, onDone, onSave, o
   }, [done, savedAt, mine.reps, rpe, onSave]);
   const scope = useShortcutScope("deathby");
   useAppShortcut("escape", () => void close(), { scope, description: t("Spiel beenden") });
+  useBackClose(true, () => void close());
 
   return createPortal(
     <section className="mv-train mv-player dark fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-background text-foreground" aria-label={t("Death by … läuft")}>

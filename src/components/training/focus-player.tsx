@@ -37,6 +37,7 @@ import { useTempoClock } from "@/lib/tempo";
 import { WakeChip } from "@/components/wake-chip";
 import { coachOn, setPref, setSoundOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, sound, soundOn, talkLevel, vibrate, type Active } from "@/components/training/training-shared";
 import { VoiceSettings } from "@/components/training/voice-settings";
+import { useBackClose } from "@/lib/back-close";
 import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCue, pushCue, restStart, restTip, tenSeconds } from "@/lib/gym-voice";
 
 /** done: der gerade beendete Arbeitssatz (Übung i, Satz si) – in der Pause noch korrigierbar; auto: Folgegewicht stammt vom Coach. */
@@ -232,6 +233,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   useEffect(() => () => { if (waitRef.current) window.clearTimeout(waitRef.current); }, []);
   const [noteEdit, setNoteEdit] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  /* Android-Zurück: erst Rückfrage bzw. offenes Blatt schließen, sonst wie „Workout beenden“ (Rückfrage, nie sofort verwerfen) */
+  useBackClose(true, () => {
+    if (confirmEnd) setConfirmEnd(false);
+    else if (sheet) setSheet(null);
+    else if (noteEdit != null) setNoteEdit(null);
+    else setConfirmEnd(true);
+  });
   const [snd, setSnd] = useState(soundOn);
   /** Geschätzte Dauer je Block (Sekunden) – bestimmt die Länge der Fortschrittsbalken oben. */
   const segSec = useMemo(() => w.items.map((x) => Math.max(15, Math.round(estItem(x)))), [w.items]);
