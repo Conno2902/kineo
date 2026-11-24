@@ -2,7 +2,7 @@
 // Regelbasiert und lokal, ohne Sprachmodell und ohne Netzwerk: Normalisierung, Umgangssprache, Tippfehler-Toleranz,
 // gewichtete Muster je Absicht, Angaben (Slots), Rückfragen bei Unklarheit, Folgefragen zum letzten Plan bzw. zur letzten Übung,
 // Wissensfragen (assistant-kb.ts), Auswertungen aus den lokalen Daten und ein kleines Gedächtnis für Vorlieben.
-import { AREA_GROUPS, EXERCISES, type Region, type Tag } from "@/data/movelet";
+import { AREA_GROUPS, EXERCISES, buildCustomRoutine, hardExclusion, type GenInput, type Region, type Tag } from "@/data/movelet";
 import { GYM, MUSCLE_LABEL, gById, type GymEx, type Muscle } from "@/data/gym";
 import {
   BUERO_REGION, RX, explainExercise, explainQuery, findExercise, focusLabel, helpDetails, loadContext, norm, parseLimitations, parseSlots, planResult,
@@ -19,7 +19,8 @@ import { monthRecap } from "@/lib/month-recap";
 import { CTX_LABEL, CTX_REGION, exercisesFor, type Ctx } from "@/data/effects";
 import { BITE_KIND_LABEL, markBiteSeen, randomBite } from "@/data/knowledge";
 import { PROGRAMS } from "@/data/programs";
-import { areaLabel, exName, getLang, t, tagLabel, tn } from "@/i18n";
+import { DIMS, DIM_LABEL, DIM_PROGRAM, PROGRAM_DIMS, delta, isDue, latest, loadCheckins, pairFor, previous, scaleOf, topGain, weakest, type CheckIn } from "@/data/checkin";
+import { areaLabel, exName, getLang, locale, t, tagLabel, tn } from "@/i18n";
 
 /* ───────── Öffentliche Typen ───────── */
 
@@ -209,7 +210,7 @@ const COMMON = ("aber alle alles also auch auf aus bei beim bin bis bitte da dan
   "wirklich eigentlich vielleicht natürlich bestimmt sicher genau eben halt einfach bitte danke gerne leider hoffentlich ungefähr etwa circa fast kaum ziemlich sehr total").split(/\s+/);
 
 const FOCUS_WORDS = "nacken hals neck schulter schultern shoulder shoulders handgelenk handgelenke unterarm unterarme wrist wrists forearm core bauch rumpf abs sixpack plank ruecken kreuz back brust chest oberkoerper arme arms huefte hip hips bein beine unterkoerper oberschenkel gesaess legs glutes waden ganzkoerper mobility mobil mobilisation beweglich beweglichkeit dehnen dehnung stretch stretching lockern lockerung yoga knie knee knees";
-const KEYWORDS = "plane planen plan erstelle erstellen erstell mache machen gib gibt stelle starte starten start zeige zeig zeigen oeffne oeffnen erklaere erklaer erklaeren wechsle wechseln schalte schalten merke merk vergiss vergessen loesche loeschen brauche moechte empfiehl empfehlen empfehlung vorschlag kuerzer laenger haerter leichter lockerer sanfter nochmal andere anderen alternative ersatz statt warum wieso stimme toene untertitel musik design sprache englisch deutsch effekte wochenziel erinnerungen erinnerung fortschritt statistik uebungen bibliothek kalender profil einstellungen coach heute studio buero pause pausen workout training danke tschuess hallo hilfe muede gestresst verspannt unkonzentriert kopfschmerzen sitzen praesentation motiviert langweilig bestleistung rekord saetze serie zuletzt woche fehlt luecke wissen";
+const KEYWORDS = "plane planen plan erstelle erstellen erstell mache machen gib gibt stelle starte starten start zeige zeig zeigen oeffne oeffnen erklaere erklaer erklaeren wechsle wechseln schalte schalten merke merk vergiss vergessen loesche loeschen brauche moechte empfiehl empfehlen empfehlung vorschlag kuerzer laenger haerter leichter lockerer sanfter nochmal andere anderen alternative ersatz statt warum wieso stimme toene untertitel musik design sprache englisch deutsch effekte wochenziel erinnerungen erinnerung fortschritt statistik uebungen bibliothek kalender profil einstellungen coach heute studio buero pause pausen workout training danke tschuess hallo hilfe muede gestresst verspannt unkonzentriert kopfschmerzen sitzen praesentation motiviert langweilig bestleistung rekord saetze serie zuletzt woche fehlt luecke wissen befinden checkin check quiz wissenstest vorher nachher eintragen wirkt augenpause gebracht geholfen brachte veraendert verbessert line knowledge remember records bests lifts endurance wellbeing";
 const SLOT_WORDS = "minuten minute minutes stunde stunden hour hours halbe viertelstunde dreiviertelstunde ohne geraete equipment hanteln hantel kurzhantel kurzhanteln dumbbell dumbbells kettlebell band theraband widerstandsband gummiband koerpergewicht eigengewicht bodyweight hart harte intensiv anstrengend fordernd knackig auspowern schwitzen hard intense tough leicht leichte locker lockere sanft ruhig entspannt easy gentle light normal mittel moderat buero office schreibtisch desk arbeitsplatz meeting studio gym fitnessstudio langhantel maschine maschinen pause pausen kurzpause workout training hiit hyrox tabata intervall cardio ausdauer kondition muskelaufbau aufbau kraft maximalkraft strength unauffaellig diskret schonen schonend entlasten springen spruenge boden knien ueberkopf einbeinstand";
 
 let VOCAB: Set<string> | null = null;
@@ -318,6 +319,7 @@ const FAMILY: Record<string, string> = {
   navigate: "app", setting: "app", mode: "app", undo: "app",
   greet: "talk", thanks: "talk", bye: "talk", identity: "talk", smalltalk: "talk", help: "talk", cancel: "talk",
   remember: "mem",
+  checkin: "data", progeffect: "data", quiz: "info", eyes: "act",
 };
 const fam = (i: string) => FAMILY[i] ?? i;
 const noisyOr = (ws: number[]) => 1 - ws.reduce((a, w) => a * (1 - Math.max(0, Math.min(1, w))), 1);
@@ -515,6 +517,8 @@ function helpOut(s: Sig): Out {
     t("Wissensfragen zu Pausen, Training und Kineo"),
     t("Einstellungen ändern und Bereiche öffnen"),
     t("Vorlieben merken, etwa „ich mag keine Burpees“"),
+    t("Befinden eintragen und zeigen, was ein Programm verändert"),
+    t("Quiz „Stimmt das?“ mit Quellen starten"),
   ];
   return {
     reply: mk("help", t("Ich plane und starte Pausen und Workouts, beantworte Trainingsfragen, werte deine Daten aus und ändere Einstellungen. Alles läuft lokal auf diesem Gerät, ohne Sprachmodell."), s, {
@@ -1356,8 +1360,8 @@ function detStats(s: Sig): Cand[] {
   const data = RXB.dataCue.test(n) || s.q;
   const add = (sub: StatSub, score: number, canon: string) => out.push({ intent: "stats", score, canon, build: () => statsOut(sub, s) });
   if (RXB.gap.test(n) && !RXB.planVerb.test(n)) add("gaps", 0.9, t("Was fehlt mir?"));
-  if (/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|mein\w* beste\w*|hoechste\w* gewicht|schwerste\w*|my best|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|wie viel (?:drueck|heb|schaff|stemm)\w*|how much (?:do i|can i) (?:lift|bench|squat|press))\b/.test(n)) {
-    add("best", findExercise(s.rest.replace(/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|beste\w*|hoechste\w*|schwerste\w*|gewicht|best|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|beim|bei|im|in|mein\w*|my|for|wie viel|drueck\w*|heb\w*|schaff\w*|stemm\w*|was ist|whats|ist|is)\b/g, " ").trim() || "x", "studio") ? 0.9 : 0.6, t("Was ist mein 1RM?"));
+  if (/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|mein\w* beste\w*|hoechste\w* gewicht|schwerste\w*|my best|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal bests?|personal records?|best sets?|best lifts?|pbs?|wie viel (?:drueck|heb|schaff|stemm)\w*|how much (?:do i|can i) (?:lift|bench|squat|press))\b/.test(n)) {
+    add("best", findExercise(s.rest.replace(/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|beste\w*|hoechste\w*|schwerste\w*|gewicht|best|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal bests?|personal records?|best sets?|best lifts?|pbs?|beim|bei|im|in|mein\w*|my|for|wie viel|drueck\w*|heb\w*|schaff\w*|stemm\w*|was ist|whats|ist|is)\b/g, " ").trim() || "x", "studio") ? 0.9 : 0.6, t("Was ist mein 1RM?"));
   }
   if (/\b(saetze|sets|satzzahl|volumen|volume)\b/.test(n) && (/\b(wie viele?|how many|anzahl|meine|my|diese woche|this week|letzte\w* (?:7|sieben) tage|bisher|so far)\b/.test(n)) && !/\bpro woche|per week|sollte|should\b/.test(n)) add("sets", 0.88, t("Wie viele Sätze diese Woche?"));
   if (/\b(wie (?:viele|oft)|how (?:many|often)|anzahl)\b/.test(n) && /\b(workouts?|einheiten|trainings?|sessions?|im studio|im gym|at the gym)\b/.test(n) && data && !/\bpro woche|per week|sollte|should\b/.test(n)) add("workouts", 0.88, t("Wie viele Workouts diese Woche?"));
@@ -1466,12 +1470,12 @@ function programsOut(s: Sig): Out {
   };
 }
 
-const BITE_RX = /\b(wissenshappen|wissensbox|fun fact|fakt|fakten|gewusst|wusstest du|did you know|erzaehl\w* (?:mir )?(?:was|etwas|noch)|tell me (?:something|a fact|more)|interessant\w*|spannend\w*|trivia)\b/;
+const BITE_RX = /\b(wissenshappen|wissensbox|knowledge box|fun fact|fakt|fakten|gewusst|wusstest du|did you know|erzaehl\w* (?:mir )?(?:was|etwas|noch)|tell me (?:something|a fact|more)|interessant\w*|spannend\w*|trivia)\b/;
 function detBite(s: Sig): Cand[] {
   const n = s.n;
   const again = /^(noch (?:einer|eins|einen|mehr)|und noch einer|another(?: one)?|one more|mehr davon|weiter)$/.test(n) && s.state.last?.kind === "bite";
   if (!again && !BITE_RX.test(n)) return [];
-  if (/\b(wissensbox|sammlung|gesammelt\w*|collection)\b/.test(n) && !/\b(erzaehl|tell)\b/.test(n)) {
+  if (/\b(wissensbox|knowledge box|sammlung|gesammelt\w*|collection)\b/.test(n) && !/\b(erzaehl|tell)\b/.test(n)) {
     return [{ intent: "navigate", score: 0.95, canon: t("Wissensbox öffnen"), build: () => ({ reply: mk("navigate", t("Ich öffne deine Wissensbox."), s, { confidence: 0.95, auto: { label: t("Wissensbox öffnen"), run: "openPanel", payload: { panel: "wissen" } }, chips: [t("Erzähl mir was Spannendes"), t("Was hilft gegen langes Sitzen?")] }) }) }];
   }
   if (PAIN_RX.test(n)) return [];
@@ -1489,6 +1493,170 @@ function biteOut(s: Sig, c?: Ctx): Out {
       actions: [{ label: t("Wissensbox öffnen"), run: "openPanel", payload: { panel: "wissen" } }],
       chips: [t("Noch einer"), t("Was hilft gegen langes Sitzen?"), t("Was soll ich jetzt machen?")],
     }),
+  };
+}
+
+/* ───────── Welle 11: Befinden, Programm-Wirkung, Quiz, Augen-Pause ───────── */
+const CHECKIN_DO_RX = /\b(?:befinden|check ?in|wochen ?check)\b(?: \w+){0,2} (?:eintragen|erfassen|ausfuellen|machen|starten|angeben|notieren|aktualisieren|abgeben)\b|\b(?:trag\w*|mach\w*|start\w*|erfass\w*|oeffne\w*) (?:\w+ ){0,3}(?:befinden|check ?in|wochen ?check)\b|^(?:befinden|check ?in|wochen ?check|weekly check ?in|log (?:my )?(?:wellbeing|check ?in)|do (?:my |the )?check ?in)$/;
+const CHECKIN_ASK_RX = /\b(?:wie geht (?:es|s) mir|wie gehts mir|wie fuehl\w* ich mich|mein\w* befinden|befinden\w* (?:verlauf|radar|trend|kurve)|befindens ?(?:verlauf|radar)|how am i (?:doing|feeling)|how do i feel|my (?:wellbeing|well being)|wellbeing (?:trend|history))\b/;
+const PROG_EFFECT_RX = /\b(?:wirkt|bringt|brachte|hilft|half|gebracht|geholfen|veraendert|verbessert)\b (?:\w+ ){0,3}(?:mein|meinem|das|dem|dieses|diesem|mein aktuelles) programm\b|\b(?:mein|das|dieses) programm (?:\w+ ){0,3}(?:wirkt|bringt|gebracht|geholfen|hilft|veraendert)\b|\bvorher ?nachher\b|\b(?:is|does) my program (?:\w+ ){0,2}(?:working|helping|help)\b|\bbefore (?:and|&) after\b/;
+const QUIZ_RX = /\b(?:quiz\w*|quizz\w*|stimmt das|wissens ?test|teste? (?:mich|mein wissen)|frag mich ab|test me|test my knowledge|true or false|wahr oder falsch)\b/;
+const EYE_DO_RX = /\b(?:augenpause|augen ?pause|augen ?entspann\w*|augen ?training|eye break|eye rest)\b|\b(?:augen|auge|eyes?)\b (?:\w+ ){0,3}(?:muede|trocken\w*|brennen|angestrengt|ueberanstrengt|anstrengend|erschoepft|tired|strained|dry)\b|\b(?:muede|trockene|brennende|angestrengte|tired|strained|dry) (?:augen|eyes)\b/;
+const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" });
+const dimWord = (d: (typeof DIMS)[number], v: number) => t(scaleOf(d)[Math.max(1, Math.min(5, v)) - 1]);
+const sign = (x: number) => (x > 0 ? `+${x}` : String(x));
+
+function detWellbeing(s: Sig): Cand[] {
+  const n = s.n;
+  if (QUIZ_RX.test(n)) return [{ intent: "quiz", score: 0.96, canon: t("Starte das Quiz"), build: () => quizOut(s) }];
+  if (PROG_EFFECT_RX.test(n)) return [{ intent: "progeffect", score: 0.96, canon: t("Wirkt mein Programm?"), build: () => progEffectOut(s) }];
+  if (CHECKIN_DO_RX.test(n)) return [{ intent: "checkin", score: 0.97, canon: t("Befinden eintragen"), build: () => checkinDoOut(s) }];
+  if (CHECKIN_ASK_RX.test(n)) return [{ intent: "checkin", score: 0.95, canon: t("Wie geht es mir?"), build: () => checkinAskOut(s) }];
+  return [];
+}
+
+const CHECKIN_ACTION = (): BrainAction => ({ label: t("Befinden eintragen"), run: "openPanel", payload: { panel: "befinden" } });
+
+function checkinDoOut(s: Sig): Out {
+  return {
+    reply: mk("checkin", t("Gern – fünf Mal antippen, etwa 10 Sekunden. Daraus wird dein Befindens-Verlauf."), s, {
+      confidence: 0.97, auto: CHECKIN_ACTION(), chips: [t("Wie geht es mir?"), t("Wirkt mein Programm?")],
+    }),
+  };
+}
+
+function valuesLine(c: CheckIn, prev?: CheckIn): string[] {
+  const dd = prev ? delta(prev.v, c.v) : null;
+  return DIMS.map((d) => `${t(DIM_LABEL[d])}: ${c.v[d]}/5 · ${dimWord(d, c.v[d])}${dd && dd[d] ? ` (${sign(dd[d])})` : ""}`);
+}
+
+function checkinAskOut(s: Sig): Out {
+  const list = loadCheckins();
+  const now = s.ctx.now ?? new Date();
+  const c = latest(list);
+  if (!c) {
+    return {
+      reply: mk("checkin", t("Du hast noch kein Befinden eingetragen. Fünf Antippen genügen – danach sehe ich, wie es Nacken, Rücken, Händen, Augen und Energie geht."), s, {
+        confidence: 0.95, actions: [CHECKIN_ACTION()], chips: [t("Was soll ich jetzt machen?"), t("Starte das Quiz")],
+      }),
+    };
+  }
+  const prev = previous(list, c);
+  const weak = weakest(c.v);
+  const best = DIMS.reduce((b, d) => (c.v[d] > c.v[b] ? d : b), DIMS[0]);
+  const gain = prev ? topGain(prev.v, c.v) : null;
+  const first = t("Dein Befinden vom {d}: am besten {b}, am meisten gefordert {w}.", { d: fmtDay(c.at), b: t(DIM_LABEL[best]), w: t(DIM_LABEL[weak]) });
+  const second = gain ? t("Seit dem Eintrag davor: {dim} {x}.", { dim: t(DIM_LABEL[gain.dim]), x: sign(gain.d) }) : isDue(list, now) ? t("Für diese Woche fehlt noch dein Eintrag.") : "";
+  const pg = PROGRAMS.find((x) => x.id === DIM_PROGRAM[weak]);
+  const actions: BrainAction[] = [];
+  if (isDue(list, now)) actions.push(CHECKIN_ACTION());
+  actions.push({ label: t("Verlauf ansehen"), run: "navigate", payload: { to: "fortschritt", chapter: "fs:woche" } satisfies NavPayload });
+  if (pg && c.v[weak] <= 3) actions.push({ label: t("Programm ansehen"), run: "openPanel", payload: { panel: "programm", id: pg.id } });
+  return {
+    reply: mk("checkin", `${first} ${second}`.trim(), s, {
+      source: "daten", confidence: 0.95, actions,
+      answer: { title: t("Befinden"), bullets: valuesLine(c, prev), note: t("Deine eigene Einschätzung auf einer Skala von 1 bis 5 – kein Messwert.") },
+      chips: [t("Wirkt mein Programm?"), pg && c.v[weak] <= 3 ? t("Was hilft gegen langes Sitzen?") : t("Was soll ich jetzt machen?"), t("Starte das Quiz")],
+    }),
+  };
+}
+
+function progEffectOut(s: Sig): Out {
+  const list = loadCheckins();
+  const ap = s.ctx.activeProgram;
+  const runs = s.ctx.programRuns ?? [];
+  const run: { id: string; start: string; end?: string } | undefined = ap ? { id: ap.id, start: ap.start } : runs[runs.length - 1];
+  if (!run) {
+    return {
+      reply: mk("progeffect", t("Gerade läuft kein Programm. Programme gehen über einige Wochen – mit Befinden vorher und nachher siehst du, was sich verändert."), s, {
+        confidence: 0.92, actions: [{ label: t("Programme ansehen"), run: "openPanel", payload: { panel: "programme" } }], chips: [t("Welche Programme gibt es?"), t("Wie geht es mir?")],
+      }),
+    };
+  }
+  const pg = PROGRAMS.find((x) => x.id === run.id);
+  const title = pg ? t(pg.title) : run.id;
+  const { before, after } = pairFor(list, run.start, run.end);
+  const note = t("Deine eigene Einschätzung – kein Messwert. Auch Schlaf, Stress und Arbeit beeinflussen das Befinden.");
+  if (!before) {
+    return {
+      reply: mk("progeffect", t("Für „{p}“ fehlt mir dein Ausgangswert. Trag jetzt dein Befinden ein – dann zeige ich dir in den nächsten Wochen die Veränderung.", { p: title }), s, {
+        confidence: 0.92, actions: [CHECKIN_ACTION()], chips: [t("Wie geht es mir?"), t("Was soll ich jetzt machen?")],
+      }),
+    };
+  }
+  if (!after) {
+    return {
+      reply: mk("progeffect", t("Dein Ausgangswert für „{p}“ ist da ({d}). Ab der zweiten Woche zeigt ein neuer Eintrag, was sich verändert.", { p: title, d: fmtDay(before.at) }), s, {
+        source: "daten", confidence: 0.92, actions: isDue(list, s.ctx.now ?? new Date()) ? [CHECKIN_ACTION()] : [], answer: { title: t("Vorher"), bullets: valuesLine(before), note },
+        chips: [t("Wie geht es mir?"), t("Was soll ich jetzt machen?")],
+      }),
+    };
+  }
+  const prefer = PROGRAM_DIMS[run.id] ?? [];
+  const gain = topGain(before.v, after.v, prefer);
+  const dd = delta(before.v, after.v);
+  const focus = prefer.map((d) => `${t(DIM_LABEL[d])} ${before.v[d]} → ${after.v[d]}`).join(", ");
+  const text = gain
+    ? t("Seit dem Start von „{p}“ am stärksten verbessert: {dim} ({x}). Im Fokus des Programms: {f}.", { p: title, dim: t(DIM_LABEL[gain.dim]), x: sign(gain.d), f: focus || "–" })
+    : t("Seit dem Start von „{p}“ ist dein Befinden etwa gleich geblieben. Im Fokus des Programms: {f}.", { p: title, f: focus || "–" });
+  return {
+    reply: mk("progeffect", text, s, {
+      source: "daten", confidence: 0.94,
+      answer: { title: t("Vorher → Nachher"), bullets: DIMS.map((d) => `${t(DIM_LABEL[d])}: ${before.v[d]} → ${after.v[d]}${dd[d] ? ` (${sign(dd[d])})` : ""}`), note },
+      actions: ap ? [{ label: t("Verlauf ansehen"), run: "navigate", payload: { to: "fortschritt", chapter: "fs:woche" } satisfies NavPayload }]
+        : [{ label: t("Programm-Story ansehen"), run: "openPanel", payload: { panel: "programmstory" } }],
+      chips: [t("Wie geht es mir?"), t("Welche Programme gibt es?"), t("Starte das Quiz")],
+    }),
+  };
+}
+
+function quizOut(s: Sig): Out {
+  return {
+    reply: mk("quiz", t("Fünf Aussagen, du entscheidest: stimmt oder stimmt nicht. Jede Auflösung kommt mit Quelle."), s, {
+      confidence: 0.96, auto: { label: t("Quiz starten"), run: "openPanel", payload: { panel: "quiz" } }, chips: [t("Erzähl mir was Spannendes"), t("Wissensbox öffnen")],
+    }),
+  };
+}
+
+/* Augen: eigene kurze Pause aus Blickpause, ruhigem Atmen und Nacken – der Generator kennt „Augen“ nicht als Körperbereich */
+const EYE_SEQ = ["EX-061", "EX-042", "EX-012", "EX-010", "EX-014", "EX-064", "EX-011", "EX-093", "EX-071", "EX-132", "EX-091", "EX-092"];
+function detEyes(s: Sig): Cand[] {
+  const n = s.n;
+  if (PAIN_RX.test(n) || s.ctx.mode === "studio" && !/\b(buero|office)\b/.test(n)) return [];
+  const ask = HELP_RX.test(n) || /\b(was hilft|what helps)\b/.test(n);
+  const plan = (RXB.planVerb.test(n) || RXB.start.test(n) || s.p.minutes != null) && EYES_RX.test(n);
+  if (ask || (!plan && !EYE_DO_RX.test(n))) return [];
+  return [{ intent: "eyes", score: 0.93, canon: t("Plane 3 Minuten für die Augen"), build: () => eyesOut(s) }];
+}
+
+function eyesOut(s: Sig): Out {
+  const minutes = Math.max(1, Math.min(10, Math.round(s.p.minutes ?? 2)));
+  const c = memCtx(s, newSeed(s));
+  const p = withMemory({ ...s.p, intent: "plan", area: "buero" }, s);
+  const inp: GenInput = {
+    minutes, focus: "nacken", posMode: p.discreet ? "sitzen" : c.profile.posMode, intensity: 1, energy: "normal", equipment: c.profile.equipment, chairStable: c.profile.chairStable,
+    exclusions: uniq([...c.profile.exclusions, ...p.limitations]), blocked: c.blocked, experience: c.profile.experience, floorOk: c.profile.floorOk, recent: [], seed: c.seed ?? 1, discreet: p.discreet || undefined,
+  };
+  /* Zuerst Augen, Atem, Nacken – für längere Pausen ergänzt um ruhige Übungen für Bildschirm und Anspannung */
+  const pool = [...new Set([...EYE_SEQ, ...exercisesFor("bildschirm"), ...exercisesFor("stress")])];
+  const ok = pool.map((id) => EXERCISES.find((e) => e.id === id)).filter((e): e is NonNullable<typeof e> => !!e && e.int <= 2 && !c.blocked.includes(e.id) && !hardExclusion(e, inp) && (!p.discreet || !!e.discreet));
+  const ids: string[] = [];
+  let secs = 0;
+  for (const e of ok) { if (secs >= minutes * 60 * 0.85 && ids.length >= 2) break; ids.push(e.id); secs += e.secs * (e.bilateral ? 2 : 1) + 8; }
+  const routine = buildCustomRoutine(ids, inp.posMode);
+  const d: PlanDetails = {
+    type: "plan", area: "buero", title: t("Augen-Pause · {min} Minuten", { min: minutes }), totalSecs: routine.totalSecs, targetSecs: minutes * 60, routine,
+    items: routine.items.map((it) => ({ id: it.ex.id, name: exName(it.ex), secs: it.total, detail: `${it.secs} s${it.ex.bilateral ? ` · ${t("beide Seiten")}` : ""}` })),
+    notes: [t("Zwischendurch bewusst blinzeln – am Bildschirm blinzeln wir seltener.")],
+  };
+  const actions: BrainAction[] = [
+    { label: t("Starten"), run: "startPlan", payload: { area: "buero", routine } satisfies StartPlanPayload },
+    { label: t("Im Baukasten bearbeiten"), run: "openBuilder", payload: { area: "buero", ids } satisfies OpenBuilderPayload },
+  ];
+  const text = t("Augen-Pause: {n} Übungen, etwa {m} Minuten – Blick in die Ferne, ruhiges Atmen, Nacken lösen.", { n: ids.length, m: Math.max(1, Math.round(routine.totalSecs / 60)) });
+  return {
+    reply: mk("plan", text, s, { parsed: p, details: d, actions, chips: [t("Starten"), t("Was hilft bei müden Augen?"), t("Erzähl mir was Spannendes")], confidence: 0.93 }),
+    patch: { lastPlan: { parsed: { ...p, area: "buero" }, area: "buero", start: { area: "buero", routine }, title: d.title } },
   };
 }
 
@@ -1634,7 +1802,7 @@ function statsOut(sub: StatSub, s: Sig): Out {
       break;
     }
     case "best": {
-      const q = s.rest.replace(/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal best|personal record|best set|best lift|pb|beim|bei|im|in|mein\w*|my|for|wie viel|drueck\w*|heb\w*|schaff\w*|stemm\w*|was ist|whats|ist|is|ich|i|on|the|der|die|das|auf)\b/g, " ").replace(/\s+/g, " ").trim();
+      const q = s.rest.replace(/\b(bestleistung\w*|rekord\w*|bester? satz|bestwert\w*|1rm|1 rm|one rep max|e1rm|maximalkraft|maximalgewicht|personal bests?|personal records?|best sets?|best lifts?|pbs?|beim|bei|im|in|mein\w*|my|for|wie viel|drueck\w*|heb\w*|schaff\w*|stemm\w*|was ist|whats|ist|is|ich|i|on|the|der|die|das|auf)\b/g, " ").replace(/\s+/g, " ").trim();
       const g = q ? gymFor(q, s) : undefined;
       if (!g) {
         text = t("Nenne mir die Übung, zum Beispiel „Bestleistung Bankdrücken“.");
@@ -1887,7 +2055,7 @@ function clarifyOut(s: Sig, options: string[]): Out {
 
 /* ───────── Klassifikation ───────── */
 
-const DETECTORS = [detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
+const DETECTORS = [detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detWellbeing, detEyes, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
 
 function classify(s: Sig): Cand[] {
   const safety = detSafety(s);
@@ -2070,6 +2238,7 @@ export function greeting(ctx: AssistantContext = loadContext(), extra: BrainExtr
 export const BRAIN_INTENTS = [
   "safety", "plan", "quickstart", "recommend", "mood", "adjust", "start", "explain", "replace", "show", "knowledge", "review", "stats",
   "navigate", "setting", "mode", "undo", "remember", "memory", "help", "greet", "thanks", "bye", "identity", "smalltalk", "cancel", "clarify", "multi", "unknown",
+  "checkin", "progeffect", "quiz", "eyes",
 ] as const;
 export type { OpenBuilderPayload, OpenExercisePayload, StartPlanPayload };
 

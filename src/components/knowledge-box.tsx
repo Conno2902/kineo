@@ -2,7 +2,8 @@
 // Einordnung. Noch nicht entdeckte Happen bleiben verdeckt (auf Wunsch aufdeckbar); neue seit dem letzten Öffnen leuchten auf.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bitesOn, setBitesOn, useSeenBites } from "@/lib/knowledge-prefs";
-import { BookOpen, Eye, EyeOff, Lightbulb, Lock } from "lucide-react";
+import { BookOpen, Eye, EyeOff, Lightbulb, Lock, Sparkles } from "lucide-react";
+import { KnowledgeQuiz } from "@/components/knowledge-quiz";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { BITES, BITE_KIND_LABEL, type Bite, type BiteKind } from "@/data/knowledge";
@@ -31,8 +32,10 @@ function BiteCard({ b, at, fresh, className }: { b: Bite; at?: string; fresh?: b
   );
 }
 
-export function KnowledgeBox({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+export function KnowledgeBox({ open, onOpenChange, tab }: { open: boolean; onOpenChange: (v: boolean) => void; /** Beim Öffnen direkt zum Quiz */ tab?: "sammlung" | "quiz" }) {
   const seen = useSeenBites();
+  const [view, setView] = useState<"sammlung" | "quiz">(tab ?? "sammlung");
+  useEffect(() => { if (open) setView(tab ?? "sammlung"); }, [open, tab]);
   const [filter, setFilter] = useState<Ctx | "alle">("alle");
   const [reveal, setReveal] = useState(false);
   const [on, setOn] = useState(bitesOn);
@@ -56,12 +59,25 @@ export function KnowledgeBox({ open, onOpenChange }: { open: boolean; onOpenChan
   const R = 26, C = 2 * Math.PI * R;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[92dvh] max-w-3xl overflow-y-auto rounded-t-3xl pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-        <SheetHeader>
+      <SheetContent side="bottom" className="mx-auto max-h-[92dvh] max-w-3xl overflow-y-auto rounded-t-3xl pr-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <SheetHeader className="pr-12">
           <SheetTitle className="flex items-center gap-2"><BookOpen className="size-5 text-primary" aria-hidden="true" />{t("Wissensbox")}</SheetTitle>
-          <SheetDescription>{t("{n} von {total} Wissenshappen entdeckt – neue tauchen in den Übergängen deiner Pausen auf.", { n, total })}</SheetDescription>
+          <SheetDescription>{t("{n} von {total} Wissenshappen entdeckt – in den Übergängen deiner Pausen und im Quiz.", { n, total })}</SheetDescription>
         </SheetHeader>
         <div className="space-y-4 px-4">
+          <div role="tablist" aria-label={t("Wissensbox")} className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-sunken/70 p-1">
+            {([["sammlung", t("Sammlung"), BookOpen], ["quiz", t("Quiz"), Sparkles]] as const).map(([id, label, Icon]) => (
+              <button key={id} type="button" role="tab" id={`kb-tab-${id}`} aria-selected={view === id} aria-controls={`kb-panel-${id}`} onClick={() => setView(id)}
+                className={cn("mv-press flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
+                  view === id ? "bg-primary text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" : "text-foreground/80 hover:bg-glass-strong")}>
+                <Icon className="size-4" aria-hidden="true" />{label}
+              </button>
+            ))}
+          </div>
+          {view === "quiz" ? (
+            <div role="tabpanel" id="kb-panel-quiz" aria-labelledby="kb-tab-quiz" data-tour="kb-quiz"><KnowledgeQuiz onCollection={() => setView("sammlung")} /></div>
+          ) : (
+          <div role="tabpanel" id="kb-panel-sammlung" aria-labelledby="kb-tab-sammlung" className="space-y-4">
           <div className="flex items-center gap-4 rounded-2xl border border-line bg-glass p-3">
             <svg viewBox="0 0 64 64" className="size-16 shrink-0 -rotate-90" role="img" aria-label={t("{n} von {total} entdeckt", { n, total })}>
               <circle cx="32" cy="32" r={R} fill="none" stroke="var(--mv-track)" strokeWidth="7" />
@@ -111,6 +127,8 @@ export function KnowledgeBox({ open, onOpenChange }: { open: boolean; onOpenChan
             })}
           </ul>
           <p className="flex items-start gap-2 text-xs text-foreground/70"><Lightbulb className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{t("Einordnung: Eine einzelne Studie ist ein Hinweis, kein Beweis. Übersichtsarbeiten und Leitlinien fassen viele Studien zusammen.")}</p>
+          </div>
+          )}
         </div>
       </SheetContent>
     </Sheet>

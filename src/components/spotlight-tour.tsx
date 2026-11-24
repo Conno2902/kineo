@@ -57,10 +57,12 @@ export const TOURS: Record<TourId, { title: string; steps: Step[] }> = {
     { target: '[data-tour="fs-story"]', icon: Sparkles, title: "Wochenrückblick", text: "Deine Woche als animierte Story – auch zum Speichern in Teams oder per Mail." },
     { target: '[data-tour="fs-month"]', icon: Sparkles, title: "Monatsrückblick", text: "Dein Monat als Story: jeder aktive Tag als eigenes Bild, dein Rhythmus, Highlights – zum Teilen als Bild." },
     { target: '[data-tour="fs-insight"]', chapter: "fs:woche", icon: Activity, title: "Wochen-Einblick", text: "Was gut lief und welcher Bereich zu kurz kam – mit passender Pause zum direkten Start." },
+    { target: '[data-tour="fs-befinden"]', chapter: "fs:woche", icon: Activity, title: "Dein Befinden", text: "Einmal pro Woche in 10 Sekunden: Nacken, Rücken, Hände, Augen und Energie. Das Radar zeigt, was sich verändert – deine Einschätzung, kein Messwert." },
     { target: '[data-tour="fs-body"]', chapter: "fs:woche", icon: Target, title: "Körperbereiche", text: "Welche Bereiche du diese Woche bewegt hast. Ziel: möglichst alle." },
     { target: '[data-tour="fs-effect"]', chapter: "fs:woche", icon: TrendingUp, title: "Wirkung und Gewohnheit", text: "Wie du dich nach den Pausen fühlst – und wie weit deine neue Gewohnheit schon ist." },
     { target: '[data-tour="fs-series"]', chapter: "fs:jahr", icon: Flame, title: "Serien und Aktivität", text: "Arbeitstage in Folge und deine letzten 12 Wochen auf einen Blick." },
     { target: '[data-tour="fs-wissen"]', chapter: "fs:erfolge", icon: BookOpen, title: "Wissensbox", text: "Jeder Wissenshappen aus den Übergängen deiner Pausen landet hier – mit Quelle und ehrlicher Einordnung." },
+    { target: '[data-tour="fs-quiz"]', chapter: "fs:erfolge", icon: Sparkles, title: "Quiz „Stimmt das?“", text: "Fünf Aussagen, du entscheidest. Jede Auflösung kommt mit Quelle und landet in deiner Wissensbox." },
   ] },
   training: { title: "Training", steps: [
     { target: ".mv-mainnav", icon: Compass, title: "Vier Bereiche im Studio", text: "Training zum Starten, Plan mit Wochenplan, Coach-Empfehlungen und Terminen, Übungen mit Bibliothek, Fortschritt mit Analyse und Leistungs-Checks." },

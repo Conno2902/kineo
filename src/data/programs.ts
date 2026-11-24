@@ -102,6 +102,8 @@ export const PROGRAMS: Program[] = [
 export const PROG_EV_LABEL = { E1: "Programm direkt untersucht", E2: "Aus Studien abgeleitet" } as const;
 
 export interface ActiveProgram { id: string; start: string; sessions: string[] }
+/** Abgeschlossener Durchlauf (Welle 11) – für die Programm-Story und „Wirkt mein Programm?“ */
+export interface ProgramRun { id: string; start: string; end: string; sessions: string[] }
 
 export function programWeek(p: ActiveProgram, now = Date.now()) {
   return Math.floor((now - new Date(p.start).getTime()) / (7 * 864e5)) + 1;

@@ -77,6 +77,9 @@ import { BITES, markBiteSeen, pickBite, seenBites, type Bite } from "@/data/know
 import { KnowledgeBox, KnowledgeEntry } from "@/components/knowledge-box";
 import { bitesOn, useSeenBites } from "@/lib/knowledge-prefs";
 import { ProgramSheet } from "@/components/program-sheet";
+import { CheckinMini, CheckinPanel, CheckinSheet, type CheckinContext } from "@/components/checkin";
+import { useCheckins } from "@/data/checkin";
+import { KineoCore } from "@/components/kineo-core";
 import { Briefcase, CalendarDays, Check, History, LineChart, Mountain, Plus, type LucideIcon } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
@@ -94,6 +97,7 @@ function retryImport<T>(load: () => Promise<T>, tries = 4): Promise<T> {
 const Mannequin3D = lazy(() => retryImport(() => import("@/components/mannequin/mannequin-3d")).then((m) => ({ default: m.Mannequin3D })));
 const TrainingTab = lazy(() => retryImport(() => import("@/components/training/training-tab")).then((m) => ({ default: m.TrainingTab })));
 const AssistantPanel = lazy(() => retryImport(() => import("@/components/assistant-panel")).then((m) => ({ default: m.AssistantPanel })));
+const ProgramStory = lazy(() => retryImport(() => import("@/components/program-story")).then((m) => ({ default: m.ProgramStory })));
 /** Nach dem ersten Bild im Leerlauf vorladen, damit der Wechsel in „Übungen“ oder „Training“ sofort klappt – und das Studio auch ohne Empfang startet. */
 const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d").catch(() => undefined); void import("@/components/training/training-tab").catch(() => undefined); void import("@/components/training/studio-settings").catch(() => undefined); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
@@ -106,7 +110,7 @@ import { BRAND } from "@/lib/brand";
 import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { BreathOrb, Celebration, CountUp, StartCountdown } from "@/components/effects";
 import { CommandPalette, type PaletteItem } from "@/components/command-palette";
-import { PROGRAMS, PROG_EV_LABEL, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type ActiveProgram } from "@/data/programs";
+import { PROGRAMS, PROG_EV_LABEL, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type ActiveProgram, type ProgramRun } from "@/data/programs";
 import { RoutineBuilder } from "@/components/routine-builder";
 import { ShortcutHelp } from "@/components/onboarding-tour";
 import { SpotlightTour, tourForTab, type TourId } from "@/components/spotlight-tour";
@@ -150,7 +154,7 @@ interface Entry { at: string; minutes: number; ids: string[]; completed: boolean
 interface Reminders { on: boolean; calendar?: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
 interface Adapt { intensity: 1 | 2 | 3; regionLowUntil: Partial<Record<Region, string>>; dismissedOffer?: string }
 interface CustomRoutine { id: string; name: string; ids: string[] }
-interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; anchors?: Anchor[]; gym?: GymStore; a11y: { reduceMotion: boolean; largeText: boolean } }
+interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; programRuns?: ProgramRun[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; anchors?: Anchor[]; gym?: GymStore; a11y: { reduceMotion: boolean; largeText: boolean } }
 
 const KEY = "movelet:v1";
 const DEFAULT: Store = {
@@ -1557,6 +1561,27 @@ function BackToStart({ enabled, onHome }: { enabled: boolean; onHome: () => void
 type Tab = "heute" | "uebungen" | "planen" | "fortschritt" | "training" | "profil";
 type HeuteCard = "qs" | "own" | "pr" | "ts";
 type View = { kind: "home" } | { kind: "player"; custom?: Routine; programId?: string } | { kind: "feedback"; routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise }; at: string };
+/** Programm-Cockpit: Ring mit einem Strich pro Einheit – erledigte leuchten, außen ein langsam kreisender Orbit. */
+function ProgRing({ done, total, glow, label, children }: { done: number; total: number; glow: string; label: string; children: ReactNode }) {
+  const size = 104, c = size / 2, r1 = 40, r2 = 47;
+  const n = Math.max(1, Math.min(60, total));
+  return (
+    <span className="mv-progring relative grid shrink-0 place-items-center" style={{ width: size, height: size }} role="img" aria-label={label}>
+      <span className="mv-progring-glow absolute inset-3 rounded-full opacity-40 blur-xl" style={{ background: glow }} aria-hidden="true" />
+      <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 size-full" aria-hidden="true">
+        <circle className="mv-progring-orbit" cx={c} cy={c} r={r2 + 3} fill="none" stroke="currentColor" strokeOpacity={0.18} strokeWidth={1} strokeDasharray="2 6" style={{ transformOrigin: `${c}px ${c}px` }} />
+        {Array.from({ length: n }, (_, k) => {
+          const a = -Math.PI / 2 + (k / n) * Math.PI * 2;
+          const on = k < Math.round((done / Math.max(1, total)) * n);
+          return <line key={k} x1={c + r1 * Math.cos(a)} y1={c + r1 * Math.sin(a)} x2={c + r2 * Math.cos(a)} y2={c + r2 * Math.sin(a)} strokeLinecap="round" strokeWidth={n > 36 ? 2.2 : 3}
+            stroke={on ? "var(--primary)" : "var(--mv-track)"} className={on ? "mv-progring-on" : undefined} style={on ? { animationDelay: `${k * 18}ms` } : undefined} />;
+        })}
+      </svg>
+      <span className="relative text-center">{children}</span>
+    </span>
+  );
+}
+
 /** Tageszeit für den Himmel im Heldenbereich. */
 const dayPart = (h: number) => (h >= 5 && h < 11 ? "morgen" : h >= 11 && h < 17 ? "tag" : h >= 17 && h < 21 ? "abend" : "nacht");
 
@@ -1721,6 +1746,13 @@ export function HomePage() {
   const [progSheet, setProgSheet] = useState<string | null>(null);
   const [progCtx, setProgCtx] = useState<Ctx | "alle">("alle");
   const [kbOpen, setKbOpen] = useState(false);
+  /* Welle 11: Wissensbox direkt im Quiz öffnen, Befinden (10 Sekunden), Programm-Abschluss als Story */
+  const [kbTab, setKbTab] = useState<"sammlung" | "quiz">("sammlung");
+  const openKb = (tab: "sammlung" | "quiz" = "sammlung") => { setKbTab(tab); setKbOpen(true); };
+  const checkins = useCheckins();
+  const [ciOpen, setCiOpen] = useState<{ context: CheckinContext; progId?: string; then?: ProgramRun } | null>(null);
+  const [progStory, setProgStory] = useState<ProgramRun | null>(null);
+  const [pendingStory, setPendingStory] = useState<ProgramRun | null>(null);
   const [monthSeenV, setMonthSeenV] = useState(0);
   useEffect(() => {
     const h = (e: Event) => { const d = (e as CustomEvent<[number, number] | null>).detail; setMonthStory(Array.isArray(d) ? d : "auto"); };
@@ -1819,6 +1851,9 @@ export function HomePage() {
     setStore((s) => ({ ...s, activeProgram: { id: pg.id, start: new Date().toISOString(), sessions: [] } }));
     setProgSheet(null);
     toast.success(tr("Programm „{name}“ gestartet", { name: tr(pg.title) }), { description: tr("Die erste Einheit wartet oben auf der Startseite.") });
+    /* Ausgangspunkt fürs Vorher/Nachher – nur, wenn es aus den letzten Tagen keinen Eintrag gibt */
+    const recent = checkins.some((c) => Date.now() - Date.parse(c.at) < 6 * 864e5);
+    if (!recent) window.setTimeout(() => setCiOpen({ context: "start", progId: pg.id }), 450);
   };
   const todaySlots = useMemo(() => {
     if (!calOn || !store.workdays.includes(todayNoon.getDay())) return [];
@@ -2233,6 +2268,15 @@ export function HomePage() {
     return () => clearInterval(iv);
   }, [store.reminders, store.workdays, store.lunch, store.anchors, store.history, view.kind, calOn, calToday.busy, todaySlots, snoozeAt, auszeit.active]);
 
+  /* Programm abgeschlossen: zurück auf der Startseite erst „Wie geht's dir jetzt?“ (falls diese Woche noch offen), dann die Story */
+  useEffect(() => {
+    if (!pendingStory || view.kind !== "home") return;
+    const run = pendingStory;
+    setPendingStory(null);
+    const fresh = checkins.some((c) => Date.parse(c.at) >= Date.parse(run.start) + 6 * 864e5 && Date.now() - Date.parse(c.at) < 4 * 864e5);
+    window.setTimeout(() => { if (fresh) setProgStory(run); else setCiOpen({ context: "end", progId: run.id, then: run }); }, 500);
+  }, [pendingStory, view.kind, checkins]);
+
   if (!store.onboarded) {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
@@ -2259,8 +2303,11 @@ export function HomePage() {
               const next = { ...ap, sessions: [...ap.sessions, new Date().toISOString()] };
               const prog = PROGRAMS.find((x) => x.id === pid);
               const finished = prog && programWeek(next) >= prog.weeks && sessionsThisWeek(next) >= prog.perWeek;
-              if (finished) toast.success(tr("Programm „{name}“ abgeschlossen – stark!", { name: tr(prog.title) }));
-              return finished ? { ...s, activeProgram: null, programsDone: [...(s.programsDone ?? []), pid] } : { ...s, activeProgram: next };
+              if (!finished) return { ...s, activeProgram: next };
+              /* Abschluss: Durchlauf merken – nach der Rückmeldung folgt die Story (mit Vorher/Nachher) */
+              const run: ProgramRun = { id: pid, start: ap.start, end: new Date().toISOString(), sessions: next.sessions };
+              window.setTimeout(() => setPendingStory(run), 0);
+              return { ...s, activeProgram: null, programsDone: [...(s.programsDone ?? []), pid], programRuns: [...(s.programRuns ?? []), run].slice(-30) };
             });
             if (complaint && (complaint.symptom === "atemnot" || complaint.symptom === "schwindel")) setStopToday(today);
             if (complaint) setStore((s) => {
@@ -2303,8 +2350,8 @@ export function HomePage() {
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
         {companion.portal}
         <Celebration3D open={pauseCheer} onDone={() => setPauseCheer(false)} variant="buero" title={tr("Pause geschafft!")} subtitle={tr("Gut gemacht – dein Körper sagt danke.")} />
-        <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} />
-        <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} at={view.at} onKnowledge={() => setKbOpen(true)}
+        <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} tab={kbTab} />
+        <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} at={view.at} onKnowledge={() => openKb()}
           day={(() => {
             const todayStr = new Date().toDateString();
             return { done: store.history.filter((h) => h.completed && new Date(h.at).toDateString() === todayStr).length,
@@ -2355,6 +2402,8 @@ export function HomePage() {
   const weekBoard = weekPlan({ history: store.history, weeklyGoal: store.weeklyGoal, workdays: store.workdays, sessions: store.gym?.sessions ?? [],
     events: store.gym?.events, studioGoal: STUDIO_TARGET[store.gym?.prefs?.goal ?? "aufbau"] ?? 3 });
   const weekSecs = regionSecs(week.flatMap((h) => h.ids.map((id) => byId(id)).filter(Boolean).map((ex) => ({ ex: ex as Exercise, secs: (ex as Exercise).secs }))));
+  /* Verlauf: Körperbereiche der letzten 4 Wochen (die Woche selbst zeigt „Vielfalt“) */
+  const recentSecs = regionSecs(store.history.filter((h) => h.completed && Date.now() - new Date(h.at).getTime() < 28 * 864e5).flatMap((h) => h.ids.map((id) => byId(id)).filter(Boolean).map((ex) => ({ ex: ex as Exercise, secs: (ex as Exercise).secs }))));
   const weekMin = week.reduce((a, h) => a + h.minutes, 0);
   const myName = firstName(me.data);
   const todayDone = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === new Date().toDateString());
@@ -2520,7 +2569,10 @@ export function HomePage() {
     else if (a.run === "navigate" && p.to) { go(p.to as NavId); if (p.chapter) { const [n, id] = p.chapter.split(":"); if (n && id) openChapter(n, id); } }
     else if (a.run === "mode" && (p.area === "buero" || p.area === "studio")) switchMode(p.area);
     else if (a.run === "openPanel" && p.panel === "monat") setMonthStory(Array.isArray(p.ym) && p.ym.length === 2 ? [Number(p.ym[0]), Number(p.ym[1])] : "auto");
-    else if (a.run === "openPanel" && p.panel === "wissen") setKbOpen(true);
+    else if (a.run === "openPanel" && p.panel === "wissen") openKb();
+    else if (a.run === "openPanel" && p.panel === "quiz") openKb("quiz");
+    else if (a.run === "openPanel" && p.panel === "befinden") setCiOpen({ context: "week", progId: store.activeProgram?.id });
+    else if (a.run === "openPanel" && p.panel === "programmstory") { const run = (store.programRuns ?? []).slice(-1)[0]; if (run) setProgStory(run); else { go("fortschritt"); openChapter("fs", "erfolge"); } }
     else if (a.run === "openPanel" && p.panel === "programme") {
       if (mode === "studio") switchMode("buero");
       if (activeProg) setProgSheet(activeProg.id);
@@ -2537,7 +2589,9 @@ export function HomePage() {
     ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: `${tr(n.id.startsWith("tr-") ? "Studio" : "Büro")} › ${tr(n.label)}`, icon: <n.icon className="size-4" />, run: () => go(n.id) })),
     { id: "nav-profil", group: tr("Bereiche"), label: tr("Profil"), icon: <UserRound className="size-4" />, run: () => go("profil") },
     { id: "month-story", group: tr("Aktionen"), label: tr("Monatsrückblick ansehen"), icon: <Images className="size-4" />, run: () => openMonthStory() },
-    { id: "wissensbox", group: tr("Aktionen"), label: tr("Wissensbox öffnen"), icon: <Lightbulb className="size-4" />, run: () => setKbOpen(true) },
+    { id: "wissensbox", group: tr("Aktionen"), label: tr("Wissensbox öffnen"), icon: <Lightbulb className="size-4" />, run: () => openKb() },
+    { id: "quiz", group: tr("Aktionen"), label: tr("Quiz „Stimmt das?“ starten"), keywords: "quiz wissen test stimmt", icon: <Sparkles className="size-4" />, run: () => openKb("quiz") },
+    { id: "befinden", group: tr("Aktionen"), label: tr("Befinden eintragen (10 Sekunden)"), keywords: "befinden check-in checkin nacken ruecken augen energie wellbeing", icon: <Activity className="size-4" />, run: () => setCiOpen({ context: "week", progId: store.activeProgram?.id }) },
     ...PROGRAMS.map((pg) => ({ id: `prog-${pg.id}`, group: tr("Programme"), label: tr(pg.title), icon: <CalendarClock className="size-4" />, run: () => setProgSheet(pg.id) })),
     { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
     { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
@@ -2578,14 +2632,18 @@ export function HomePage() {
       <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <AuszeitSheet open={auszeitOpen} onOpenChange={setAuszeitOpen} onStarted={(d) => toast.success(tr("Auszeit bis {d} – erhol dich gut. Deine Serie bleibt erhalten.", { d: d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) }))} />
-      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} /></Suspense>}
+      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} thumb={officeThumb} /></Suspense>}
       {monthStory && <Suspense fallback={null}><MonthStory history={store.history} sessions={store.gym?.sessions ?? []} start={monthStory === "auto" ? undefined : monthStory}
         onClose={() => { setMonthStory(null); setMonthSeenV((v) => v + 1); }} /></Suspense>}
       <ProgramSheet program={PROGRAMS.find((x) => x.id === progSheet) ?? null} open={!!progSheet} onOpenChange={(v) => { if (!v) setProgSheet(null); }}
         thumb={officeThumb} name={(id) => (byId(id) ? exName(byId(id)!) : id)} done={!!progSheet && (store.programsDone ?? []).includes(progSheet)}
         active={activeProg && activeProg.id === progSheet ? { week: programWeek(store.activeProgram!) } : null}
         replaces={activeProg && activeProg.id !== progSheet ? activeProg.title : null} onStart={startProgram} />
-      <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} />
+      <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} tab={kbTab} />
+      <CheckinSheet open={!!ciOpen} list={checkins} context={ciOpen?.context} progId={ciOpen?.progId ?? store.activeProgram?.id}
+        progTitle={(() => { const id = ciOpen?.progId ?? store.activeProgram?.id; const pg = id ? PROGRAMS.find((x) => x.id === id) : undefined; return pg ? tr(pg.title) : undefined; })()}
+        onOpenChange={(v) => { if (!v) { const then = ciOpen?.then; setCiOpen(null); if (then) window.setTimeout(() => setProgStory(then), 350); } }} />
+      {progStory && <Suspense fallback={null}><ProgramStory run={progStory} history={store.history} onClose={() => setProgStory(null)} onProgram={(id) => { setProgStory(null); if (mode === "studio") switchMode("buero"); setProgSheet(id); }} /></Suspense>}
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {tourOffer && !tourId && !splash && (
@@ -2623,7 +2681,7 @@ export function HomePage() {
         ))}
         <button type="button" onClick={() => setAssistOpen(true)} aria-keyshortcuts="Alt+J" aria-label={tr("Frag Kineo")} title={tr("Frag Kineo (Alt J)")}
           className="mt-2 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
-          <span className="mv-ask-btn grid size-10 place-items-center rounded-xl border border-primary/50 bg-primary/12 text-primary"><Sparkles className="size-4" aria-hidden="true" /></span>
+          <span className="mv-ask-btn grid size-10 place-items-center rounded-xl border border-primary/50 bg-[#07080f]"><KineoCore size={30} /></span>
           {tr("Frag Kineo")}
         </button>
         <button type="button" data-tour="tour-btn" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
@@ -2644,7 +2702,7 @@ export function HomePage() {
           <div className="flex items-center gap-2">
             <ModeSwitch mode={mode} onChange={switchMode} />
             <button type="button" onClick={() => setAssistOpen(true)} aria-label={tr("Frag Kineo")}
-              className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-glass text-primary focus-visible:outline-2 focus-visible:outline-ring"><Sparkles className="size-4" aria-hidden="true" /></button>
+              className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/40 bg-[#07080f] focus-visible:outline-2 focus-visible:outline-ring"><KineoCore size={30} /></button>
             <button type="button" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
               className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
           </div>
@@ -2749,29 +2807,45 @@ export function HomePage() {
           {activeProg && (() => {
               const ap = store.activeProgram!, wk = Math.min(programWeek(ap), activeProg.weeks), done = sessionsThisWeek(ap), ph = phaseFor(activeProg, wk);
               const sess = sessionRoutine(activeProg, wk, input, posMode);
+              const total = activeProg.weeks * activeProg.perWeek, all = ap.sessions.length;
+              const thumbs = sess.routine.items.slice(0, 6).map((it) => ({ id: it.ex.id, src: officeThumb(it.ex.id), name: exName(it.ex) }));
+              /* Programm-Cockpit (Welle 11): Gesamtfortschritt · heutige Einheit · Befinden – drei klare Zonen */
               return (
-                <Panel className="relative overflow-hidden p-5">
+                <Panel data-tour="prog-cockpit" className="mv-cockpit relative overflow-hidden p-4 sm:p-5">
                   <span className="pointer-events-none absolute -right-10 -top-12 size-44 rounded-full opacity-30 blur-3xl" style={{ background: activeProg.glow }} aria-hidden="true" />
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-1.5">
-                      <Eyebrow>{tr("Dein Programm")} · {tr("Woche {a} von {b}", { a: wk, b: activeProg.weeks })}</Eyebrow>
-                      <p className="text-xl font-semibold tracking-tight">{tr(activeProg.title)}</p>
+                  <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,20rem)] lg:items-center">
+                    <div className="flex items-center gap-4">
+                      <ProgRing done={all} total={total} glow={activeProg.glow} label={tr("{a} von {b} Einheiten im Programm", { a: all, b: total })}>
+                        <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("Woche")}</span>
+                        <span className="block text-2xl font-bold leading-none tabular-nums">{wk}<span className="text-sm font-medium text-foreground/60">/{activeProg.weeks}</span></span>
+                      </ProgRing>
+                      <div className="min-w-0 space-y-1 lg:hidden">
+                        <Eyebrow>{tr("Dein Programm")}</Eyebrow>
+                        <p className="text-lg font-semibold leading-tight tracking-tight">{tr(activeProg.title)}</p>
+                      </div>
+                    </div>
+                    <div className="min-w-0 space-y-2">
+                      <div className="hidden lg:block"><Eyebrow>{tr("Dein Programm")} · {tr("Woche {a} von {b}", { a: wk, b: activeProg.weeks })}</Eyebrow><p className="text-xl font-semibold tracking-tight">{tr(activeProg.title)}</p></div>
                       <p className="text-sm text-foreground/80">{tr(ph.note)}</p>
-                      <div className="flex items-center gap-1.5 pt-1" role="img" aria-label={tr("{a} von {b} Pausen diese Woche", { a: done, b: activeProg.perWeek })}>
-                        {Array.from({ length: activeProg.perWeek }, (_, k) => <span key={k} className={cn("h-2 w-6 rounded-full", k < done ? "bg-primary shadow-[0_0_10px_var(--primary)]" : "bg-track")} />)}
-                        <span className="ml-2 text-xs tabular-nums text-foreground/75">{done}/{activeProg.perWeek}</span>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <div className="flex items-center gap-1.5" role="img" aria-label={tr("{a} von {b} Pausen diese Woche", { a: done, b: activeProg.perWeek })}>
+                          {Array.from({ length: activeProg.perWeek }, (_, k) => <span key={k} className={cn("h-2 w-5 rounded-full", k < done ? "bg-primary shadow-[0_0_10px_var(--primary)]" : "bg-track")} />)}
+                          <span className="ml-1.5 text-xs tabular-nums text-foreground/75">{done}/{activeProg.perWeek} {tr("diese Woche")}</span>
+                        </div>
+                        <span className="mv-cockpit-strip flex shrink-0 -space-x-2" aria-hidden="true">
+                          {thumbs.map((x, k) => x.src ? <img key={x.id} src={x.src} alt="" loading="lazy" decoding="async" className="size-8 rounded-full border-2 border-background object-cover" style={{ animationDelay: `${k * 70}ms` }} /> : null)}
+                        </span>
                       </div>
                       {sess.skipped.length > 0 && <p className="text-xs text-foreground/75">{tr("Passend zu deinen Bedingungen ausgelassen: {list}", { list: sess.skipped.map((e) => exName(e)).join(", ") })}</p>}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
+                          <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Pause starten")} · {fmt(sess.routine.totalSecs)}
+                        </Button>
+                        <Button variant="ghost" size="sm" className="h-10" onClick={() => setProgSheet(activeProg.id)}><Eye aria-hidden="true" />{tr("Ablauf")}</Button>
+                        <Button variant="ghost" size="sm" className="h-10" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
+                      </div>
                     </div>
-                    <div className="flex flex-col items-end gap-2">
-                      <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
-                        <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Pause starten")} · {fmt(sess.routine.totalSecs)}
-                      </Button>
-                      <span className="flex gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => setProgSheet(activeProg.id)}><Eye aria-hidden="true" />{tr("Ablauf")}</Button>
-                        <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
-                      </span>
-                    </div>
+                    <CheckinMini list={checkins} start={ap.start} onOpen={() => setCiOpen({ context: "week", progId: activeProg.id })} />
                   </div>
                 </Panel>
               );
@@ -2931,7 +3005,7 @@ export function HomePage() {
               </HScroll>
             </section>
 
-            <Panel as="section" aria-labelledby="cfg-h" className="space-y-5 self-start p-5 xl:sticky xl:top-5">
+            <Panel as="section" aria-labelledby="cfg-h" className="space-y-5 self-start p-5 xl:sticky! xl:top-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <Eyebrow>{tr("Deine Pause")}</Eyebrow>
@@ -3287,6 +3361,8 @@ export function HomePage() {
                 {insight.cta && <Button className="mv-cta" onClick={insight.cta.run}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{insight.cta.label}</Button>}
               </div>
             </Panel>
+            <CheckinPanel list={checkins} onOpen={() => setCiOpen({ context: "week" })}
+              program={activeProg && store.activeProgram ? { start: store.activeProgram.start, title: tr(activeProg.title) } : null} />
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel className="space-y-4 p-5">
                 <div className="flex items-center gap-5">
@@ -3351,7 +3427,6 @@ export function HomePage() {
                 <p className="text-xs text-foreground/65">{tr("Studienlage: Lally et al. 2010; Wenn-Dann-Pläne erhöhen die Umsetzung (Meta-Analyse, Silva et al. 2018).")}</p>
               </Panel>
             </div>
-            <div className="grid gap-5 md:grid-cols-2"><Panel className="p-5"><BodyMap secs={weekSecs} title={tr("Bewegte Regionen diese Woche")} onPick={(r) => { setLibRegion(r); setTab("uebungen"); }} /></Panel></div>
               </ChapterPanel>
             )}
             {fsCh === "jahr" && (
@@ -3404,7 +3479,33 @@ export function HomePage() {
             )}
             {fsCh === "erfolge" && (
               <ChapterPanel key="erfolge" name="fs" label={tr("Erfolge")}>
-            <KnowledgeEntry onOpen={() => setKbOpen(true)} />
+            <div className="grid gap-3 md:grid-cols-2">
+              <KnowledgeEntry onOpen={() => openKb()} />
+              <button type="button" onClick={() => openKb("quiz")} aria-haspopup="dialog" data-tour="fs-quiz"
+                className="mv-press mv-glow-card mv-qz-entry flex w-full items-center gap-3 rounded-2xl border border-line bg-glass p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary to-[var(--mv-accent2)] text-primary-foreground" aria-hidden="true"><Sparkles className="size-5" /></span>
+                <span className="min-w-0 flex-1"><span className="block font-semibold">{tr("Quiz „Stimmt das?“")}</span><span className="block truncate text-xs text-foreground/75">{tr("Fünf Aussagen, jede Auflösung mit Quelle")}</span></span>
+                <Play className="size-4 shrink-0 text-foreground/60" aria-hidden="true" />
+              </button>
+            </div>
+            {(store.programRuns ?? []).length > 0 && (
+              <Panel className="p-5" data-tour="fs-programme">
+                <h2 className="text-lg font-semibold">{tr("Abgeschlossene Programme")}</h2>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {[...(store.programRuns ?? [])].reverse().map((run) => {
+                    const pg = PROGRAMS.find((x) => x.id === run.id);
+                    return (
+                      <li key={`${run.id}-${run.end}`} className="flex items-center gap-3 rounded-2xl border border-line bg-glass p-3">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: pg?.glow }} aria-hidden="true"><Award className="size-5" /></span>
+                        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{pg ? tr(pg.title) : run.id}</span>
+                          <span className="block text-xs text-foreground/75">{tr("{n} Einheiten · fertig am {d}", { n: run.sessions.length, d: new Date(run.end).toLocaleDateString(locale(), { day: "numeric", month: "short" }) })}</span></span>
+                        <Button size="sm" variant="outline" className="h-10" onClick={() => setProgStory(run)}><Play aria-hidden="true" />{tr("Story")}</Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Panel>
+            )}
             <Panel className="p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold">{tr("Meilensteine")}</h2>
@@ -3434,6 +3535,8 @@ export function HomePage() {
             )}
             {fsCh === "verlauf" && (
               <ChapterPanel key="verlauf" name="fs" label={tr("Verlauf")}>
+            <div className="grid items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
+            <Panel className="p-5 lg:sticky! lg:top-4"><BodyMap secs={recentSecs} title={tr("Bewegte Regionen · letzte 4 Wochen")} onPick={(r) => { setLibRegion(r); setTab("uebungen"); }} /></Panel>
             <Panel className="p-5">
                 <h2 className="mb-3 text-lg font-semibold">{tr("Letzte Pausen")}</h2>
                 {store.history.length === 0 ? <p className="text-sm">{tr("Noch keine Bewegungspause gemacht.")}</p> : (
@@ -3454,6 +3557,7 @@ export function HomePage() {
                   </ul>
                 )}
               </Panel>
+            </div>
               </ChapterPanel>
             )}
           </section>

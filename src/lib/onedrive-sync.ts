@@ -18,9 +18,13 @@ export interface SyncDoc<T> { app: "kineo"; v: 2; savedAt: string; device: strin
 export const SHARED_KEYS = ["movelet:voice", "movelet:sound", "movelet:countdown", "movelet:gymCoach", "movelet:appearance", "movelet:splash", "movelet:env",
   "movelet:ownSlots", "movelet:slotMode", "movelet:slotLen", "movelet:gymSched", "movelet:calendar", "movelet:retestEvent"] as const;
 /** Zuordnungen „Termin → Outlook-Eintrag“: werden vereinigt, damit kein Gerät doppelte Einträge anlegt. */
-const MAP_KEYS = ["movelet:outlookEvents", "movelet:gymEvents"] as const;
+const MAP_KEYS = ["movelet:outlookEvents", "movelet:gymEvents", "kineo:wissen"] as const;
+/** Listen mit einem Eintrag pro Woche (Befinden, Welle 11): Einträge aller Geräte vereinigen, je Woche gewinnt der neuere. */
+const WEEK_LIST_KEYS = ["kineo:befinden"] as const;
+const weekOf = (iso: string) => { const d = new Date(iso); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+const readList = (k: string): { at: string }[] => { try { const v = JSON.parse(localStorage.getItem(k) ?? "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.at === "string") : []; } catch { return []; } };
 const SNAP_KEY = "movelet:settingsSynced";
-export interface SharedSettings { at: string; values: Record<string, string | null>; maps?: Record<string, Record<string, string>> }
+export interface SharedSettings { at: string; values: Record<string, string | null>; maps?: Record<string, Record<string, string>>; lists?: Record<string, { at: string }[]> }
 
 const readMap = (k: string): Record<string, string> => { try { const v = JSON.parse(localStorage.getItem(k) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
 
@@ -49,12 +53,31 @@ export function mergeShared(remote?: SharedSettings): { out: SharedSettings; app
     maps[k] = m;
     try { localStorage.setItem(k, JSON.stringify(m)); } catch { /* voll */ }
   }
+  const lists: Record<string, { at: string }[]> = {};
+  for (const k of WEEK_LIST_KEYS) {
+    const mine = readList(k);
+    const theirs = Array.isArray(remote?.lists?.[k]) ? remote!.lists![k].filter((x) => x && typeof x.at === "string") : [];
+    const byWeek = new Map<string, { at: string }>();
+    for (const e of [...theirs, ...mine]) { const w = weekOf(e.at); const cur = byWeek.get(w); if (!cur || cur.at < e.at) byWeek.set(w, e); }
+    const merged = [...byWeek.values()].sort((a, b) => a.at.localeCompare(b.at));
+    lists[k] = merged;
+    if (JSON.stringify(merged) !== JSON.stringify(mine)) {
+      try { localStorage.setItem(k, JSON.stringify(merged)); window.dispatchEvent(new Event("kineo:befinden")); } catch { /* voll */ }
+    }
+  }
+  if (theirsChanged(maps, remote)) window.dispatchEvent(new Event("kineo:wissen"));
   if (applied.includes("movelet:appearance")) { applyAppearance(readAppearance()); window.dispatchEvent(new Event("kineo:look")); }
   if (applied.length) window.dispatchEvent(new Event("kineo-settings"));
   const same = !!remote && !localEdit && SHARED_KEYS.every((k) => (remote.values?.[k] ?? null) === (values[k] ?? null));
-  const out: SharedSettings = { at: same ? remote!.at : new Date().toISOString(), values, maps };
+  const out: SharedSettings = { at: same ? remote!.at : new Date().toISOString(), values, maps, lists };
   try { localStorage.setItem(SNAP_KEY, JSON.stringify({ at: out.at, values })); } catch { /* voll */ }
   return { out, applied };
+}
+
+/** Hat der Abgleich neue Wissenshappen von anderen Geräten gebracht? (Dann die Wissensbox auffrischen) */
+function theirsChanged(maps: Record<string, Record<string, string>>, remote?: SharedSettings) {
+  const r = remote?.maps?.["kineo:wissen"];
+  return !!r && Object.keys(r).length > 0 && Object.keys(maps["kineo:wissen"] ?? {}).length > 0;
 }
 
 export function readMeta(): SyncMeta {

@@ -17,11 +17,11 @@ export function ProgramSheet({ program: p, open, onOpenChange, thumb, name, acti
 }) {
   return (
     <Sheet open={open && !!p} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[92dvh] max-w-3xl overflow-y-auto rounded-t-3xl pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+      <SheetContent side="bottom" className="mx-auto max-h-[92dvh] max-w-3xl overflow-y-auto rounded-t-3xl pr-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         {p && (
           <>
             <span className="pointer-events-none absolute -right-10 -top-16 size-56 rounded-full opacity-35 blur-3xl" style={{ background: p.glow }} aria-hidden="true" />
-            <SheetHeader>
+            <SheetHeader className="pr-12">
               <SheetTitle className="text-2xl tracking-tight">{t(p.title)}</SheetTitle>
               <SheetDescription>{t(p.desc)}</SheetDescription>
             </SheetHeader>

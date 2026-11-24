@@ -40,8 +40,8 @@ export function RecoverySheet({ open, onOpenChange, rec, onPick, onMobility }: {
   const longAgo = rec.areas.filter((a) => a.daysSince != null && a.daysSince >= 7);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mv-train mx-auto max-h-[92dvh] max-w-2xl overflow-y-auto rounded-t-3xl pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-        <SheetHeader>
+      <SheetContent side="bottom" className="mv-train mx-auto max-h-[92dvh] max-w-2xl overflow-y-auto rounded-t-3xl pr-0 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <SheetHeader className="pr-12">
           <SheetTitle>{t("Erholung")}</SheetTitle>
           <SheetDescription>{recoverySentence(rec)}</SheetDescription>
         </SheetHeader>

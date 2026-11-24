@@ -24,8 +24,8 @@ export function AuszeitSheet({ open, onOpenChange, onStarted }: { open: boolean;
   const fmt = (d: Date) => d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" });
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[92dvh] max-w-lg overflow-y-auto rounded-t-3xl">
-        <SheetHeader>
+      <SheetContent side="bottom" className="mx-auto max-h-[92dvh] max-w-lg overflow-y-auto rounded-t-3xl pr-0">
+        <SheetHeader className="pr-12">
           <SheetTitle>{t("Auszeit nehmen")}</SheetTitle>
           <SheetDescription>{t("Urlaub, krank oder einfach Pause: Deine Serie bleibt erhalten, und Kineo erinnert dich in der Zeit nicht. Danach geht es sanft wieder los.")}</SheetDescription>
         </SheetHeader>

@@ -82,6 +82,9 @@ export interface AssistantContext {
   gym: GymStore;
   seed?: number;
   now?: Date;
+  /** Welle 11: laufendes Programm und abgeschlossene Programme (für „Wirkt mein Programm?“) */
+  activeProgram?: { id: string; start: string; sessions: string[] } | null;
+  programRuns?: { id: string; start: string; end: string; sessions: string[] }[];
 }
 
 const DEFAULT_PROFILE: Profile = { posMode: "gemischt", equipment: ["tisch", "wand"], chairStable: false, experience: 1, exclusions: [], floorOk: false };
@@ -105,6 +108,8 @@ export function loadContext(): AssistantContext {
     history: Array.isArray(raw.history) ? (raw.history as HistEntry[]) : [],
     weeklyGoal: typeof raw.weeklyGoal === "number" ? raw.weeklyGoal : 8,
     gym: { ...GYM_DEFAULT, ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs }, sessions: Array.isArray(g.sessions) ? g.sessions : [] },
+    activeProgram: raw.activeProgram && typeof raw.activeProgram === "object" ? (raw.activeProgram as AssistantContext["activeProgram"]) : null,
+    programRuns: Array.isArray(raw.programRuns) ? (raw.programRuns as NonNullable<AssistantContext["programRuns"]>) : [],
   };
 }
 
@@ -222,7 +227,7 @@ export function parseLimitations(n: string): { tags: Tag[]; rest: string } {
 const FOCUS_RX: { f: BodyFocus; rx: RegExp }[] = [
   { f: "nacken", rx: /\b(nacken\w*|hals|neck)\b/ },
   { f: "schulter", rx: /\b(schulter\w*|shoulders?)\b/ },
-  { f: "handgelenke", rx: /\b(handgelenk\w*|unterarm\w*|wrists?|forearms?)\b/ },
+  { f: "handgelenke", rx: /\b(handgelenk\w*|unterarm\w*|haende|finger|fingern|wrists?|forearms?|hands|fingers)\b/ },
   { f: "core", rx: /\b(core|bauch\w*|rumpf\w*|abs|sixpack|six pack|plank)\b/ },
   { f: "ruecken", rx: /\b(ruecken\w*|kreuz|back)\b/ },
   { f: "brust", rx: /\b(brust|chest)\b/ },
@@ -260,7 +265,7 @@ function parseIntensity(n: string): IntensityWish | undefined {
 
 function parseGoal(n: string): GGoal | undefined {
   if (/\bhyrox\b/.test(n)) return "hyrox";
-  if (/\b(hiit|intervall\w*|interval\w*|tabata|cardio|ausdauer|kondition)\b/.test(n)) return "hiit";
+  if (/\b(hiit|intervall\w*|interval\w*|tabata|cardio|ausdauer|kondition|endurance|conditioning)\b/.test(n)) return "hiit";
   if (/\b(muskelaufbau|aufbau|hypertroph\w*|muscle building|build muscle)\b/.test(n)) return "aufbau";
   if (/\b(kraft|maximalkraft|strength)\b/.test(n)) return "kraft";
   return undefined;

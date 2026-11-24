@@ -2,7 +2,7 @@
 import { HScroll } from "@/components/hscroll";
 import type React from "react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw } from "lucide-react";
+import { Activity, ArrowDown, ArrowLeft, ArrowUp, FlaskConical, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw, Sparkles } from "lucide-react";
 import { TechniqueCard } from "@/components/training/technique-card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -13,6 +13,7 @@ import { t, tn, getLang } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
 import type { Region } from "@/data/movelet";
+import { GCTX_LABEL, GCTX_ORDER, GYM_EFFECT_BASIS, gymEffect, gymEffectText, gymGoodFor, type GCtx } from "@/data/gym-effects";
 import { figLook } from "@/lib/figure";
 import { useFigLook } from "@/lib/use-fig-look";
 
@@ -227,6 +228,22 @@ function DetailVisual({ ex }: { ex: GymEx }) {
   );
 }
 
+/** Wirkung und „Gut bei“ (Welle 11) – beschreibt, was in der Übung passiert, ohne Ergebnisse zu versprechen */
+function GymEffectBlock({ ex }: { ex: GymEx }) {
+  const eff = gymEffect(ex);
+  return (
+    <div className="mv-effect rounded-2xl border border-primary/35 bg-primary/[0.07] p-3.5" data-tour="gym-effect">
+      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary"><Sparkles className="size-3.5" aria-hidden="true" />{t("Wirkung")} · {t(eff.label)}</p>
+      <p className="mt-1.5 text-sm leading-snug">{gymEffectText(eff)}</p>
+      <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+        <span className="text-foreground/70">{t("Gut bei")}</span>
+        {eff.good.map((c) => <span key={c} className="rounded-full border border-line bg-glass px-2 py-0.5">{t(GCTX_LABEL[c])}</span>)}
+        <span className="inline-flex items-center gap-1 rounded-full bg-glass-strong px-2 py-0.5"><FlaskConical className="size-3" aria-hidden="true" />{t(GYM_EFFECT_BASIS)}</span>
+      </p>
+    </div>
+  );
+}
+
 /** Detail: Foto-Ablauf + Muskelkarte + Schritte + Technik-Karte. Leichtere/schwerere Alternativen öffnen sich im selben Fenster. */
 export function ExerciseDetail({ ex, open, onOpenChange, action, renderAction, equipment }: { ex: GymEx | null; open: boolean; onOpenChange: (v: boolean) => void;
   /** Aktionen unter dem Titel – z. B. „Zum Workout“ aus der Bibliothek */ action?: React.ReactNode;
@@ -251,6 +268,7 @@ export function ExerciseDetail({ ex, open, onOpenChange, action, renderAction, e
               <DetailVisual key={shown.id} ex={shown} />
               <MuscleMap muscles={shown.muscles} showLegend />
             </div>
+            <GymEffectBlock ex={shown} />
             <StepGraphic ex={shown} />
             <TechniqueCard key={`tc-${shown.id}`} ex={shown} equipment={equipment} onPick={(g) => setAlt(g.id === ex?.id ? null : g)} />
           </>
@@ -287,6 +305,9 @@ export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction 
 }) {
   const [q, setQ] = useState("");
   const [pat, setPat] = useState<Pattern | "alle">("alle");
+  /* „Wobei?“ (Welle 11): statt nach Bewegungsmuster nach Zweck filtern – Alltagskraft, Haltung, Rücken … */
+  const [by, setBy] = useState<"muster" | "zweck">("muster");
+  const [gc, setGc] = useState<GCtx | "alle">("alle");
   const [eqf, setEqf] = useState<EqFilter>("alle");
   const [lvl, setLvl] = useState<0 | 1 | 2 | 3>(0);
   const [limit, setLimit] = useState(12);
@@ -295,8 +316,8 @@ export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction 
   const needle = q.trim().toLowerCase();
   const list = useMemo(() => {
     const ef = EQ_FILTER.find((f) => f.id === eqf)!;
-    return GYM.filter((g) => (pat === "alle" || g.pattern === pat) && ef.test(g, equipment) && (!lvl || g.lvl === lvl) && (!needle || `${g.de} ${g.en}`.toLowerCase().includes(needle)));
-  }, [pat, eqf, lvl, needle, equipment]);
+    return GYM.filter((g) => (by === "muster" ? pat === "alle" || g.pattern === pat : gc === "alle" || gymGoodFor(g, gc)) && ef.test(g, equipment) && (!lvl || g.lvl === lvl) && (!needle || `${g.de} ${g.en}`.toLowerCase().includes(needle)));
+  }, [by, pat, gc, eqf, lvl, needle, equipment]);
   const nFilters = (eqf !== "alle" ? 1 : 0) + (lvl ? 1 : 0);
   const reset = () => { setEqf("alle"); setLvl(0); setLimit(12); };
   const chip = (on: boolean) => cn("mv-press mv-hit flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring", on ? "border-primary bg-primary/15" : "border-line bg-sunken");
@@ -319,10 +340,18 @@ export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction 
             {nFilters > 0 && <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground" aria-hidden="true">{nFilters}</span>}
           </Button>
         </div>
-        <HScroll className="-mx-1 gap-1.5 px-1 pb-1" role="group" label={t("Bewegungsmuster")}>
-          {(["alle", ...PATTERNS] as const).map((p) => (
+        <HScroll className="-mx-1 gap-1.5 px-1 pb-1" role="group" label={by === "muster" ? t("Bewegungsmuster") : t("Wobei?")}>
+          <button type="button" data-tour="glib-by" onClick={() => { setBy((v) => (v === "muster" ? "zweck" : "muster")); setPat("alle"); setGc("alle"); setLimit(12); }}
+            className={cn(chip(false), "gap-1.5 border-dashed text-primary")} aria-label={by === "muster" ? t("Nach Zweck filtern") : t("Nach Bewegungsmuster filtern")}>
+            {by === "muster" ? <><Sparkles className="size-3.5" aria-hidden="true" />{t("Wobei?")}</> : <><Activity className="size-3.5" aria-hidden="true" />{t("Muster")}</>}
+          </button>
+          {by === "muster" ? (["alle", ...PATTERNS] as const).map((p) => (
             <button key={p} type="button" aria-pressed={pat === p} onClick={() => { setPat(p); setLimit(12); }} className={chip(pat === p)}>
               {p === "alle" ? t("Alle") : PATTERN_LABEL[p][L()]}
+            </button>
+          )) : (["alle", ...GCTX_ORDER] as const).map((c) => (
+            <button key={c} type="button" aria-pressed={gc === c} onClick={() => { setGc(c); setLimit(12); }} className={chip(gc === c)}>
+              {c === "alle" ? t("Alle") : t(GCTX_LABEL[c])}
             </button>
           ))}
         </HScroll>
@@ -345,7 +374,7 @@ export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction 
                   <MuscleMap muscles={g.muscles} className="hidden w-10 shrink-0 sm:block" />
                   <span className="min-w-0">
                     <span className="line-clamp-2 block text-sm font-medium leading-tight sm:text-base">{gName(g)}</span>
-                    <span className="mt-0.5 block truncate text-[11px] text-foreground/70">{PATTERN_LABEL[g.pattern][L()]} · {t("Stufe {n}", { n: g.lvl })}</span>
+                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-primary">{t(gymEffect(g).label)}<span className="font-normal text-foreground/70"> · {t("Stufe {n}", { n: g.lvl })}</span></span>
                     <span className="mt-0.5 block truncate text-[11px] text-foreground/60">{g.equip.map((x) => GEQUIP_LABEL[x][L()]).join(", ")}</span>
                   </span>
                 </span>
@@ -366,7 +395,7 @@ export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction 
       {list.length === 0 && (
         <div className="rounded-xl border border-dashed border-line px-3 py-4 text-sm text-foreground/80">
           {t("Keine Übung gefunden.")}{" "}
-          {(nFilters > 0 || pat !== "alle" || q) && <Button variant="link" className="h-auto p-0" onClick={() => { reset(); setPat("alle"); setQ(""); }}>{t("Alle Filter zurücksetzen")}</Button>}
+          {(nFilters > 0 || pat !== "alle" || gc !== "alle" || q) && <Button variant="link" className="h-auto p-0" onClick={() => { reset(); setPat("alle"); setGc("alle"); setQ(""); }}>{t("Alle Filter zurücksetzen")}</Button>}
         </div>
       )}
       {/* Filter: Geräte und Stufe – die Zahl im Knopf zeigt sofort, wie viele passen */}
