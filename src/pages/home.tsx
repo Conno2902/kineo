@@ -7,7 +7,8 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   Activity, AlertTriangle, Award, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
-  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House, Wind,
+  PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House, Wind, Moon,
+  BellRing, Clock, Images, Lightbulb, FlaskConical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -52,6 +53,12 @@ import { viewTransition } from "@/lib/motion-tokens";
 import { Celebration3D } from "@/components/celebration-lazy";
 import { preloadCelebration } from "@/lib/celebration-preload";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
+import { SignatureArt, SignatureCard } from "@/components/signature-art";
+import { sigBueroIds, sigCaption } from "@/lib/signature";
+import { HoloCard } from "@/components/holo-card";
+import { afterWorkdays, endAuszeit, startAuszeit, useAuszeit } from "@/lib/auszeit";
+import { AuszeitSheet } from "@/components/auszeit-sheet";
+import { WeekBand } from "@/components/week-band";
 import { CalendarPlanner } from "@/components/calendar-planner";
 import { usePauseCompanion } from "@/components/pause-companion";
 import { SoundSettings } from "@/components/sound-settings";
@@ -65,6 +72,11 @@ import { tempoBegin, tempoEnd, tempoRep, useTempoPrefs } from "@/lib/tempo";
 import { WakeChip } from "@/components/wake-chip";
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { requestStudio, type StudioRequest } from "@/lib/assistant-bridge";
+import { CTX_LABEL, CTX_ORDER, EV_PLAIN, effectOf, routineEffects, type Ctx } from "@/data/effects";
+import { BITES, markBiteSeen, pickBite, seenBites, type Bite } from "@/data/knowledge";
+import { KnowledgeBox, KnowledgeEntry } from "@/components/knowledge-box";
+import { bitesOn, useSeenBites } from "@/lib/knowledge-prefs";
+import { ProgramSheet } from "@/components/program-sheet";
 import { Briefcase, CalendarDays, Check, History, LineChart, Mountain, Plus, type LucideIcon } from "lucide-react";
 import type { TrainSub } from "@/components/training/training-tab";
 // Schwere Teile erst bei Bedarf laden: 3D-Figur (three.js) und den Trainingsbereich
@@ -94,7 +106,7 @@ import { BRAND } from "@/lib/brand";
 import { BrandMark, BrandWordmark } from "@/components/brand-logo";
 import { BreathOrb, Celebration, CountUp, StartCountdown } from "@/components/effects";
 import { CommandPalette, type PaletteItem } from "@/components/command-palette";
-import { PROGRAMS, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type ActiveProgram } from "@/data/programs";
+import { PROGRAMS, PROG_EV_LABEL, phaseFor, programWeek, sessionRoutine, sessionsThisWeek, type ActiveProgram } from "@/data/programs";
 import { RoutineBuilder } from "@/components/routine-builder";
 import { ShortcutHelp } from "@/components/onboarding-tour";
 import { SpotlightTour, tourForTab, type TourId } from "@/components/spotlight-tour";
@@ -107,6 +119,9 @@ import { LegalDialog, markWebWelcomed, OwnerGuard, SYNC_AFTER_LOGIN, WebCareBann
 import { applySettings, lastBackup, parseBackup, saveBackup, storageProtected } from "@/lib/web-care";
 import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
+import { DayLine, type DayPlanItem } from "@/components/day-line";
+import { MonthTeaser } from "@/components/month-teaser";
+import { markMonthSeen, openMonthStory, teaserMonth } from "@/lib/month-recap";
 import { APP_URL } from "@/lib/brand";
 import { suggestBreaks } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn } from "@/lib/own-slots";
@@ -118,6 +133,7 @@ import {
   type Equip, type Exercise, type GenInput, type Item, type PosMode, type Region, type Routine, type Tag,
 } from "@/data/movelet";
 const YearLandscape = lazy(() => retryImport(() => import("@/components/year-landscape")));
+const MonthStory = lazy(() => retryImport(() => import("@/components/month-story")).then((m) => ({ default: m.MonthStory })));
 
 /* ───────────── Lokale Speicherung (Privacy by Default: nichts verlässt das Gerät) ───────────── */
 
@@ -582,6 +598,18 @@ function Player({
   const [r, setR] = useState(routine);
   const [idx, setIdx] = useState(0);
   const [phase, setPhase] = useState<"transition" | "work">("work");
+  /* Welle 10: Wissenshappen je Übergang – vorab für die ganze Pause gewählt (nichts doppelt, Neues zuerst) */
+  const [bSalt] = useState(() => String(Date.now()));
+  const bitePlan = useMemo(() => {
+    const seen = seenBites(), skip = new Set<string>(), plan: ({ b: Bite; fresh: boolean } | null)[] = [];
+    if (!bitesOn()) return r.items.map(() => null);
+    r.items.forEach((it, k) => {
+      const b = k > 0 && it.transition > 0 ? pickBite(it.ex.id, { seen, skip, salt: `${bSalt}:${k}` }) : null;
+      if (b) skip.add(b.id);
+      plan.push(b ? { b, fresh: !seen[b.id] } : null);
+    });
+    return plan;
+  }, [r.items, bSalt]);
   const [left, setLeft] = useState(routine.items[0]?.secs ?? 0);
   const [running, setRunning] = useState(true);
   const [intro, setIntro] = useState(() => localStorage.getItem("movelet:countdown") !== "0");
@@ -666,6 +694,10 @@ function Player({
   const elapsed = r.items.slice(0, idx).reduce((a, b) => a + b.total, 0) + (phase === "work" ? item.transition + item.secs - left : item.transition - left);
 
   useEffect(() => { rootRef.current?.focus(); preloadCelebration(); return () => stopSpeaking(); }, []);
+  /* Gezeigter Wissenshappen landet in der Wissensbox */
+  const bite = phase === "transition" ? bitePlan[idx] ?? null : null;
+  const effNow = effectOf(item.ex.id);
+  useEffect(() => { if (bite) markBiteSeen(bite.b.id); }, [bite]);
 
   /* Coach: Ansagen beim Start jeder Phase, Signaltöne im Countdown, Seitenwechsel zur Halbzeit */
   const info = clipInfo(item.ex.id);
@@ -906,7 +938,7 @@ function Player({
             <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} />
           )}
           <div className="mv-stage-scrim pointer-events-none absolute inset-x-0 top-0 h-28 rounded-t-2xl md:h-32" aria-hidden="true" />
-          <div className="pointer-events-none absolute left-4 top-3.5 max-w-[78%] md:top-4 md:max-w-[70%]">
+          <div className={cn("pointer-events-none absolute left-4 top-3.5 max-w-[78%] transition-opacity md:top-4 md:max-w-[70%]", phase === "transition" && "opacity-0")}>
             <Eyebrow>{tr("Übung {a} von {b}", { a: idx + 1, b: r.items.length })} · {tr(ROLE_LABEL[item.role])}</Eyebrow>
             <h1 className="mt-1 text-xl font-semibold tracking-tight drop-shadow md:text-3xl" aria-live="polite">{exName(item.ex)}</h1>
           </div>
@@ -919,11 +951,19 @@ function Player({
           {intro && !pipWin && <StartCountdown onDone={() => setIntro(false)} />}
           {!intro && !pipWin && item.ex.id === "EX-042" && phase === "work" && !still && <BreathOrb running={running} />}
           {phase === "transition" && (
-            <div className="mv-bp-trans absolute inset-0 grid place-items-center rounded-2xl backdrop-blur-sm">
-              <div className="text-center">
+            <div className="mv-bp-trans absolute inset-0 grid place-items-center overflow-hidden rounded-2xl backdrop-blur-sm">
+              <div className="w-full px-4 text-center">
                 <span className="mv-ph-chip mv-ph-chip-big" data-ph="rest"><Wind aria-hidden="true" />{tr("Gleich geht es weiter mit")}</span>
-                <p className="mt-2 text-3xl font-semibold">{exName(item.ex)}</p>
+                <p className="mv-bp-trans-name mt-2 line-clamp-2 text-3xl font-semibold">{exName(item.ex)}</p>
                 <p className="mt-2 text-sm">{seated ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen")}{item.ex.req.length ? ` · ${item.ex.req.map((q) => equipLabel(q)).join(", ")}` : ""}</p>
+                {effNow && <p className="mv-bp-eff mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary/25 px-3 py-1 text-xs font-semibold"><Sparkles className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{tr(effNow.label)}</span></p>}
+                {bite && (
+                  <div className="mv-bp-bite mx-auto mt-3 max-w-sm rounded-2xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-left backdrop-blur" role="note" aria-label={tr("Gewusst?")}>
+                    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/75"><Lightbulb className="size-3.5 text-primary" aria-hidden="true" />{tr("Gewusst?")}{bite.fresh && <span className="mv-bp-bite-new normal-case tracking-normal text-primary">· {tr("neu in deiner Wissensbox")}</span>}</p>
+                    <p className="mt-1 text-sm leading-snug">{tr(bite.b.text)}</p>
+                    <p className="mv-bp-bite-src mt-1 truncate text-[11px] text-white/60">{tr(bite.b.src)}</p>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1050,14 +1090,18 @@ function Player({
 
 /* ───────────── Abschluss ───────────── */
 
-function Feedback({ routine, completed, complaint, day, onSave, onAgain }: {
+function Feedback({ routine, completed, complaint, day, onSave, onAgain, at, onKnowledge }: {
   routine: Routine; completed: boolean; complaint?: { symptom: Symptom; ex: Exercise };
+  /** Zeitpunkt des gespeicherten Eintrags – Startwert der Bewegungs-Signatur */ at: string;
   /** Stand nach dieser Pause: heute erledigt/Tagesziel, Serie (Arbeitstage) */
   day: { done: number; goal: number; streak: number };
   onSave: (e: Partial<Entry>, lessIds: string[]) => void;
   /** Speichern und direkt noch eine kurze Runde */
   onAgain: (e: Partial<Entry>, lessIds: string[]) => void;
+  /** Wissensbox öffnen (Welle 10) */
+  onKnowledge: () => void;
 }) {
+  const seenB = useSeenBites();
   const [fit, setFit] = useState<NonNullable<Entry["fit"]> | "">("");
   const [intensity, setIntensity] = useState<NonNullable<Entry["intensity"]> | "">("");
   const [less, setLess] = useState<string[]>([]);
@@ -1113,6 +1157,32 @@ function Feedback({ routine, completed, complaint, day, onSave, onAgain }: {
               </dl>
             )}
             {goalHit && <p className="mv-finish-goal mt-3 inline-flex items-center gap-2 rounded-full bg-primary/15 px-3 py-1.5 text-sm font-semibold text-primary"><Award className="size-4" aria-hidden="true" />{tr("Tagesziel erreicht")}</p>}
+            {completed && (() => {
+              /* Welle 10: Was hat diese Pause bewirkt? – Wirkprinzipien als Chips, dazu neu entdeckte Wissenshappen */
+              const fx = routineEffects(routine.items.map((x) => x.ex.id));
+              if (!fx.mechs.length) return null;
+              const startMs = Date.parse(at) - (routine.totalSecs + 120) * 1000;
+              const fresh = BITES.filter((b) => { const v = seenB[b.id]; return !!v && Date.parse(v) >= startMs; });
+              return (
+                <div className="mv-fx-sum mt-4 w-full rounded-2xl border border-line bg-sunken/70 p-3 text-left" data-tour="fb-effect">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">{tr("Das hat diese Pause bewirkt")}</p>
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {fx.mechs.slice(0, 4).map((m, i) => <li key={m.key} className="mv-fx-chip inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold" style={{ animationDelay: `${i * 90}ms` }}><Sparkles className="size-3 text-primary" aria-hidden="true" />{tr(m.label)}</li>)}
+                  </ul>
+                  <p className="mt-2 text-xs text-foreground/75">{tr("Gut bei")}: {fx.ctx.slice(0, 3).map((c) => tr(CTX_LABEL[c])).join(" · ")}</p>
+                  {fresh.length > 0 && (
+                    <button type="button" onClick={onKnowledge} className="mv-hit mt-2 flex w-full items-center gap-2 border-t border-line pt-2 text-left text-xs font-semibold text-primary">
+                      <Lightbulb className="size-4 shrink-0" aria-hidden="true" />{tn(fresh.length, "{n} neuer Wissenshappen in deiner Wissensbox", "{n} neue Wissenshappen in deiner Wissensbox")}<ChevronRight className="ml-auto size-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+            {completed && (() => {
+              const sg = sigBueroIds(routine.items.map((x) => x.ex.id), at, mins);
+              const legend = sg.legend.map((l) => ({ label: regionLabel(l.key), hue: l.hue }));
+              return <SignatureCard className="mv-finish-sig mt-4 w-full" input={sg.input} legend={legend} caption={sigCaption(at, mins, legend.map((l) => l.label))} />;
+            })()}
           </div>
         )}
         {complaint && !urgent && <p className="text-sm">{tr("„{name}“ ist vorsorglich gesperrt. Bei anhaltenden Beschwerden lass sie ärztlich abklären.", { name: exName(complaint.ex) })}</p>}
@@ -1176,6 +1246,14 @@ const SOURCES: Record<string, string> = {
   "SRC-25": "Balban et al. 2023, Cell Rep Med: Kurze Atemübungen, u. a. Seufzer-Atmung (RCT)",
   "SRC-26": "Stamatakis et al. 2022, Nat Med: Kurze, zügige Alltagsbelastungen (VILPA) und Sterblichkeit (Kohortenstudie, Bewegungssensoren)",
   "SRC-27": "Jenkins et al. 2019, Appl Physiol Nutr Metab: Treppen-„Snacks“ – 3× täglich zügig 3 Stockwerke (60 Stufen), 3 Tage pro Woche über 6 Wochen – verbessern die Ausdauer messbar, wenn auch moderat (RCT)",
+  "SRC-28": "Winters et al. 2004, Phys Ther: Aktives wie passives Dehnen der Hüftbeuger verbesserte die Hüftstreckung (RCT, zwei Dehnformen verglichen)",
+  "SRC-29": "Sheikhhoseini et al. 2018, J Manipulative Physiol Ther: Übungen bei Kopf-Vorhaltung – deutliche Haltungsänderung, mäßig weniger Nackenschmerz (Metaanalyse)",
+  "SRC-30": "Hamilton et al. 2022, iScience: Fersenheben im Sitzen (Soleus) über Stunden senkt den Blutzucker nach dem Essen (kleine Laborstudie)",
+  "SRC-31": "Talens-Estarelles et al. 2023, Cont Lens Anterior Eye: 20-20-20-Regel lindert Augenbeschwerden, solange sie angewendet wird (kleine Studie ohne Kontrollgruppe)",
+  "SRC-32": "Zaccaro et al. 2018, Front Hum Neurosci: Langsames Atmen (unter 10 Atemzüge pro Minute) – Herzratenvariabilität und Entspannung (systematische Übersicht)",
+  "SRC-33": "Sherrington et al. 2019, Cochrane: Gleichgewichts- und Funktionsübungen senken Stürze bei Älteren um etwa ein Viertel (Metaanalyse)",
+  "SRC-34": "Page et al. 2012, Cochrane: Übungen und Mobilisation beim Karpaltunnelsyndrom – nur schwache Hinweise (Übersicht)",
+  "SRC-35": "McLean et al. 2001, Appl Ergon: Mikropausen bei Bildschirmarbeit verringern Beschwerden ohne Leistungsverlust (kleine Studie)",
 };
 const DIRECT_E1 = new Set(["EX-001", "EX-003", "EX-004", "EX-005", "EX-006"]);
 function sourcesFor(ex: Exercise): string[] {
@@ -1191,7 +1269,17 @@ function sourcesFor(ex: Exercise): string[] {
   if (ex.cat === "Kräftigung") out.push("SRC-22", "SRC-24");
   if (ex.id === "EX-120" || ex.id === "EX-085") out.push("SRC-27");
   if (ex.id === "EX-093") out.push("SRC-25");
-  return out;
+  /* Welle 10: Quellen zu einzelnen Wirkprinzipien */
+  const mk = effectOf(ex.id)?.key;
+  if (mk === "hueftbeuger") out.push("SRC-28");
+  if (mk === "kopfhaltung") out.push("SRC-29");
+  if (ex.id === "EX-037") out.push("SRC-30");
+  if (mk === "augen") out.push("SRC-31");
+  if (mk === "atem") out.push("SRC-32");
+  if (mk === "balance") out.push("SRC-33");
+  if (mk === "hand_mobil" || mk === "unterarm_dehnung") out.push("SRC-35");
+  if (ex.id === "EX-081") out.push("SRC-34");
+  return [...new Set(out)];
 }
 
 function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel, favorites, onToggleFav, builder, draft, savedCount, onStartDraft, onAdd, onRemove }: {
@@ -1206,6 +1294,10 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const [fLen, setFLen] = useState<"alle" | "kurz" | "mittel" | "lang">("alle");
   const [favOnly, setFavOnly] = useState(false);
   const [discreetOnly, setDiscreetOnly] = useState(false);
+  const seenB = useSeenBites();
+  /* Welle 10: Übungen auch nach Alltagssituation finden („Langes Sitzen“, „Tippen & Maus“ …) */
+  const [by, setBy] = useState<"koerper" | "situation">("koerper");
+  const [fCtx, setFCtx] = useState<Ctx | "alle">("alle");
   const [q, setQ] = useState("");
   const [region, setRegion] = useState<Region | "alle">(initialRegion);
   const [sel, setSel] = useState<string | null>(initialSel || null);
@@ -1222,12 +1314,13 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
       && (len === "alle" || (len === "kurz" ? itemSecs(e) <= 30 : len === "mittel" ? itemSecs(e) > 30 && itemSecs(e) <= 60 : itemSecs(e) > 60))
       && (!fav || favorites.includes(e.id))
       && (!disc || !!e.discreet)
+      && (fCtx === "alle" || (effectOf(e.id)?.ctx.includes(fCtx) ?? false))
       && (needle === "" || `${e.de} ${e.en} ${e.cat} ${catLabel(e.cat)}`.toLowerCase().includes(needle)));
   };
   /* Passende zuerst – was gerade nicht passt, steht dahinter (mit kurzem Grund auf der Karte) */
   const list = filtered().map((e, i) => ({ e, i, bad: hardExclusion(e, input) ? 1 : 0 })).sort((a, b) => a.bad - b.bad || a.i - b.i).map((x) => x.e);
   const nActive = (fPos !== "alle" ? 1 : 0) + (fEq !== "alle" ? 1 : 0) + (fLen !== "alle" ? 1 : 0) + (favOnly ? 1 : 0) + (discreetOnly ? 1 : 0);
-  const resetAll = () => { setFPos("alle"); setFEq("alle"); setFLen("alle"); setFavOnly(false); setDiscreetOnly(false); setQ(""); setRegion("alle"); more(); };
+  const resetAll = () => { setFPos("alle"); setFEq("alle"); setFLen("alle"); setFavOnly(false); setDiscreetOnly(false); setQ(""); setRegion("alle"); setFCtx("alle"); more(); };
   const ex = sel ? EXERCISES.find((e) => e.id === sel) ?? null : null;
   const reason = ex ? hardExclusion(ex, input) : null;
   const d = ex ? detailFor(ex.id) : undefined;
@@ -1253,15 +1346,24 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
             {nActive > 0 && <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground" aria-label={tn(nActive, "{n} Filter aktiv", "{n} Filter aktiv", { n: nActive })}>{nActive}</span>}
           </Button>
         </div>
-        <HScroll className="-mx-1 gap-1.5 px-1 py-0.5" role="group" label={tr("Körperbereich")}>
-          <button type="button" aria-pressed={region === "alle"} onClick={() => { setRegion("alle"); more(); }} className={pill(region === "alle")}>{tr("Alle")}</button>
-          {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <button key={f} type="button" aria-pressed={region === f} onClick={() => { setRegion(f); more(); }} className={pill(region === f)}>{regionLabel(f)}</button>)}
+        <HScroll className="-mx-1 gap-1.5 px-1 py-0.5" role="group" label={by === "koerper" ? tr("Körperbereich") : tr("Alltagssituation")}>
+          <button type="button" data-tour="lib-by" onClick={() => { setBy((v) => (v === "koerper" ? "situation" : "koerper")); setRegion("alle"); setFCtx("alle"); more(); }}
+            className={cn(pill(false), "border-dashed text-primary")} aria-label={by === "koerper" ? tr("Nach Alltagssituation filtern") : tr("Nach Körperbereich filtern")}>
+            {by === "koerper" ? <><Sparkles className="size-3.5" aria-hidden="true" />{tr("Wobei?")}</> : <><Activity className="size-3.5" aria-hidden="true" />{tr("Körper")}</>}
+          </button>
+          {by === "koerper" ? <>
+            <button type="button" aria-pressed={region === "alle"} onClick={() => { setRegion("alle"); more(); }} className={pill(region === "alle")}>{tr("Alle")}</button>
+            {FOCI.filter((f) => f !== "ganzkoerper").map((f) => <button key={f} type="button" aria-pressed={region === f} onClick={() => { setRegion(f); more(); }} className={pill(region === f)}>{regionLabel(f)}</button>)}
+          </> : <>
+            <button type="button" aria-pressed={fCtx === "alle"} onClick={() => { setFCtx("alle"); more(); }} className={pill(fCtx === "alle")}>{tr("Alle")}</button>
+            {CTX_ORDER.map((c) => <button key={c} type="button" aria-pressed={fCtx === c} onClick={() => { setFCtx(c); more(); }} className={pill(fCtx === c)}>{tr(CTX_LABEL[c])}</button>)}
+          </>}
         </HScroll>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs tabular-nums text-foreground/75" role="status">{tn(list.length, "{n} Übung", "{n} Übungen", { n: list.length })}{nActive > 0 || q || region !== "alle" ? ` · ${tr("gefiltert")}` : ""}</p>
+        <p className="text-xs tabular-nums text-foreground/75" role="status">{tn(list.length, "{n} Übung", "{n} Übungen", { n: list.length })}{nActive > 0 || q || region !== "alle" || fCtx !== "alle" ? ` · ${tr("gefiltert")}` : ""}</p>
         <div className="flex items-center gap-1">
-          {(nActive > 0 || q || region !== "alle") && <Button variant="ghost" size="sm" className="h-9" onClick={resetAll}><RotateCcw aria-hidden="true" />{tr("Zurücksetzen")}</Button>}
+          {(nActive > 0 || q || region !== "alle" || fCtx !== "alle") && <Button variant="ghost" size="sm" className="h-9" onClick={resetAll}><RotateCcw aria-hidden="true" />{tr("Zurücksetzen")}</Button>}
           {savedCount > 0 && draft.length === 0 && <Button variant="ghost" size="sm" className="h-9" onClick={() => setBuilderOpen(true)}><ListPlus aria-hidden="true" />{tn(savedCount, "Eigene Pause ({n})", "Eigene Pausen ({n})", { n: savedCount })}</Button>}
         </div>
       </div>
@@ -1285,7 +1387,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5 p-2.5">
                   <span className="line-clamp-2 text-sm font-semibold leading-tight">{exName(e)}</span>
-                  <span className="truncate text-[11px] text-foreground/75">{e.regions.map((r) => regionLabel(r)).join(", ")} · {e.secs} s{e.bilateral ? " × 2" : ""}</span>
+                  <span className="truncate text-[11px] text-foreground/75"><span className="text-primary">{effectOf(e.id) ? tr(effectOf(e.id)!.label) : e.regions.map((r) => regionLabel(r)).join(", ")}</span> · {e.secs} s{e.bilateral ? " × 2" : ""}</span>
                   {why && <span className="text-[11px] font-medium text-foreground/70"><span className="sr-only">{tr("passt gerade nicht")}: </span>{why === "Intensität" ? tr("zu intensiv für jetzt") : why === "Schwierigkeit" ? tr("eher für Geübte") : tr(why)}</span>}
                   {favorites.includes(e.id) && <span className="sr-only">{tr("Favorit")}</span>}
                   {e.discreet && <span className="sr-only">{tr("Meeting-tauglich")}</span>}
@@ -1383,6 +1485,24 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                 <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-line-strong bg-glass" : "border-primary/50 bg-primary/10")} role="status">
                   {reason ? <>{tr("Passt gerade nicht zu deinen Einstellungen: {reason}.", { reason: tr(reason) })}{" "}{reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>{tr("Wieder freigeben")}</Button>}</> : tr("Passt zu deinen Einstellungen.")}
                 </p>
+                {(() => {
+                  /* Welle 10: Wirkung zuerst – was die Übung im Körper tut, wobei sie hilft, wie gut das belegt ist */
+                  const eff = effectOf(ex.id);
+                  if (!eff) return null;
+                  const bite = BITES.find((b) => b.mech?.includes(eff.key) && seenB[b.id]);
+                  return (
+                    <div className="mv-effect rounded-2xl border border-primary/35 bg-primary/[0.07] p-3.5" data-tour="lib-effect">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary"><Sparkles className="size-3.5" aria-hidden="true" />{tr("Wirkung")} · {tr(eff.label)}</p>
+                      <p className="mt-1.5 text-sm leading-snug">{tr(eff.text)}</p>
+                      <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                        <span className="text-foreground/70">{tr("Gut bei")}</span>
+                        {eff.ctx.map((c) => <span key={c} className="rounded-full border border-line bg-glass px-2 py-0.5">{tr(CTX_LABEL[c])}</span>)}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-glass-strong px-2 py-0.5"><FlaskConical className="size-3" aria-hidden="true" />{tr(EV_PLAIN[ex.ev])}</span>
+                      </p>
+                      {bite && <p className="mt-2 flex gap-1.5 border-t border-line pt-2 text-xs leading-snug text-foreground/80"><Lightbulb className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" /><span>{tr(bite.text)} <span className="text-foreground/60">({tr(bite.src)})</span></span></p>}
+                    </div>
+                  );
+                })()}
                 <dl className="grid grid-cols-3 gap-4">
                   <Stat label={tr("Dauer")} value={`${ex.secs} s${ex.bilateral ? " × 2" : ""}`} />
                   <Stat label={tr("Intensität")} value={tr(INT_LABEL[ex.int])} />
@@ -1460,6 +1580,8 @@ const NAV_STUDIO: { id: NavId; label: string; icon: typeof Zap }[] = [
 ];
 const NAV = [...NAV_BUERO, ...NAV_STUDIO.filter((n) => n.id !== "profil")];
 const FS_CHAPTERS = ["woche", "jahr", "erfolge", "verlauf"] as const;
+/** Planen (Büro) in Kapiteln: Tageslinie · Wochenplaner · Erinnerungen · Wege zu dir */
+const BP_CHAPTERS = ["heute", "woche", "erinnern", "wege"] as const;
 const MODE_KEY = "kineo:mode";
 const SUB_KEY = "movelet:trainSub";
 const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" ? "coach" : v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
@@ -1496,7 +1618,10 @@ const SETTING_INDEX: { label: string; kw: string; to: string; where: string }[] 
   { label: "Mein Studio: Gewichte, Geräte, Gesundheits-Check", kw: "studio gym gewichte hanteln kurzhantel geraete gesundheit check ergometer", to: "prof-studio", where: "Mein Studio" },
   { label: "Daten: Export, Sicherung, Löschen", kw: "daten export sicherung backup loeschen datenschutz privat speichern", to: "prof-data", where: "Daten & Datenschutz" },
   { label: "Geräte abgleichen, aufs Handy holen", kw: "sync abgleich handy smartphone onedrive konto anmelden installieren", to: "prof-mobile", where: "Smartphone & Verbindungen" },
-  { label: "Erinnerungen, Kalender, Begleiter", kw: "erinnerung erinnerungen benachrichtigung kalender outlook teams begleiter wecker", to: "planen", where: "Planen" },
+  { label: "Erinnerungen: Uhrzeiten, Intervall, Benachrichtigungen", kw: "erinnerung erinnerungen benachrichtigung benachrichtigungen uhrzeit intervall wecker ics", to: "planen:erinnern", where: "Planen › Erinnern" },
+  { label: "Tageslinie: mein Tag auf einen Blick", kw: "tag heute tageslinie tagesplan sitzen sitzzeit zeitleiste", to: "planen:heute", where: "Planen › Heute" },
+  { label: "Wochenplaner mit Outlook-Kalender", kw: "kalender outlook woche wochenplan wochenplaner luecke luecken termine", to: "planen:woche", where: "Planen › Woche" },
+  { label: "Begleiter, Hinweiston, Teams-Hinweis, Handy", kw: "begleiter hinweiston ton teams handy smartphone vibration autostart wege", to: "planen:wege", where: "Planen › Wege" },
 ];
 const fold = (x: string) => x.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
 function SettingsFinder({ onPick }: { onPick: (to: string) => void }) {
@@ -1535,7 +1660,7 @@ function ProfSection({ id, title, sub, scope, icon: Icon, status, open, onToggle
             open ? "border-line-strong bg-glass-strong" : "border-line bg-glass hover:border-primary/50")}>
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" aria-hidden="true"><Icon className="size-5" /></span>
           <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight">{title}<ScopeChip k={scope} /></span>
+            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight">{title}{scope !== "both" && <ScopeChip k={scope} />}</span>
             <span className="block text-sm font-normal text-foreground/70">{sub}</span>
           </span>
           {status && <span className="hidden shrink-0 rounded-full border border-line bg-sunken px-2.5 py-1 text-xs font-medium text-foreground/80 sm:inline">{status}</span>}
@@ -1575,6 +1700,9 @@ function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mo
 }
 
 export function HomePage() {
+  const auszeit = useAuszeit();
+  const [auszeitOpen, setAuszeitOpen] = useState(false);
+  const [goalEdit, setGoalEdit] = useState(false);
   const [store, setStore] = useStore();
   const phone = useNarrow(640);
   const devKind = useMemo(detectDevice, []);
@@ -1586,6 +1714,21 @@ export function HomePage() {
   const [look, setLook] = useAppearance();
   const [libRegion, setLibRegion] = useState<Region | "alle">("alle");
   const [fsCh, setFsCh] = useChapter("fs", FS_CHAPTERS, "woche");
+  const [bpCh, setBpCh] = useChapter("bp", BP_CHAPTERS, "heute");
+  /* Monatsrückblick (Story): geöffnet über Fortschritt, Befehlspalette, Frag Kineo oder den Hinweis am Monatsanfang */
+  const [monthStory, setMonthStory] = useState<[number, number] | "auto" | null>(null);
+  /* Welle 10: Programm im Detail, Programm-Filter nach Alltagssituation, Wissensbox */
+  const [progSheet, setProgSheet] = useState<string | null>(null);
+  const [progCtx, setProgCtx] = useState<Ctx | "alle">("alle");
+  const [kbOpen, setKbOpen] = useState(false);
+  const [monthSeenV, setMonthSeenV] = useState(0);
+  useEffect(() => {
+    const h = (e: Event) => { const d = (e as CustomEvent<[number, number] | null>).detail; setMonthStory(Array.isArray(d) ? d : "auto"); };
+    /* gleicher Name wie MONTH_EVENT in lib/month-recap */
+    window.addEventListener("kineo:monatsrueckblick", h);
+    return () => window.removeEventListener("kineo:monatsrueckblick", h);
+  }, []);
+  const teaser = useMemo(() => { void monthSeenV; return teaserMonth(store.history, store.gym?.sessions ?? []); }, [store.history, store.gym?.sessions, monthSeenV]);
   const [libSel, setLibSel] = useState("");
   /** Zähler: erneutes Öffnen derselben Übung (Befehlspalette, Assistent) öffnet die Details wieder. */
   const [libNonce, setLibNonce] = useState(0);
@@ -1669,6 +1812,14 @@ export function HomePage() {
   const calToday = useBusyDay(calOn, todayNoon);
   const [ownVersion, setOwnVersion] = useState(0);
   const activeProg = store.activeProgram ? PROGRAMS.find((x) => x.id === store.activeProgram!.id) ?? null : null;
+  /** Programm starten (ersetzt ein laufendes) – aus Karte, Detailblatt oder Assistent */
+  const startProgram = (id: string) => {
+    const pg = PROGRAMS.find((x) => x.id === id);
+    if (!pg) return;
+    setStore((s) => ({ ...s, activeProgram: { id: pg.id, start: new Date().toISOString(), sessions: [] } }));
+    setProgSheet(null);
+    toast.success(tr("Programm „{name}“ gestartet", { name: tr(pg.title) }), { description: tr("Die erste Einheit wartet oben auf der Startseite.") });
+  };
   const todaySlots = useMemo(() => {
     if (!calOn || !store.workdays.includes(todayNoon.getDay())) return [];
     void ownVersion;
@@ -1898,6 +2049,25 @@ export function HomePage() {
     sub: cInWork ? tr("{n} Min ohne Bewegung", { n: cSit }) : tr("Kineo hält sich zurück"),
     progress: cInWork ? cSit / 60 : 0,
   };
+  /* Tageslinie (Planen › Heute): Arbeitsfenster, Mittag, Termine, erledigte und geplante Pausen */
+  const dayLine = (() => {
+    const day = new Date(minuteTick);
+    const workday = store.workdays.includes(day.getDay());
+    const lunch = store.lunch.on ? { start: cAt(store.lunch.from), end: cAt(store.lunch.to) } : null;
+    const busy = calOn ? calToday.busy.filter((b) => b.end > cStart && b.start < cEnd).map((b) => ({ start: Math.max(b.start, cStart), end: Math.min(b.end, cEnd) })) : [];
+    const done = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === day.toDateString())
+      .map((h) => ({ at: new Date(h.at).getTime(), minutes: h.minutes })).sort((a, b) => a.at - b.at);
+    const planned: DayPlanItem[] = [];
+    if (workday && !auszeit.active) {
+      if (calOn && store.reminders.calendar) todaySlots.forEach((sl) => planned.push({ at: sl.start, kind: "slot", len: Math.round((sl.end - sl.start) / 60_000) }));
+      else if (store.reminders.on && store.reminders.mode === "zeiten") store.reminders.times.map(cAt).filter((x) => x >= cStart && x <= cEnd).forEach((at) => planned.push({ at, kind: "zeit" }));
+      else if (store.reminders.on) {
+        const step = Math.max(15, store.reminders.interval) * 60_000;
+        for (let at = cLast + step, n = done.length; at <= cEnd && n < store.reminders.max; at += step, n++) planned.push({ at, kind: "takt" });
+      }
+    }
+    return { start: cStart, end: cEnd, lunch, busy, done, planned, workday };
+  })();
   const companion = usePauseCompanion(companionState, () => startNowRef.current(3, { discreet: !!cMeeting }), snoozeFor);
   const openCompanion = async () => {
     void unlockSound();
@@ -1961,7 +2131,7 @@ export function HomePage() {
   const autoBusy = useRef(false);
   useEffect(() => {
     const cal = calToday.calendar.data as string | undefined;
-    if (!nudgeCfg.autoBook || !calOn || !cal || calToday.isPending || calToday.isError || autoBusy.current) return;
+    if (!nudgeCfg.autoBook || auszeit.active || !calOn || !cal || calToday.isPending || calToday.isError || autoBusy.current) return;
     const now = new Date(); if (!store.workdays.includes(now.getDay())) return;
     const key = `kineo:autoBooked:${now.toDateString()}`;
     if (localStorage.getItem(key)) return;
@@ -1983,13 +2153,14 @@ export function HomePage() {
       if (ok) toast.success(tr("{n} Pausen für heute in Outlook eingetragen – die Erinnerung kommt auch aufs Handy.", { n: ok }));
       else toast.error(tr("Die Pausen konnten nicht in Outlook eingetragen werden. Bitte später erneut versuchen."));
     })();
-  }, [nudgeCfg.autoBook, calOn, calToday.calendar.data, calToday.isPending, calToday.isError, todaySlots, store.workdays, planBreak]);
+  }, [nudgeCfg.autoBook, auszeit.active, calOn, calToday.calendar.data, calToday.isPending, calToday.isError, todaySlots, store.workdays, planBreak]);
 
   /* Erinnerungen, solange Movelet geöffnet ist */
   useEffect(() => {
     const rem = store.reminders;
     const anchors = store.anchors ?? [];
-    if ((!rem.on && !anchors.length) || view.kind === "player" || view.kind === "feedback") return;
+    /* Auszeit (Urlaub, krank, Pause): keine Erinnerungen */
+    if ((!rem.on && !anchors.length) || auszeit.active || view.kind === "player" || view.kind === "feedback") return;
     const notify = (body: string) => {
       setDueAt(Date.now());
       if (nudgeRef.current.sound) chimeRef.current();
@@ -2060,7 +2231,7 @@ export function HomePage() {
     };
     const iv = setInterval(tick, 30000); tick();
     return () => clearInterval(iv);
-  }, [store.reminders, store.workdays, store.lunch, store.anchors, store.history, view.kind, calOn, calToday.busy, todaySlots, snoozeAt]);
+  }, [store.reminders, store.workdays, store.lunch, store.anchors, store.history, view.kind, calOn, calToday.busy, todaySlots, snoozeAt, auszeit.active]);
 
   if (!store.onboarded) {
     return (
@@ -2132,7 +2303,8 @@ export function HomePage() {
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
         {companion.portal}
         <Celebration3D open={pauseCheer} onDone={() => setPauseCheer(false)} variant="buero" title={tr("Pause geschafft!")} subtitle={tr("Gut gemacht – dein Körper sagt danke.")} />
-        <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint}
+        <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} />
+        <Feedback routine={view.routine} completed={view.completed} complaint={view.complaint} at={view.at} onKnowledge={() => setKbOpen(true)}
           day={(() => {
             const todayStr = new Date().toDateString();
             return { done: store.history.filter((h) => h.completed && new Date(h.at).toDateString() === todayStr).length,
@@ -2321,12 +2493,20 @@ export function HomePage() {
       else if (key === "talk") setTalkLevel(value === "knapp" ? "knapp" : value === "viel" ? "viel" : "normal");
       else if (key === "haptics") { localStorage.setItem("kineo:haptics", on ? "1" : "0"); localStorage.setItem("movelet:haptics", on ? "1" : "0"); }
       else if (key === "wake") setWakeWanted(on);
+      else if (key === "auszeit") {
+        if (value === false) endAuszeit();
+        else {
+          const [dur, why] = String(value).split(":");
+          const now = new Date(), fri = new Date(now); fri.setDate(now.getDate() + ((5 - now.getDay() + 7) % 7));
+          startAuszeit(why === "krank" || why === "urlaub" ? why : "pause", dur === "w2" ? afterWorkdays(10) : dur === "w1" ? afterWorkdays(5) : dur === "heute" ? now : fri);
+        }
+      }
       else if (key === "music") { if (value === "leiser") void spNudgeVolume(-15).catch(() => undefined); else if (value === "lauter") void spNudgeVolume(15).catch(() => undefined); else if (value === false) void spPause().catch(() => undefined); else void spPlay().catch(() => undefined); }
     } catch { /* Speicher voll oder nicht verfügbar */ }
   };
   const onAssistant = (a: { run: string; payload: unknown }) => {
     const p = (a.payload ?? {}) as { area?: "buero" | "studio"; routine?: Routine; workout?: Extract<StudioRequest, { kind: "workout" }>["workout"]; id?: string; ids?: string[];
-      to?: string; chapter?: string; key?: string; value?: string | number | boolean; minutes?: number; focus?: Region; discreet?: boolean; exerciseId?: string; unblock?: boolean; forget?: boolean };
+      to?: string; chapter?: string; key?: string; value?: string | number | boolean; minutes?: number; focus?: Region; discreet?: boolean; exerciseId?: string; unblock?: boolean; forget?: boolean; panel?: string; ym?: number[] };
     if (a.run === "setting") { if (p.key != null && p.value != null) applySetting(p.key, p.value); return; }
     if (a.run === "remember") {
       const ids = [...(p.ids ?? []), ...(p.exerciseId ? [p.exerciseId] : [])].filter((x) => EXERCISES.some((e) => e.id === x));
@@ -2339,6 +2519,14 @@ export function HomePage() {
     else if (a.run === "quickStart") startNow(p.minutes ?? 3, { focus: p.focus, discreet: p.discreet });
     else if (a.run === "navigate" && p.to) { go(p.to as NavId); if (p.chapter) { const [n, id] = p.chapter.split(":"); if (n && id) openChapter(n, id); } }
     else if (a.run === "mode" && (p.area === "buero" || p.area === "studio")) switchMode(p.area);
+    else if (a.run === "openPanel" && p.panel === "monat") setMonthStory(Array.isArray(p.ym) && p.ym.length === 2 ? [Number(p.ym[0]), Number(p.ym[1])] : "auto");
+    else if (a.run === "openPanel" && p.panel === "wissen") setKbOpen(true);
+    else if (a.run === "openPanel" && p.panel === "programme") {
+      if (mode === "studio") switchMode("buero");
+      if (activeProg) setProgSheet(activeProg.id);
+      else { go("heute"); setHeuteOpenState("pr"); window.setTimeout(() => document.getElementById("pr-h")?.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" }), 300); }
+    }
+    else if (a.run === "openPanel" && p.panel === "programm" && p.id && PROGRAMS.some((x) => x.id === p.id)) { if (mode === "studio") switchMode("buero"); setProgSheet(p.id); }
     else if (a.run === "openExercise" && p.id) { if (p.area === "studio") go("tr-uebungen"); else { setLibRegion("alle"); setLibSel(p.id); setLibNonce((n) => n + 1); setTab("uebungen"); } }
     else if (a.run === "openBuilder") { if (p.area === "studio") { go("tr-start"); requestStudio({ kind: "builder" }); } else { if (p.ids?.length) setDraft(p.ids); setTab("uebungen"); } }
   };
@@ -2348,13 +2536,16 @@ export function HomePage() {
     ...(["nacken", "schultern", "ruecken", "handgelenke"] as Region[]).map((r) => ({ id: `focus-${r}`, group: tr("Aktionen"), label: tr("3 Minuten für {region}", { region: regionLabel(r) }), icon: <Activity className="size-4" />, run: () => startNow(3, { focus: r }) })),
     ...NAV.map((n) => ({ id: `nav-${n.id}`, group: tr("Bereiche"), label: `${tr(n.id.startsWith("tr-") ? "Studio" : "Büro")} › ${tr(n.label)}`, icon: <n.icon className="size-4" />, run: () => go(n.id) })),
     { id: "nav-profil", group: tr("Bereiche"), label: tr("Profil"), icon: <UserRound className="size-4" />, run: () => go("profil") },
+    { id: "month-story", group: tr("Aktionen"), label: tr("Monatsrückblick ansehen"), icon: <Images className="size-4" />, run: () => openMonthStory() },
+    { id: "wissensbox", group: tr("Aktionen"), label: tr("Wissensbox öffnen"), icon: <Lightbulb className="size-4" />, run: () => setKbOpen(true) },
+    ...PROGRAMS.map((pg) => ({ id: `prog-${pg.id}`, group: tr("Programme"), label: tr(pg.title), icon: <CalendarClock className="size-4" />, run: () => setProgSheet(pg.id) })),
     { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
     { id: "set-dark", group: tr("Einstellungen"), label: tr("Dunkles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("dunkel") },
     { id: "set-light", group: tr("Einstellungen"), label: tr("Helles Design"), icon: <Gauge className="size-4" />, run: () => setTheme("hell") },
     ...B_MOTTOS.map((m) => ({ id: `bm-${m.id}`, group: tr("Einstellungen"), label: tr("Büro-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ bMotto: m.id }) })),
     ...S_MOTTOS.map((m) => ({ id: `sm-${m.id}`, group: tr("Einstellungen"), label: tr("Studio-Motto: {name}", { name: tr(m.label) }), icon: <Sparkles className="size-4" />, run: () => setLook({ sMotto: m.id }) })),
     { id: "set-lang", group: tr("Einstellungen"), label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen", icon: <Gauge className="size-4" />, run: () => setLangState(lang === "de" ? "en" : "de") },
-    { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); setTab("planen"); } },
+    { id: "set-cal", group: tr("Einstellungen"), label: calOn ? tr("Kalender nicht mehr verwenden") : tr("Outlook-Kalender verwenden"), icon: <CalendarClock className="size-4" />, run: () => { setCalOn(!calOn); openChapter("bp", "woche"); setTab("planen"); } },
     { id: "help-splash", group: tr("Hilfe"), label: tr("Begrüßungsbildschirm ansehen"), icon: <Sparkles className="size-4" />, run: () => setSplash(true) },
     { id: "help-tour", group: tr("Hilfe"), label: tr("Einführungstour starten"), icon: <Sparkles className="size-4" />, run: () => setTourOpen(true) },
     { id: "help-section-tour", group: tr("Hilfe"), label: tr("Tour für diesen Bereich starten"), icon: <Compass className="size-4" />, run: startSectionTour },
@@ -2386,7 +2577,15 @@ export function HomePage() {
       <LegalDialog open={legalOpen} onOpenChange={setLegalOpen} />
       <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
+      <AuszeitSheet open={auszeitOpen} onOpenChange={setAuszeitOpen} onStarted={(d) => toast.success(tr("Auszeit bis {d} – erhol dich gut. Deine Serie bleibt erhalten.", { d: d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) }))} />
       {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} /></Suspense>}
+      {monthStory && <Suspense fallback={null}><MonthStory history={store.history} sessions={store.gym?.sessions ?? []} start={monthStory === "auto" ? undefined : monthStory}
+        onClose={() => { setMonthStory(null); setMonthSeenV((v) => v + 1); }} /></Suspense>}
+      <ProgramSheet program={PROGRAMS.find((x) => x.id === progSheet) ?? null} open={!!progSheet} onOpenChange={(v) => { if (!v) setProgSheet(null); }}
+        thumb={officeThumb} name={(id) => (byId(id) ? exName(byId(id)!) : id)} done={!!progSheet && (store.programsDone ?? []).includes(progSheet)}
+        active={activeProg && activeProg.id === progSheet ? { week: programWeek(store.activeProgram!) } : null}
+        replaces={activeProg && activeProg.id !== progSheet ? activeProg.title : null} onStart={startProgram} />
+      <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} />
       <SpotlightTour id={tourId} brand={BRAND} onShowTab={showTab} onClose={() => { if (tourId) localStorage.setItem(tourId === "app" ? "movelet:tour" : `movelet:tour:${tourId}`, "1"); setTourId(null); }} />
       <ShortcutHelp open={keysOpen} onOpenChange={setKeysOpen} />
       {tourOffer && !tourId && !splash && (
@@ -2457,6 +2656,10 @@ export function HomePage() {
         )}
         {/* Android-Zurück auf einem anderen Reiter führt zum Start des Bereichs – erst dort verlässt „Zurück“ die App */}
         <BackToStart enabled={!splash && navTab !== (mode === "studio" ? "tr-start" : "heute")} onHome={() => go(mode === "studio" ? "tr-start" : "heute")} />
+        {/* Am Monatsanfang: der Vormonat als Story (einmal, ausblendbar) */}
+        {!splash && teaser && (tab === "heute" || (tab === "training" && trainSub === "start")) && (
+          <div className="mb-4"><MonthTeaser ym={teaser} onOpen={() => setMonthStory(teaser)} onDismiss={() => { markMonthSeen(teaser[0], teaser[1]); setMonthSeenV((v) => v + 1); }} /></div>
+        )}
         <div key={tab} className="mv-enter">
         {seen.includes("heute") && (
           <KeepAlive mode={tab === "heute" ? "visible" : "hidden"}>
@@ -2470,6 +2673,15 @@ export function HomePage() {
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-foreground/70">{new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</p>
                 <h1 className="mt-0.5 text-2xl font-semibold tracking-tight md:text-3xl">{myName ? tr(`${greet}, {name}`, { name: myName }) : tr(greet)}</h1>
+                {auszeit.active ? (
+                  <div className="mv-auszeit mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-[var(--mv-accent2)]/50 bg-[var(--mv-accent2)]/10 px-3 py-2 text-sm" role="status">
+                    <Moon className="size-4 shrink-0 text-[var(--mv-accent2)]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1"><span className="font-semibold">{tr("Auszeit bis {d}", { d: new Date(`${auszeit.active.to}T12:00:00`).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) })}</span> · {tr("deine Serie bleibt, Kineo erinnert nicht.")}</span>
+                    <Button variant="ghost" size="sm" className="h-9 rounded-lg" onClick={() => { endAuszeit(); toast.success(tr("Willkommen zurück! Heute reicht eine kurze Pause.")); }}>{tr("Auszeit beenden")}</Button>
+                  </div>
+                ) : auszeit.back ? (
+                  <p className="mt-2 flex items-center gap-2 text-sm text-foreground/85" role="status"><Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Schön, dass du wieder da bist – heute reicht eine kurze Pause.")}</p>
+                ) : null}
               </div>
               <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-5">
                 <div className="flex items-center gap-4 sm:contents">
@@ -2518,13 +2730,20 @@ export function HomePage() {
                 <div className="h-1.5 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuemin={0} aria-valuemax={store.weeklyGoal} aria-valuenow={Math.min(week.length, store.weeklyGoal)} aria-label={tr("Wochenziel")}>
                   <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${Math.min(100, (week.length / Math.max(1, store.weeklyGoal)) * 100)}%` }} />
                 </div>
+                {!auszeit.active && (
+                  <button type="button" onClick={() => setAuszeitOpen(true)} className="mv-hit flex min-h-8 items-center gap-1.5 text-xs font-medium text-foreground/75 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                    <Moon className="size-3.5" aria-hidden="true" />{tr("Urlaub oder krank? Auszeit nehmen")}
+                  </button>
+                )}
               </div>
             </div>
             {/* Nächste Lücke */}
-            <button data-tour="gap-cell" type="button" onClick={() => setTab("planen")} className="mv-glow-card col-span-2 flex flex-col gap-2 rounded-3xl border border-primary/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring sm:col-span-1">
-              <Eyebrow>{tr("Nächste Lücke")}</Eyebrow>
-              <p className="text-2xl font-semibold tabular-nums">{nextSlot ? new Date(nextSlot.start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : calOn ? tr("keine mehr") : tr("Kalender aus")}</p>
-              <p className="mt-auto flex items-center gap-1 text-xs text-primary"><CalendarClock className="size-3.5" aria-hidden="true" />{tr("Zum Planer")}</p>
+            <button data-tour="gap-cell" type="button" onClick={() => { openChapter("bp", "heute"); setTab("planen"); }} className="mv-glow-card col-span-2 flex flex-col gap-2 rounded-3xl border border-primary/40 bg-glass p-4 text-left focus-visible:outline-2 focus-visible:outline-ring sm:col-span-1">
+              {/* Mit Kalender: nächste freie Lücke; ohne: nächste geplante Pause aus den Erinnerungen (wie auf der Tageslinie) */}
+              <Eyebrow>{calOn ? tr("Nächste Lücke") : tr("Nächste Pause")}</Eyebrow>
+              <p className="text-2xl font-semibold tabular-nums">{nextSlot ? cHm(nextSlot.start) : calOn ? tr("keine mehr")
+                : auszeit.active ? tr("Auszeit") : cInWork && cNext && cNext <= cEnd ? cHm(Math.max(cNext, minuteTick)) : dayLine.workday && minuteTick < cStart ? tr("ab {t}", { t: cHm(cStart) }) : tr("Feierabend")}</p>
+              <p className="mt-auto flex items-center gap-1 text-xs text-primary"><CalendarClock className="size-3.5" aria-hidden="true" />{tr("Zur Tageslinie")}</p>
             </button>
           </section>
           {activeProg && (() => {
@@ -2548,7 +2767,10 @@ export function HomePage() {
                       <Button className="mv-cta h-12 rounded-xl" disabled={blockedToday || sess.routine.items.length < 2} onClick={() => setView({ kind: "player", custom: sess.routine, programId: activeProg.id })}>
                         <span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("Pause starten")} · {fmt(sess.routine.totalSecs)}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
+                      <span className="flex gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => setProgSheet(activeProg.id)}><Eye aria-hidden="true" />{tr("Ablauf")}</Button>
+                        <Button variant="ghost" size="sm" onClick={() => setStore((s) => ({ ...s, activeProgram: null }))}>{tr("Programm beenden")}</Button>
+                      </span>
                     </div>
                   </div>
                 </Panel>
@@ -2564,7 +2786,7 @@ export function HomePage() {
               </p>
               {justEnded
                 ? <Button className="mv-cta h-10" disabled={blockedToday} onClick={() => setView({ kind: "player", custom: generate({ ...input, minutes: afterMeeting.minutes, focus: afterMeeting.focus, energy: afterMeeting.energy, seed: Math.floor(Math.random() * 1e6) }) })}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{tr("3 Min starten")}</Button>
-                : <Button variant="outline" className="h-10" onClick={() => setTab("planen")}><CalendarClock aria-hidden="true" />{tr("Im Planer ansehen")}</Button>}
+                : <Button variant="outline" className="h-10" onClick={() => { openChapter("bp", "heute"); setTab("planen"); }}><CalendarClock aria-hidden="true" />{tr("Im Planer ansehen")}</Button>}
             </div>
           )}
           {(() => {
@@ -2696,6 +2918,7 @@ export function HomePage() {
                           <span className={cn("rounded-full px-2 py-0.5 font-medium", x.role === "haupt" ? "bg-primary/20 text-foreground" : "bg-track")}>{tr(ROLE_LABEL[x.role])}</span>
                         </span>
                         <span className="mt-3 line-clamp-2 block min-h-[2.5rem] font-medium leading-tight">{exName(x.ex)}</span>
+                        {effectOf(x.ex.id) && <span className="mt-1 block truncate text-[11px] font-medium text-primary">{tr(effectOf(x.ex.id)!.label)}</span>}
                         <span className="mt-2 block text-sm tabular-nums text-foreground/80">{fmt(x.secs)}{x.ex.bilateral ? ` · ${tr("beidseitig")}` : ""}</span>
                       </button>
                       <Button variant="ghost" size="sm" className="mt-2 h-8 px-2 text-xs" onClick={() => {
@@ -2715,7 +2938,7 @@ export function HomePage() {
                   {streak > 0 && <span className="flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-medium"><Flame className="size-3.5 text-primary" aria-hidden="true" />{tn(streak, "{n} Tag Serie", "{n} Tage Serie")}</span>}
                 </div>
                 {calOn && todaySlots[0] && (
-                  <button type="button" onClick={() => setTab("planen")} className="mt-2 flex items-center gap-1.5 rounded-full border border-line bg-glass px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring">
+                  <button type="button" onClick={() => { openChapter("bp", "heute"); setTab("planen"); }} className="mt-2 flex items-center gap-1.5 rounded-full border border-line bg-glass px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring">
                     <CalendarClock className="size-3.5 text-[var(--mv-accent2)]" aria-hidden="true" />
                     {tr("Nächste freie Lücke {time}", { time: new Date(todaySlots[0].start).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) })}
                   </button>
@@ -2794,23 +3017,46 @@ export function HomePage() {
                   <ChevronDown className={cn("size-5 shrink-0 transition-transform", progOpen && "rotate-180")} aria-hidden="true" />
                 </button>
               </h2>
-              {progOpen && <div id="pr-body" className="border-t border-line p-3 md:p-4">
+              {progOpen && <div id="pr-body" className="space-y-3 border-t border-line p-3 md:p-4">
+              {/* Welle 10: Wobei soll es helfen? – Programme nach Alltagssituation */}
+              <HScroll className="-mx-1 gap-1.5 px-1 py-0.5" role="group" label={tr("Programme nach Alltagssituation")}>
+                {(["alle", ...CTX_ORDER.filter((c) => PROGRAMS.some((pg) => pg.ctx.includes(c)))] as (Ctx | "alle")[]).map((c) => (
+                  <button key={c} type="button" aria-pressed={progCtx === c} onClick={() => setProgCtx(c)}
+                    className={cn("mv-press flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
+                      progCtx === c ? "border-primary bg-primary/15 text-foreground" : "border-line bg-sunken text-foreground/85")}>
+                    {c === "alle" ? tr("Alle") : tr(CTX_LABEL[c])}
+                  </button>
+                ))}
+              </HScroll>
               <HScroll as="ul" className="-mx-1 gap-3 px-1 pb-2">
-                {PROGRAMS.map((pg) => (
-                  <li key={pg.id} className="w-[260px] shrink-0 snap-start">
-                    <div className="mv-glow-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-4">
+                {PROGRAMS.filter((pg) => progCtx === "alle" || pg.ctx.includes(progCtx)).map((pg) => {
+                  const strip = pg.phases[0].ids.slice(0, 4);
+                  const isDone = (store.programsDone ?? []).includes(pg.id);
+                  return (
+                  <li key={pg.id} className="w-[272px] shrink-0 snap-start">
+                    <div className="mv-glow-card mv-prog-card relative flex h-full flex-col gap-2 overflow-hidden rounded-2xl border border-line bg-glass p-3">
                       <span className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full opacity-40 blur-2xl" style={{ background: pg.glow }} aria-hidden="true" />
-                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("{w} Wochen · {n}× pro Woche", { w: pg.weeks, n: pg.perWeek })}</span>
+                      <button type="button" onClick={() => setProgSheet(pg.id)} aria-haspopup="dialog" aria-label={tr("{name} ansehen", { name: tr(pg.title) })}
+                        className="mv-prog-strip relative grid h-24 grid-cols-4 gap-0.5 overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
+                        {strip.map((id) => { const src = officeThumb(id); return <span key={id} className="block overflow-hidden bg-track">{src && <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" />}</span>; })}
+                        <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" aria-hidden="true" />
+                        <span className="absolute bottom-1.5 left-2 text-[11px] font-semibold text-white">{tr("{w} Wochen · {n}× pro Woche", { w: pg.weeks, n: pg.perWeek })}</span>
+                      </button>
                       <span className="font-semibold leading-tight">{tr(pg.title)}</span>
-                      <span className="text-sm text-foreground/80">{tr(pg.desc)}</span>
-                      <span className="text-xs text-foreground/65">{tr(pg.basis)}</span>
-                      {(store.programsDone ?? []).includes(pg.id) && <span className="text-xs font-medium text-primary">{tr("Bereits abgeschlossen")}</span>}
-                      <Button variant="outline" size="sm" className="mt-auto self-start" onClick={() => { setStore((s) => ({ ...s, activeProgram: { id: pg.id, start: new Date().toISOString(), sessions: [] } })); toast.success(tr("Programm „{name}“ gestartet", { name: tr(pg.title) })); }}>
-                        <Play aria-hidden="true" />{tr("Programm starten")}
-                      </Button>
+                      <span className="line-clamp-2 text-sm text-foreground/80">{tr(pg.desc)}</span>
+                      <span className="flex flex-wrap gap-1 text-[11px] font-semibold">
+                        {pg.ctx.slice(0, 2).map((c) => <span key={c} className="rounded-full border border-line px-2 py-0.5">{tr(CTX_LABEL[c])}</span>)}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-glass-strong px-2 py-0.5"><FlaskConical className="size-3" aria-hidden="true" />{tr(PROG_EV_LABEL[pg.ev])}</span>
+                      </span>
+                      {isDone && <span className="text-xs font-medium text-primary">{tr("Bereits abgeschlossen")}</span>}
+                      <span className="mt-auto grid grid-cols-2 gap-2 pt-1">
+                        <Button variant="outline" size="sm" className="h-10" onClick={() => setProgSheet(pg.id)}><Eye aria-hidden="true" />{tr("Ansehen")}</Button>
+                        <Button size="sm" className="h-10" onClick={() => startProgram(pg.id)}><Play aria-hidden="true" />{tr("Starten")}</Button>
+                      </span>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </HScroll>
               </div>}
             </section>
@@ -2861,86 +3107,26 @@ export function HomePage() {
           <KeepAlive mode={tab === "planen" ? "visible" : "hidden"}>
           <section aria-labelledby="pl-h" className="mx-auto max-w-5xl space-y-5">
             <h1 id="pl-h" className="mv-page-title">{tr("Planen")}</h1>
-            {/* So erreicht dich Kineo – alle Wege an einem Ort, nach Wirkung sortiert */}
-            <Panel className="space-y-4 p-5">
-              <div>
-                <h2 className="text-lg font-semibold">{tr("So erreicht dich Kineo")}</h2>
-                <p className="text-sm text-foreground/75">{tr("Wenn du in der Arbeit versunken bist, denkst du nicht an Pausen. Darum kommt Kineo zu dir – kombiniere am besten mehrere Wege.")}</p>
-              </div>
-              <details className="mv-reach group rounded-2xl border border-line bg-sunken/40">
-                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
-                  <span className="font-medium">{tr("Aktive Wege")}:</span>
-                  {(() => {
-                    const on = [companion.active && tr("Pausen-Begleiter"), nudgeCfg.sound && tr("Hinweiston"), !IS_WEB && nudgeCfg.teams && tr("Teams-Hinweis"), !IS_WEB && nudgeCfg.autoBook && tr("Outlook-Termine"), nudgeCfg.vibrate && tr("Vibration")].filter(Boolean) as string[];
-                    return on.length ? on.map((x) => <span key={x} className="rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-xs font-semibold">{x}</span>) : <span className="text-foreground/70">{tr("noch keiner")}</span>;
-                  })()}
-                  <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-primary">{tr("Einstellen")}<ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" /></span>
-                </summary>
-                <div className="px-3 pb-1">
-              <ul className="divide-y divide-line">
-                <li className="flex flex-wrap items-center gap-3 py-3">
-                  <PictureInPicture2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Pausen-Begleiter")} <span className="ml-1 rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--mv-buero)]">{tr("empfohlen")}</span></p>
-                    <p className="text-xs text-foreground/75">{tr("Kleines Fenster, das über allen Programmen bleibt und aufleuchtet, wenn es Zeit ist. Läuft, solange Kineo in einem Browser-Tab offen ist.")}</p></div>
-                  {companion.active ? <Button variant="outline" className="h-10" onClick={companion.close}>{tr("Lösen")}</Button> : <Button className="h-10" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
-                </li>
-                <li className="flex flex-wrap items-center gap-3 py-3">
-                  <Volume2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-snd" className="font-medium">{tr("Hinweiston")}</Label><p className="text-xs text-foreground/75">{tr("Zwei weiche Klaviertöne, wenn eine Pause fällig ist – auch wenn Kineo im Hintergrund liegt.")}</p></div>
-                  <Button variant="ghost" className="h-10" onClick={() => { void unlockSound().then(() => playNudge(true)); }}>{tr("Anhören")}</Button>
-                  <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(); setNudgeCfg({ sound: v }); }} />
-                </li>
-                {!IS_WEB && (
-<li className="flex flex-wrap items-center gap-3 py-3">
-                  <Send className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-teams" className="font-medium">{tr("Teams-Hinweis")}</Label><p className="text-xs text-foreground/75">{tr("Eine kurze Nachricht vom „Workflows“-Bot mit Startlink. Teams zeigt sie als Benachrichtigung – auch wenn der Browser minimiert ist.")}</p></div>
-                  <Button variant="ghost" className="h-10" onClick={() => void teamsPing(tr("So sieht dein Hinweis aus, wenn eine Pause fällig ist."), true)}>{tr("Test senden")}</Button>
-                  <Switch id="nd-teams" checked={nudgeCfg.teams} onCheckedChange={(v) => setNudgeCfg({ teams: v })} />
-                </li>
-)}
-                {!IS_WEB && (
-<li className="flex flex-wrap items-center gap-3 py-3">
-                  <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Outlook-Termine mit Startknopf")}</p><p className="text-xs text-foreground/75">{tr("Kineo legt Pausen in deine Kalenderlücken – direkt nach langen Terminen. Die Erinnerung kommt auch, wenn Kineo geschlossen ist; ein Klick auf „▶ Jetzt starten“ im Termin startet die Pause.")}</p></div>
-                  <Button variant="outline" className="h-10" onClick={() => document.getElementById("planer")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{tr("Zum Wochenplaner")}</Button>
-                  <div className="flex w-full items-center justify-between gap-3 rounded-xl bg-sunken/60 px-3 py-2 sm:ml-8">
-                    <div><Label htmlFor="nd-auto" className="text-sm font-medium">{tr("Jeden Arbeitstag automatisch eintragen")}</Label>
-                      <p className="text-xs text-foreground/75">{tr("Beim ersten Öffnen am Tag trägt Kineo die restlichen Pausen ein – passend zu deinen Terminen, mit Übungen und Startknopf.")}</p></div>
-                    <Switch id="nd-auto" checked={nudgeCfg.autoBook} onCheckedChange={(v) => { setNudgeCfg({ autoBook: v }); if (v && !calOn) setCalOn(true); if (v) try { localStorage.removeItem(`kineo:autoBooked:${new Date().toDateString()}`); } catch { /* egal */ } }} />
-                  </div>
-                </li>
-)}
-                <li className="flex flex-wrap items-start gap-3 py-3">
-                  <Smartphone className="mt-0.5 size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1">
-                    <p className="font-medium">{tr("Auf Smartphone und Tablet")}</p>
-                    <p className="text-xs text-foreground/75">{tr("Ein Browser lässt Kineo im Microsoft-Player nicht von selbst aufs Handy melden. Zuverlässig klappt es über die Apps, die du ohnehin hast:")}</p>
-                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-foreground/85">
-                      <li>{tr("Outlook-App: Mit „Automatisch eintragen“ kommen die Pausen-Erinnerungen mit Ton und Vibration aufs Handy – auch wenn Kineo geschlossen ist. Ein Tipp auf „▶ Jetzt starten“ im Termin öffnet die Pause.")}</li>
-                      <li>{tr("Teams-App: Der Teams-Hinweis erscheint als Push-Nachricht auf dem Handy, solange Kineo am Rechner offen ist.")}</li>
-                      <li>{tr("Ist Kineo auf dem Handy geöffnet, vibriert es zusätzlich (Android) und spielt den Hinweiston.")}</li>
-                    </ul>
-                    <p className="mt-1.5 text-xs text-foreground/70">{tr("Tipp: In der Outlook-App unter Einstellungen › Benachrichtigungen › Kalender Ton und Vibration für Erinnerungen einschalten.")}</p>
-                  </div>
-                  <div className="flex flex-col items-end gap-2">
-                    {!IS_WEB && <Button variant="outline" className="h-10" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link aufs Handy")}</Button>}
-                    <div className="flex items-center gap-2"><Label htmlFor="nd-vib" className="text-xs">{tr("Vibration")}</Label><Switch id="nd-vib" checked={nudgeCfg.vibrate} onCheckedChange={(v) => { setNudgeCfg({ vibrate: v }); if (v) buzz(); }} /></div>
-                  </div>
-                </li>
-                <li className="flex flex-wrap items-start gap-3 py-3">
-                  <Smartphone className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Kineo mit dem Arbeitstag starten")}</p>
-                    <p className="text-xs text-foreground/75">{tr("In Edge: Menü ⋯ › Apps › „Diese Website als App installieren“ (falls angeboten), dann in edge://apps bei Kineo „Beim Anmelden starten“ aktivieren. Sonst: Kineo-Tab anheften (Rechtsklick auf den Tab › „Tab anheften“).")}</p></div>
-                </li>
-              </ul>
-                </div>
-              </details>
-              <p className="flex gap-2 rounded-xl bg-sunken/70 p-3 text-xs text-foreground/80"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{tr("Kineo erinnert nie mitten in einem Termin. Läuft gerade einer, startet der Begleiter eine diskrete Sitz-Variante, die man in der Kamera nicht sieht.")}</p>
-            </Panel>
+            {/* Vier Kapitel statt einer langen Seite: Tageslinie · Wochenplaner · Erinnerungen · Wege zu dir */}
+            <ChapterTabs name="bp" label={tr("Kapitel in Planen")} value={bpCh} onChange={setBpCh}
+              items={[{ id: "heute", label: tr("Heute"), icon: Clock }, { id: "woche", label: tr("Woche"), icon: CalendarDays }, { id: "erinnern", label: tr("Erinnern"), icon: BellRing }, { id: "wege", label: tr("Wege"), icon: Send }]} />
+            {bpCh === "heute" && (
+              <ChapterPanel key="heute" name="bp" label={tr("Heute")}>
+                <DayLine start={dayLine.start} end={dayLine.end} now={minuteTick} lunch={dayLine.lunch} busy={dayLine.busy} planned={dayLine.planned}
+                  done={dayLine.done} next={cNext} sitMin={cSit} workday={dayLine.workday} off={!!auszeit.active} blocked={blockedToday} remindersOn={store.reminders.on || (calOn && !!store.reminders.calendar)}
+                  onStart={() => startNow(3)} onEdit={() => setBpCh("erinnern")} />
+              </ChapterPanel>
+            )}
+            {bpCh === "woche" && (
+              <ChapterPanel key="woche" name="bp" label={tr("Woche")}>
             <div id="planer" className="scroll-mt-4">
             <CalendarPlanner enabled={calOn} onEnable={setCalOn} from={store.reminders.from} to={store.reminders.to} max={store.reminders.max}
               smart={!!store.reminders.calendar} onSmart={(v) => setRem({ calendar: v, on: v ? true : store.reminders.on })} brand={BRAND} onOwnChange={() => setOwnVersion((v) => v + 1)} workdays={store.workdays} lunch={store.lunch} planBreak={planBreak} />
             </div>
+              </ChapterPanel>
+            )}
+            {bpCh === "erinnern" && (
+              <ChapterPanel key="erinnern" name="bp" label={tr("Erinnern")}>
             <div className="grid gap-5 lg:grid-cols-2">
               <Panel className="space-y-5 p-5">
                 <div className="flex items-center justify-between gap-3">
@@ -2988,6 +3174,88 @@ export function HomePage() {
                 </Panel>
               </div>
             </div>
+              </ChapterPanel>
+            )}
+            {bpCh === "wege" && (
+              <ChapterPanel key="wege" name="bp" label={tr("Wege")}>
+            {/* So erreicht dich Kineo – alle Wege an einem Ort, nach Wirkung sortiert */}
+            <Panel className="space-y-4 p-5">
+              <div>
+                <h2 className="text-lg font-semibold">{tr("So erreicht dich Kineo")}</h2>
+                <p className="text-sm text-foreground/75">{tr("Wenn du in der Arbeit versunken bist, denkst du nicht an Pausen. Darum kommt Kineo zu dir – kombiniere am besten mehrere Wege.")}</p>
+              </div>
+              <details className="mv-reach group rounded-2xl border border-line bg-sunken/40">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                  <span className="font-medium">{tr("Aktive Wege")}:</span>
+                  {(() => {
+                    const on = [companion.active && tr("Pausen-Begleiter"), nudgeCfg.sound && tr("Hinweiston"), !IS_WEB && nudgeCfg.teams && tr("Teams-Hinweis"), !IS_WEB && nudgeCfg.autoBook && tr("Outlook-Termine"), nudgeCfg.vibrate && tr("Vibration")].filter(Boolean) as string[];
+                    return on.length ? on.map((x) => <span key={x} className="rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-xs font-semibold">{x}</span>) : <span className="text-foreground/70">{tr("noch keiner")}</span>;
+                  })()}
+                  <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-primary">{tr("Einstellen")}<ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" /></span>
+                </summary>
+                <div className="px-3 pb-1">
+              <ul className="divide-y divide-line">
+                <li className="flex flex-wrap items-center gap-3 py-3">
+                  <PictureInPicture2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Pausen-Begleiter")} <span className="ml-1 rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--mv-buero)]">{tr("empfohlen")}</span></p>
+                    <p className="text-xs text-foreground/75">{tr("Kleines Fenster, das über allen Programmen bleibt und aufleuchtet, wenn es Zeit ist. Läuft, solange Kineo in einem Browser-Tab offen ist.")}</p></div>
+                  {companion.active ? <Button variant="outline" className="h-10" onClick={companion.close}>{tr("Lösen")}</Button> : <Button className="h-10" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
+                </li>
+                <li className="flex flex-wrap items-center gap-3 py-3">
+                  <Volume2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-snd" className="font-medium">{tr("Hinweiston")}</Label><p className="text-xs text-foreground/75">{tr("Zwei weiche Klaviertöne, wenn eine Pause fällig ist – auch wenn Kineo im Hintergrund liegt.")}</p></div>
+                  <Button variant="ghost" className="h-10" onClick={() => { void unlockSound().then(() => playNudge(true)); }}>{tr("Anhören")}</Button>
+                  <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(); setNudgeCfg({ sound: v }); }} />
+                </li>
+                {!IS_WEB && (
+<li className="flex flex-wrap items-center gap-3 py-3">
+                  <Send className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-teams" className="font-medium">{tr("Teams-Hinweis")}</Label><p className="text-xs text-foreground/75">{tr("Eine kurze Nachricht vom „Workflows“-Bot mit Startlink. Teams zeigt sie als Benachrichtigung – auch wenn der Browser minimiert ist.")}</p></div>
+                  <Button variant="ghost" className="h-10" onClick={() => void teamsPing(tr("So sieht dein Hinweis aus, wenn eine Pause fällig ist."), true)}>{tr("Test senden")}</Button>
+                  <Switch id="nd-teams" checked={nudgeCfg.teams} onCheckedChange={(v) => setNudgeCfg({ teams: v })} />
+                </li>
+)}
+                {!IS_WEB && (
+<li className="flex flex-wrap items-center gap-3 py-3">
+                  <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Outlook-Termine mit Startknopf")}</p><p className="text-xs text-foreground/75">{tr("Kineo legt Pausen in deine Kalenderlücken – direkt nach langen Terminen. Die Erinnerung kommt auch, wenn Kineo geschlossen ist; ein Klick auf „▶ Jetzt starten“ im Termin startet die Pause.")}</p></div>
+                  <Button variant="outline" className="h-10" onClick={() => setBpCh("woche")}>{tr("Zum Wochenplaner")}</Button>
+                  <div className="flex w-full items-center justify-between gap-3 rounded-xl bg-sunken/60 px-3 py-2 sm:ml-8">
+                    <div><Label htmlFor="nd-auto" className="text-sm font-medium">{tr("Jeden Arbeitstag automatisch eintragen")}</Label>
+                      <p className="text-xs text-foreground/75">{tr("Beim ersten Öffnen am Tag trägt Kineo die restlichen Pausen ein – passend zu deinen Terminen, mit Übungen und Startknopf.")}</p></div>
+                    <Switch id="nd-auto" checked={nudgeCfg.autoBook} onCheckedChange={(v) => { setNudgeCfg({ autoBook: v }); if (v && !calOn) setCalOn(true); if (v) try { localStorage.removeItem(`kineo:autoBooked:${new Date().toDateString()}`); } catch { /* egal */ } }} />
+                  </div>
+                </li>
+)}
+                <li className="flex flex-wrap items-start gap-3 py-3">
+                  <Smartphone className="mt-0.5 size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1">
+                    <p className="font-medium">{tr("Auf Smartphone und Tablet")}</p>
+                    <p className="text-xs text-foreground/75">{tr("Ein Browser lässt Kineo im Microsoft-Player nicht von selbst aufs Handy melden. Zuverlässig klappt es über die Apps, die du ohnehin hast:")}</p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-foreground/85">
+                      <li>{tr("Outlook-App: Mit „Automatisch eintragen“ kommen die Pausen-Erinnerungen mit Ton und Vibration aufs Handy – auch wenn Kineo geschlossen ist. Ein Tipp auf „▶ Jetzt starten“ im Termin öffnet die Pause.")}</li>
+                      <li>{tr("Teams-App: Der Teams-Hinweis erscheint als Push-Nachricht auf dem Handy, solange Kineo am Rechner offen ist.")}</li>
+                      <li>{tr("Ist Kineo auf dem Handy geöffnet, vibriert es zusätzlich (Android) und spielt den Hinweiston.")}</li>
+                    </ul>
+                    <p className="mt-1.5 text-xs text-foreground/70">{tr("Tipp: In der Outlook-App unter Einstellungen › Benachrichtigungen › Kalender Ton und Vibration für Erinnerungen einschalten.")}</p>
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    {!IS_WEB && <Button variant="outline" className="h-10" onClick={() => void sendLinkMail()}><Mail aria-hidden="true" />{tr("Link aufs Handy")}</Button>}
+                    <div className="flex items-center gap-2"><Label htmlFor="nd-vib" className="text-xs">{tr("Vibration")}</Label><Switch id="nd-vib" checked={nudgeCfg.vibrate} onCheckedChange={(v) => { setNudgeCfg({ vibrate: v }); if (v) buzz(); }} /></div>
+                  </div>
+                </li>
+                <li className="flex flex-wrap items-start gap-3 py-3">
+                  <Smartphone className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Kineo mit dem Arbeitstag starten")}</p>
+                    <p className="text-xs text-foreground/75">{tr("In Edge: Menü ⋯ › Apps › „Diese Website als App installieren“ (falls angeboten), dann in edge://apps bei Kineo „Beim Anmelden starten“ aktivieren. Sonst: Kineo-Tab anheften (Rechtsklick auf den Tab › „Tab anheften“).")}</p></div>
+                </li>
+              </ul>
+                </div>
+              </details>
+              <p className="flex gap-2 rounded-xl bg-sunken/70 p-3 text-xs text-foreground/80"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{tr("Kineo erinnert nie mitten in einem Termin. Läuft gerade einer, startet der Begleiter eine diskrete Sitz-Variante, die man in der Kamera nicht sieht.")}</p>
+            </Panel>
+              </ChapterPanel>
+            )}
           </section>
         </KeepAlive>
         )}
@@ -2997,7 +3265,11 @@ export function HomePage() {
           <section aria-labelledby="rb-h" className="mx-auto max-w-6xl space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 id="rb-h" className="mv-page-title">{tr("Fortschritt")}</h1>
-              <Button data-tour="fs-story" className="mv-cta h-11" onClick={() => setStoryOpen(true)}><span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" />{tr("Wochenrückblick ansehen")}</Button>
+              {/* Zwei Rückblicke nebeneinander (auch auf dem Handy): Woche als Hauptknopf, Monat daneben */}
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                <Button data-tour="fs-story" className="mv-cta h-11 px-3" onClick={() => setStoryOpen(true)}><span className="mv-shine" aria-hidden="true" /><Sparkles aria-hidden="true" /><span className="sm:hidden">{tr("Wochenrückblick")}</span><span className="hidden sm:inline">{tr("Wochenrückblick ansehen")}</span></Button>
+                <Button variant="outline" className="h-11 px-3" onClick={() => openMonthStory()} data-tour="fs-month"><Images aria-hidden="true" />{tr("Monatsrückblick")}</Button>
+              </div>
             </div>
             <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={storyData} onSendTeams={() => void sendStoryToTeams()} onSendMail={() => void sendStoryMail()} onShare={canShare ? shareStory : undefined} sending={storySending} />
             <ChapterTabs name="fs" label={tr("Kapitel im Fortschritt")} value={fsCh} onChange={setFsCh}
@@ -3016,16 +3288,22 @@ export function HomePage() {
               </div>
             </Panel>
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-              <Panel className="flex items-center gap-5 p-5">
-                <RingTimer left={Math.min(week.length, store.weeklyGoal)} total={store.weeklyGoal} size={120}>
-                  <CountUp value={week.length} className="text-3xl font-semibold tabular-nums" /><span className="block text-xs text-foreground/80">{tr("von {n}", { n: store.weeklyGoal })}</span>
-                </RingTimer>
-                <div className="space-y-3">
-                  <Eyebrow>{tr("Pausen diese Woche")}</Eyebrow>
-                  <p className="text-sm tabular-nums"><CountUp value={weekMin} /> {tr("Minuten Bewegung")}</p>
-                  <p className="text-xs text-foreground/75">{tr("≈ {k} kcal mehr als im Sitzen", { k: kcalWeekNet })}{bodyW.corrected ? "" : ` · ${tr("Profil › Über dich ergänzen macht es genauer")}`}</p>
-                  <Segmented label={tr("Wochenziel")} value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15].map((g) => ({ value: g, label: String(g) }))} />
+              <Panel className="space-y-4 p-5">
+                <div className="flex items-center gap-5">
+                  <RingTimer left={Math.min(week.length, store.weeklyGoal)} total={store.weeklyGoal} size={108}>
+                    <CountUp value={week.length} className="text-3xl font-semibold tabular-nums" /><span className="block text-xs text-foreground/80">{tr("von {n}", { n: store.weeklyGoal })}</span>
+                  </RingTimer>
+                  <div className="min-w-0 space-y-1.5">
+                    <Eyebrow>{tr("Pausen diese Woche")}</Eyebrow>
+                    <p className="text-sm tabular-nums"><CountUp value={weekMin} /> {tr("Minuten Bewegung")}</p>
+                    <p className="text-xs text-foreground/75">{tr("≈ {k} kcal mehr als im Sitzen", { k: kcalWeekNet })}{bodyW.corrected ? "" : ` · ${tr("Profil › Über dich ergänzen macht es genauer")}`}</p>
+                    <button type="button" aria-expanded={goalEdit} onClick={() => setGoalEdit((v) => !v)} className="mv-hit flex min-h-8 items-center gap-1 text-xs font-semibold text-primary focus-visible:outline-2 focus-visible:outline-ring">
+                      {tr("Wochenziel {n} · ändern", { n: store.weeklyGoal })}<ChevronDown className={cn("size-3.5 transition-transform", goalEdit && "rotate-180")} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
+                {goalEdit && <Segmented label={tr("Wochenziel")} value={store.weeklyGoal} onChange={(g) => setStore((s) => ({ ...s, weeklyGoal: g }))} options={[5, 8, 10, 15].map((g) => ({ value: g, label: String(g) }))} />}
+                <WeekBand dates={week.map((h) => h.at)} dayGoal={Math.max(2, Math.ceil(store.weeklyGoal / Math.max(1, store.workdays.length)))} workdays={store.workdays} />
               </Panel>
               <Panel data-tour="fs-body" className="p-5 lg:col-span-2">
                 <Eyebrow>{tr("Vielfalt: {a} von {b} Körperbereichen", { a: AREA_GROUPS.filter((g) => g.regions.some((r) => weekRegions.includes(r))).length, b: AREA_GROUPS.length })}</Eyebrow>
@@ -3126,6 +3404,7 @@ export function HomePage() {
             )}
             {fsCh === "erfolge" && (
               <ChapterPanel key="erfolge" name="fs" label={tr("Erfolge")}>
+            <KnowledgeEntry onOpen={() => setKbOpen(true)} />
             <Panel className="p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold">{tr("Meilensteine")}</h2>
@@ -3133,7 +3412,7 @@ export function HomePage() {
               </div>
               <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {miles.map((m) => (
-                  <li key={m.id} className={cn("flex gap-3 rounded-xl border p-3", m.done ? "border-primary/60 bg-primary/10" : "border-line bg-glass")}>
+                  <HoloCard as="li" on={m.done} key={m.id} className={cn("flex gap-3 rounded-xl border p-3", m.done ? "border-primary/60 bg-primary/10" : "border-line bg-glass")}>
                     <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", m.done ? "bg-primary text-primary-foreground shadow-[0_0_20px_-6px_var(--primary)]" : "bg-glass-strong text-foreground/60")}>
                       <Award className="size-5" aria-hidden="true" />
                     </span>
@@ -3147,7 +3426,7 @@ export function HomePage() {
                         </div>
                       )}
                     </div>
-                  </li>
+                  </HoloCard>
                 ))}
               </ul>
             </Panel>
@@ -3161,7 +3440,10 @@ export function HomePage() {
                   <ul className="divide-y divide-line">
                     {[...store.history].reverse().slice(0, 20).map((h, k) => (
                       <li key={k} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                        <span className="tabular-nums">{new Date(h.at).toLocaleString(locale(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {h.minutes} {tr("Min")}</span>
+                        <span className="flex items-center gap-3 tabular-nums">
+                          {h.completed && h.ids?.length ? <SignatureArt input={sigBueroIds(h.ids, h.at, h.minutes).input} size={40} animate={false} className="rounded-lg" label={tr("Bewegungs-Signatur")} /> : <span className="size-10 shrink-0 rounded-lg bg-glass-strong" aria-hidden="true" />}
+                          {new Date(h.at).toLocaleString(locale(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {h.minutes} {tr("Min")}
+                        </span>
                         <span className="flex gap-2">
                           {h.fit === "ja" && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-800 dark:text-emerald-200">{tr("passt gut")}</span>}
                           {h.complaint && <span className="rounded-full bg-danger-bg px-2 py-0.5 text-danger-fg">{tr("Beschwerde")}</span>}
@@ -3201,7 +3483,7 @@ export function HomePage() {
               
             </div>
             <div data-tour="pf-toc" className="flex flex-wrap items-start gap-2">
-              <div className="min-w-0 flex-1 basis-64"><SettingsFinder onPick={(to) => { if (to.startsWith("prof-")) { openProf(to); window.setTimeout(() => { const el = document.getElementById(to); el?.classList.add("mv-flash"); window.setTimeout(() => el?.classList.remove("mv-flash"), 1600); }, 380); } else go(to as NavId); }} /></div>
+              <div className="min-w-0 flex-1 basis-64"><SettingsFinder onPick={(to) => { if (to.startsWith("prof-")) { openProf(to); window.setTimeout(() => { const el = document.getElementById(to); el?.classList.add("mv-flash"); window.setTimeout(() => el?.classList.remove("mv-flash"), 1600); }, 380); } else if (to.startsWith("planen:")) { openChapter("bp", to.slice(7)); go("planen"); } else go(to as NavId); }} /></div>
               <Button variant="ghost" className="h-11 rounded-xl text-primary" onClick={() => setProfOpenAll(profOpen.length < PROF_SECTIONS.length)}>
                 <ChevronDown className={cn("transition-transform", profOpen.length >= PROF_SECTIONS.length && "rotate-180")} aria-hidden="true" />{profOpen.length < PROF_SECTIONS.length ? tr("Alle aufklappen") : tr("Alle zuklappen")}
               </Button>
@@ -3238,7 +3520,7 @@ export function HomePage() {
               <div className="flex flex-wrap gap-2 border-t border-line pt-5">
                 <Button variant="outline" onClick={() => setTourOpen(true)}><Sparkles aria-hidden="true" />{tr("Einführungstour starten")}</Button>
                 <Button variant="outline" onClick={() => setKeysOpen(true)}><Keyboard aria-hidden="true" />{tr("Tastenkürzel anzeigen")}</Button>
-                <Button variant="outline" onClick={() => setTab("planen")}><CalendarClock aria-hidden="true" />{tr("Erinnerungen einstellen")}</Button>
+                <Button variant="outline" onClick={() => { openChapter("bp", "erinnern"); setTab("planen"); }}><CalendarClock aria-hidden="true" />{tr("Erinnerungen einstellen")}</Button>
               </div>
             </Panel>
             </ProfSection>

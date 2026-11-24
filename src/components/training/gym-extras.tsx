@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { isSpeaking, speak } from "@/lib/coach";
 import { wakeWordOn } from "@/lib/duck";
 import { GYM, MUSCLE_LABEL, gById, type GymEx, type Muscle } from "@/data/gym";
-import { e1rm, recentMuscles, weeklySets, type GymSession } from "@/lib/gym-gen";
+import { e1rm, weeklySets, type GymSession } from "@/lib/gym-gen";
+import { levelLabel, REC_COLOR, useRecovery } from "@/lib/recovery";
 import { BodyOutline, ExerciseDetail, ExercisePhoto, gName, MUSCLE_SHAPES, ShapeEl } from "@/components/training/exercise-visual";
 
 const muLabel = (m: Muscle) => MUSCLE_LABEL[m][getLang() === "en" ? 1 : 0];
@@ -139,7 +140,8 @@ const ALL_M: Muscle[] = ["brust", "ruecken", "schultern", "bizeps", "trizeps", "
 export function MuscleExplorer({ sessions, onStartMuscle, renderAction }: { sessions: GymSession[]; onStartMuscle: (m: Muscle) => void;
   /** Aktionen im Detailfenster (z. B. „Zum Workout“) */ renderAction?: (ex: GymEx) => ReactNode }) {
   const ws = useMemo(() => weeklySets(sessions), [sessions]);
-  const tired = useMemo(() => recentMuscles(sessions, 48), [sessions]);
+  const rec = useRecovery(sessions);
+  const tired = (m: Muscle) => rec.muscles[m].level !== "frisch";
   const [sel, setSel] = useState<Muscle>("brust");
   const [detail, setDetail] = useState<GymEx | null>(null);
   const exs = useMemo(() => GYM.filter((g) => g.muscles.includes(sel)).sort((a, b) => Number(b.muscles[0] === sel) - Number(a.muscles[0] === sel)).slice(0, 8), [sel]);
@@ -158,14 +160,15 @@ export function MuscleExplorer({ sessions, onStartMuscle, renderAction }: { sess
               <ShapeEl key={k} s={sh} onClick={() => setSel(sh.m)} style={{ cursor: "pointer", transition: "fill-opacity 0.3s" }}
                 fill={sh.m === sel ? "var(--primary)" : heat(sh.m) > 0 ? "var(--primary)" : "currentColor"}
                 fillOpacity={sh.m === sel ? 1 : heat(sh.m) > 0 ? 0.2 + heat(sh.m) * 0.5 : 0.12}
-                stroke={tired.has(sh.m) ? "var(--mv-warn)" : sh.m === sel ? "var(--primary)" : "none"} strokeWidth={tired.has(sh.m) || sh.m === sel ? 1.5 : 0}
+                stroke={tired(sh.m) ? REC_COLOR[rec.muscles[sh.m].level] : sh.m === sel ? "var(--primary)" : "none"} strokeWidth={tired(sh.m) || sh.m === sel ? 1.5 : 0}
                 className={sh.m === sel ? "mv-muscle-pulse" : undefined} />
             ))}
           </svg>
           <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-foreground/70">
             <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-primary/30" />{t("wenig")}</span>
             <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-primary/70" />{t("≥ 10 Sätze/Woche")}</span>
-            <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm border-[1.5px] border-[var(--mv-warn)]" />{t("in den letzten 48 h trainiert")}</span>
+            <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm border-[1.5px] border-[var(--mv-rec-mid)]" />{t("fast erholt")}</span>
+            <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm border-[1.5px] border-[var(--mv-rec-low)]" />{t("erholt sich")}</span>
           </p>
         </div>
         <div className="min-w-0 space-y-3">
@@ -180,7 +183,7 @@ export function MuscleExplorer({ sessions, onStartMuscle, renderAction }: { sess
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{muLabel(sel)}</p>
-              <p className="text-xs text-foreground/75">{t("{n} Arbeitssätze in 7 Tagen", { n: Math.round(ws[sel]) })}{tired.has(sel) ? ` · ${t("noch in Erholung")}` : ` · ${t("erholt")}`}</p>
+              <p className="text-xs text-foreground/75">{t("{n} Arbeitssätze in 7 Tagen", { n: Math.round(ws[sel]) })} · {t("Erholung {p} %", { p: rec.muscles[sel].pct })} ({levelLabel(rec.muscles[sel].level)})</p>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-track"><div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${heat(sel) * 100}%` }} /></div>
             </div>
             <Button size="sm" className="mv-cta" onClick={() => onStartMuscle(sel)}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{t("Fokus-Workout")}</Button>
@@ -197,7 +200,7 @@ export function MuscleExplorer({ sessions, onStartMuscle, renderAction }: { sess
           </ul>
         </div>
       </div>
-      <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} action={detail && renderAction ? renderAction(detail) : undefined} />
+      <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} renderAction={renderAction} />
     </Panel>
   );
 }

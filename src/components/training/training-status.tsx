@@ -3,14 +3,15 @@ import { ChevronRight, Dumbbell } from "lucide-react";
 import { t, tn, getLang, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { MUSCLE_LABEL, type Muscle } from "@/data/gym";
-import { recentMuscles, type GymSession } from "@/lib/gym-gen";
+import type { GymSession } from "@/lib/gym-gen";
+import { levelLabel, REC_COLOR, useRecovery } from "@/lib/recovery";
 import { blockPhase, gymWeek, nextGymEvent, type Block } from "@/lib/gym-plan";
 
 const SHOW: Muscle[] = ["brust", "ruecken", "schultern", "quadrizeps", "beinbeuger", "gesaess", "rumpf"];
 
 export function TrainingStatus({ sessions, block, events, onOpen, bare }: { sessions: GymSession[]; block?: Block; events?: Record<string, string>; onOpen: () => void;
   /** In einer aufklappbaren Karte: ohne eigenen Rahmen und ohne Kopfzeile (die zeigt die Karte) */ bare?: boolean }) {
-  const tired = recentMuscles(sessions, 48);
+  const rec = useRecovery(sessions);
   const ph = blockPhase(block);
   const wk = gymWeek(sessions);
   const next = nextGymEvent(events);
@@ -29,11 +30,12 @@ export function TrainingStatus({ sessions, block, events, onOpen, bare }: { sess
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-label={t("Erholung je Muskelgruppe")}>
         {SHOW.map((m) => {
-          const r = tired.has(m);
+          const r = rec.muscles[m];
           return (
-            <span key={m} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", r ? "border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/12" : "border-line bg-sunken")}>
-              <span className={cn("size-1.5 rounded-full", r ? "bg-[var(--mv-warn)]" : "bg-primary")} aria-hidden="true" />
-              {lbl(m)}<span className="sr-only">: {r ? t("noch in Erholung") : t("erholt")}</span>
+            <span key={m} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", r.level === "frisch" ? "border-line bg-sunken" : "border-[var(--rc)]/60 bg-[var(--rc)]/12")}
+              style={{ ["--rc" as string]: REC_COLOR[r.level] }}>
+              <span className="size-1.5 rounded-full" style={{ background: REC_COLOR[r.level] }} aria-hidden="true" />
+              {lbl(m)}<span className="sr-only">: {levelLabel(r.level)} ({r.pct} %)</span>
             </span>
           );
         })}

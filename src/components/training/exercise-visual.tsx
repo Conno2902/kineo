@@ -2,7 +2,8 @@
 import { HScroll } from "@/components/hscroll";
 import type React from "react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw } from "lucide-react";
+import { TechniqueCard } from "@/components/training/technique-card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -83,10 +84,16 @@ export const ShapeEl = ({ s, ...rest }: { s: Shape } & React.SVGProps<SVGElement
       : <path {...(s.a as React.SVGProps<SVGPathElement>)} {...(rest as React.SVGProps<SVGPathElement>)} />;
 
 /** Muskelkarte: Vorder- und Rückansicht, Hauptmuskel kräftig, Nebenmuskeln halbtransparent. */
-export function MuscleMap({ muscles, className, showLegend }: { muscles: Muscle[]; className?: string; showLegend?: boolean }) {
+export function MuscleMap({ muscles, heat, tone, className, showLegend, label: labelIn }: { muscles: Muscle[]; className?: string; showLegend?: boolean;
+  /** Wärmekarte 0…1 je Muskel (z. B. Wochensätze / 10) – ersetzt Haupt-/Nebenmuskel */ heat?: Partial<Record<Muscle, number>>; label?: string;
+  /** Eigene Farbe je Muskel (Erholungs-Ampel); `pulse` lässt den Muskel sanft pulsieren */ tone?: Partial<Record<Muscle, { color: string; pulse?: boolean }>> }) {
   const lvl = (m: Muscle) => (muscles[0] === m ? 1 : muscles.includes(m) ? 0.5 : 0);
-  const fill = (m: Muscle) => { const v = lvl(m); return v ? { fill: "var(--primary)", fillOpacity: v === 1 ? 0.95 : 0.5 } : { fill: "currentColor", fillOpacity: 0.12 }; };
-  const label = muscles.length ? t("Beansprucht: {list}", { list: muscles.filter((m) => m !== "ausdauer").map(muLabel).join(", ") || muLabel("ausdauer") }) : t("Muskelkarte");
+  const fill = (m: Muscle) => {
+    if (tone) { const c = tone[m]; return c ? { fill: c.color, fillOpacity: 0.88, className: c.pulse ? "mv-rec-pulse" : undefined } : { fill: "currentColor", fillOpacity: 0.12 }; }
+    if (heat) { const h = Math.min(1, Math.max(0, heat[m] ?? 0)); return h > 0 ? { fill: "var(--primary)", fillOpacity: 0.2 + 0.75 * h } : { fill: "currentColor", fillOpacity: 0.12 }; }
+    const v = lvl(m); return v ? { fill: "var(--primary)", fillOpacity: v === 1 ? 0.95 : 0.5 } : { fill: "currentColor", fillOpacity: 0.12 };
+  };
+  const label = labelIn ?? (muscles.length ? t("Beansprucht: {list}", { list: muscles.filter((m) => m !== "ausdauer").map(muLabel).join(", ") || muLabel("ausdauer") }) : t("Muskelkarte"));
   return (
     <figure className={cn("text-foreground", className)}>
       <svg viewBox="0 0 180 156" role="img" aria-label={label} className="h-auto w-full">
@@ -220,21 +227,32 @@ function DetailVisual({ ex }: { ex: GymEx }) {
   );
 }
 
-/** Detail: Foto-Ablauf + Muskelkarte + Schritte. */
-export function ExerciseDetail({ ex, open, onOpenChange, action }: { ex: GymEx | null; open: boolean; onOpenChange: (v: boolean) => void;
-  /** Aktionen unter dem Titel – z. B. „Zum Workout“ aus der Bibliothek */ action?: React.ReactNode }) {
+/** Detail: Foto-Ablauf + Muskelkarte + Schritte + Technik-Karte. Leichtere/schwerere Alternativen öffnen sich im selben Fenster. */
+export function ExerciseDetail({ ex, open, onOpenChange, action, renderAction, equipment }: { ex: GymEx | null; open: boolean; onOpenChange: (v: boolean) => void;
+  /** Aktionen unter dem Titel – z. B. „Zum Workout“ aus der Bibliothek */ action?: React.ReactNode;
+  /** Wie action, aber für die gerade gezeigte Übung (auch nach dem Wechsel zu einer Alternative) */ renderAction?: (ex: GymEx) => React.ReactNode;
+  /** Geräte im eigenen Studio – Alternativen nur, wenn machbar */ equipment?: GEquip[] }) {
+  const [alt, setAlt] = useState<GymEx | null>(null);
+  useEffect(() => { setAlt(null); }, [ex?.id, open]);
+  const shown = alt ?? ex;
   return (
     <Dialog open={open && !!ex} onOpenChange={onOpenChange}>
       <DialogContent className="mv-train max-h-[92vh] max-w-3xl overflow-y-auto">
-        {ex && (
+        {shown && (
           <>
-            <DialogHeader><DialogTitle>{gName(ex)}</DialogTitle><DialogDescription>{getLang() === "en" ? ex.cueEn : ex.cueDe}</DialogDescription></DialogHeader>
-            {action}
+            <DialogHeader><DialogTitle>{gName(shown)}</DialogTitle><DialogDescription>{getLang() === "en" ? shown.cueEn : shown.cueDe}</DialogDescription></DialogHeader>
+            {alt && ex && (
+              <button type="button" onClick={() => setAlt(null)} className="mv-press -mt-1 flex min-h-11 items-center gap-1.5 self-start rounded-xl px-1 text-sm font-medium text-primary focus-visible:outline-2 focus-visible:outline-ring">
+                <ArrowLeft className="size-4" aria-hidden="true" />{t("Zurück zu {name}", { name: gName(ex) })}
+              </button>
+            )}
+            {renderAction ? renderAction(shown) : !alt && action}
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_200px]">
-              <DetailVisual key={ex.id} ex={ex} />
-              <MuscleMap muscles={ex.muscles} showLegend />
+              <DetailVisual key={shown.id} ex={shown} />
+              <MuscleMap muscles={shown.muscles} showLegend />
             </div>
-            <StepGraphic ex={ex} />
+            <StepGraphic ex={shown} />
+            <TechniqueCard key={`tc-${shown.id}`} ex={shown} equipment={equipment} onPick={(g) => setAlt(g.id === ex?.id ? null : g)} />
           </>
         )}
       </DialogContent>
@@ -375,7 +393,7 @@ export function GymLibrary({ equipment, draft = [], onToggleDraft, renderAction 
           </div>
         </SheetContent>
       </Sheet>
-      <ExerciseDetail ex={sel} open={!!sel} onOpenChange={(v) => { if (!v) setSel(null); }} action={sel && renderAction ? renderAction(sel) : undefined} />
+      <ExerciseDetail ex={sel} open={!!sel} onOpenChange={(v) => { if (!v) setSel(null); }} renderAction={renderAction} equipment={equipment} />
     </section>
   );
 }

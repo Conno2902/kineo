@@ -19,6 +19,7 @@ import {
   type DuckMode, type NowPlaying,
 } from "@/lib/spotify";
 import { t } from "@/i18n";
+import { setTrailerOn, trailerOn } from "@/lib/trailer-pref";
 
 const isIOS = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isAndroid = () => typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
@@ -28,6 +29,7 @@ export function MusicVoiceSettings() {
   const [wake, setWake] = useState(wakeWordOn);
   const tp = useTempoPrefs();
   const [wl, setWl] = useState(wakeWanted);
+  const [trailer, setTrailer] = useState(trailerOn);
   const connected = useSpotifyState();
   const [sp, setSp] = useState(spotifyPrefs);
   const [cid, setCid] = useState("");
@@ -87,6 +89,10 @@ export function MusicVoiceSettings() {
             <Switch id="mv-wl" checked={wl} onCheckedChange={(v) => { setWl(v); setWakeWanted(v); }} />
           </div>
         )}
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="mv-trailer" className="text-sm">{t("Workout-Vorschau zum Start")}<span className="block text-xs font-normal text-foreground/65">{t("Drei Sekunden: Titel, Übungen und Umfang – dann geht es los. Antippen überspringt.")}</span></Label>
+          <Switch id="mv-trailer" checked={trailer} onCheckedChange={(v) => { setTrailer(v); setTrailerOn(v); }} />
+        </div>
       </div>
 
       <div className="space-y-2 border-t border-line pt-3">

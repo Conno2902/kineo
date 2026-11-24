@@ -3,6 +3,7 @@
 import type { Tag } from "@/data/movelet";
 import { CORE_FN, GYM, MOB, gById, matOk, HYROX_STATIONS, HYROX_WEIGHTS, MUSCLE_LABEL, type CoreFn, type GEquip, type MobRegion, type MobType, type GymEx, type HyroxDiv, type Muscle, type Pattern } from "@/data/gym";
 import { t, getLang } from "@/i18n";
+import { recoveryOf } from "@/lib/recovery";
 
 export type GGoal = "kraft" | "aufbau" | "fitness" | "hiit" | "hyrox" | "core" | "mobil";
 export type GFocus = "ganz" | "ober" | "unter" | "push" | "pull";
@@ -114,15 +115,10 @@ export function recentMuscles(sessions: GymSession[], hours = 48): Set<Muscle> {
   return out;
 }
 
-/** Schwerpunkt-Vorschlag nach Erholung: Ganzkörper, sonst die ausgeruhte Körperhälfte. */
+/** Schwerpunkt-Vorschlag nach Erholung (Erholungs-Ampel): Ganzkörper, sonst der frischeste Schwerpunkt. */
 export function suggestFocus(sessions: GymSession[]): { focus: GFocus; reason: string } {
-  const r = recentMuscles(sessions);
-  const legs = ["quadrizeps", "beinbeuger", "gesaess"].some((m) => r.has(m as Muscle));
-  const upper = ["brust", "ruecken", "schultern"].some((m) => r.has(m as Muscle));
-  if (!legs && !upper) return { focus: "ganz", reason: t("Alles erholt – Ganzkörper ist ideal.") };
-  if (legs && !upper) return { focus: "ober", reason: t("Beine in den letzten 48 h trainiert – heute Oberkörper.") };
-  if (upper && !legs) return { focus: "unter", reason: t("Oberkörper in den letzten 48 h trainiert – heute Beine.") };
-  return { focus: "ganz", reason: t("Viel trainiert – heute locker und ganzkörper.") };
+  const r = recoveryOf(sessions);
+  return { focus: r.focus, reason: r.reason };
 }
 
 const estSets = (it: SetsItem) => {

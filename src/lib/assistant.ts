@@ -13,6 +13,7 @@ import { adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToda
 import { GYM_DEFAULT, type GymStore } from "@/lib/gym-store";
 import { weekStart, workdayStreak, type HistEntry } from "@/lib/achievements";
 import { areaLabel, catLabel, detailFor, exCue, exName, exSafety, exSteps, genText, getLang, regionLabel, t, tagLabel } from "@/i18n";
+import { CTX_LABEL, effectOf } from "@/data/effects";
 
 /* ───────── Typen ───────── */
 
@@ -669,7 +670,12 @@ export function explainExercise(area: Area, id: string): ExerciseDetails | null 
     const safety = [exSafety(ex), ex.contra.length ? t("Nicht geeignet bei: {tags}.", { tags: ex.contra.map(tagLabel).join(", ") }) : ""].filter((x): x is string => !!x);
     return {
       type: "exercise", id, area, name: exName(ex), cue: exCue(ex), steps: exSteps(ex), safety,
-      why: [t("Wirkt auf: {regions}.", { regions: ex.regions.map(regionLabel).join(", ") }), `${catLabel(ex.cat)}: ${catWhy(ex.cat)}`],
+      /* Welle 10: zuerst die Wirkung der Übung, dann wobei sie hilft – Regionen und Kategorie danach */
+      why: (() => {
+        const eff = effectOf(ex.id);
+        const base = [t("Wirkt auf: {regions}.", { regions: ex.regions.map(regionLabel).join(", ") }), `${catLabel(ex.cat)}: ${catWhy(ex.cat)}`];
+        return eff ? [t(eff.text), t("Gut bei: {list}.", { list: eff.ctx.map((c) => t(CTX_LABEL[c])).join(", ") }), ...base] : base;
+      })(),
       breath: d?.breath, errors: d?.errors, fix: d?.fix,
     };
   }

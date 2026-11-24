@@ -1,5 +1,6 @@
 // Serien und Meilensteine – motivierend, ohne Druck: Wochenenden unterbrechen keine Serie, keine Ranglisten.
 import { AREA_GROUPS, EXERCISES } from "@/data/movelet";
+import { isOffDay, readAuszeiten } from "@/lib/auszeit";
 
 const byId = (id: string) => EXERCISES.find((e) => e.id === id);
 
@@ -12,11 +13,13 @@ export function weekStart(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 
 /** Serie in Arbeitstagen mit mindestens einer abgeschlossenen Pause. Heute ohne Pause zählt noch nicht als Bruch. */
 export function workdayStreak(h: HistEntry[], now = new Date()) {
   const days = new Set(h.filter((e) => e.completed).map((e) => dayKey(new Date(e.at))));
+  const off = readAuszeiten();
   const d = new Date(now); d.setHours(12, 0, 0, 0);
   if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
   let n = 0;
   for (let guard = 0; guard < 800; guard++) {
-    if (!isWorkday(d)) { d.setDate(d.getDate() - 1); continue; }
+    /* Wochenenden und Auszeit-Tage (Urlaub, krank, Pause) unterbrechen keine Serie – außer man hat sich trotzdem bewegt */
+    if (!isWorkday(d) || (isOffDay(d, off) && !days.has(dayKey(d)))) { d.setDate(d.getDate() - 1); continue; }
     if (!days.has(dayKey(d))) break;
     n++; d.setDate(d.getDate() - 1);
   }
@@ -64,10 +67,12 @@ export function milestones(h: HistEntry[], goal: number, now = new Date()): Mile
   let best = streak;
   const days = [...new Set(done.map((e) => { const d = new Date(e.at); d.setHours(12, 0, 0, 0); return d.getTime(); }))].sort((a, b) => a - b);
   let run = 0, prev: Date | null = null;
+  const off = readAuszeiten();
+  const trained = new Set(days.map((t) => dayKey(new Date(t))));
   for (const t of days) {
     const d = new Date(t);
     if (!isWorkday(d)) continue;
-    if (prev) { const gap = new Date(prev); gap.setDate(gap.getDate() + 1); while (!isWorkday(gap)) gap.setDate(gap.getDate() + 1); run = dayKey(gap) === dayKey(d) ? run + 1 : 1; } else run = 1;
+    if (prev) { const gap = new Date(prev); gap.setDate(gap.getDate() + 1); while (!isWorkday(gap) || (isOffDay(gap, off) && !trained.has(dayKey(gap)))) gap.setDate(gap.getDate() + 1); run = dayKey(gap) === dayKey(d) ? run + 1 : 1; } else run = 1;
     prev = d; best = Math.max(best, run);
   }
   // alle Körperbereiche in einer Kalenderwoche

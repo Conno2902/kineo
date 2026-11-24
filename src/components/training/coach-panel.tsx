@@ -26,7 +26,7 @@ export function Ring({ done, total }: { done: number; total: number }) {
         <circle cx="36" cy="36" r={r} fill="none" stroke="var(--track, rgba(127,127,127,.2))" strokeWidth="7" />
         <circle cx="36" cy="36" r={r} fill="none" stroke="var(--primary)" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - p)} className="transition-[stroke-dashoffset] duration-700" />
       </svg>
-      <span className="text-lg font-semibold tabular-nums">{done}<span className="text-xs text-foreground/60">/{total}</span></span>
+      <span className="text-lg font-semibold tabular-nums">{done}<span className="text-xs text-foreground/75">/{total}</span></span>
     </div>
   );
 }
@@ -59,7 +59,7 @@ function RecCard({ r, onAction, open, onToggle }: { r: CoachRec; onAction: (a: C
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-3 p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
         <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", r.prio === 1 ? "bg-primary text-primary-foreground" : "bg-primary/12 text-primary")} aria-hidden="true"><A.icon className="size-4.5" /></span>
         <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold uppercase tracking-wide text-foreground/60">{t(A.label)}<span className={cn(r.prio === 1 && "text-primary")}>· {t(PRIO[r.prio])}</span></span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold uppercase tracking-wide text-foreground/75">{t(A.label)}<span className={cn(r.prio === 1 && "text-primary")}>· {t(PRIO[r.prio])}</span></span>
           <span className="block text-sm font-semibold leading-snug">{r.what}</span>
           <span className="mt-0.5 block text-xs text-foreground/70">{t("Wann")}: {r.when}</span>
         </span>
@@ -69,7 +69,7 @@ function RecCard({ r, onAction, open, onToggle }: { r: CoachRec; onAction: (a: C
         <div className="space-y-2 border-t border-line px-3 pb-3 pt-2 text-sm">
           <p><span className="font-semibold">{t("Warum")}: </span><span className="text-foreground/85">{r.why}</span></p>
           {r.how && <p><span className="font-semibold">{t("Wie")}: </span><span className="text-foreground/85">{r.how}</span></p>}
-          {r.src && <p className="text-[11px] text-foreground/55">{t("Grundlage")}: {r.src}</p>}
+          {r.src && <p className="text-[11px] text-foreground/75">{t("Grundlage")}: {r.src}</p>}
           {r.action && <Button size="sm" className="mt-1 h-10 rounded-xl" onClick={() => onAction(r.action as CoachAction)}>
             {r.action.kind === "train" ? <><Play aria-hidden="true" />{t("Workout dazu erstellen")}</> : r.action.kind === "intensity" ? <><HeartPulse aria-hidden="true" />{t("Lockere Woche aktivieren")}</> : r.action.kind === "finisher" ? <><Shield aria-hidden="true" />{t("Bauch-Finisher einschalten")}</> : <><Activity aria-hidden="true" />{t("Zum Leistungs-Check")}</>}
           </Button>}
@@ -118,7 +118,7 @@ export function CoachView({ res, gym, onAction, onSlot, show = "alle" }: { res: 
             </div>
           ))}
         </dl>
-        {lw.sessions > 0 && <p className="mt-2 text-[11px] text-foreground/60">{t("Vergleich mit der Vorwoche: {n} Workouts, {s} Sätze.", { n: lw.sessions, s: lw.sets })}</p>}
+        {lw.sessions > 0 && <p className="mt-2 text-[11px] text-foreground/75">{t("Vergleich mit der Vorwoche: {n} Workouts, {s} Sätze.", { n: lw.sessions, s: lw.sets })}</p>}
       </div>
 
       {/* Wochenplan */}
@@ -131,7 +131,7 @@ export function CoachView({ res, gym, onAction, onSlot, show = "alle" }: { res: 
               <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold", p.done ? "bg-primary text-primary-foreground" : "border border-line text-foreground/70")} aria-hidden="true">{p.done ? <Check className="size-4" /> : k + 1}</span>
               <span className="min-w-0 flex-1">
                 <span className={cn("block text-sm font-semibold", p.done && "text-foreground/60 line-through decoration-foreground/30")}>{p.label}</span>
-                <span className="block text-[11px] text-foreground/60">{p.done && p.doneAt ? t("Erledigt am {d}", { d: new Date(p.doneAt).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) }) : p.goal === "mobil" ? t("Optional · auch an freien Tagen") : `${p.minutes ?? ""}${p.minutes ? ` ${t("Min")}` : t("Deine Dauer")}`}</span>
+                <span className="block text-[11px] text-foreground/75">{p.done && p.doneAt ? t("Erledigt am {d}", { d: new Date(p.doneAt).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) }) : p.goal === "mobil" ? t("Optional · auch an freien Tagen") : `${p.minutes ?? ""}${p.minutes ? ` ${t("Min")}` : t("Deine Dauer")}`}</span>
               </span>
               {!p.done && <Button size="sm" variant={res.next?.key === p.key ? "default" : "outline"} className="h-10 shrink-0 rounded-xl" onClick={() => onSlot(p)}><Play aria-hidden="true" /><span className="sr-only sm:not-sr-only">{t("Starten")}</span></Button>}
             </li>
@@ -182,7 +182,7 @@ export function CoachView({ res, gym, onAction, onSlot, show = "alle" }: { res: 
           </ul>
         ) : <p className="mt-2 text-sm text-foreground/75">{t("Ab nächster Woche siehst du hier, welche Empfehlungen du umgesetzt hast – und ob deine Werte danach gestiegen sind.")}</p>}
       </Panel>
-      <p className="text-xs text-foreground/60">{t("Grundlagen: Schoenfeld 2017 (10–20 Sätze je Muskel und Woche), ACSM (Häufigkeit, Beweglichkeit, Tests), Bell 2023 (Deload), WHO 2020 (Ausdauer), Vispute 2011 (kein punktuelles Fettverbrennen). Fachlicher Entwurf, keine medizinische Beratung.")}</p>
+      <p className="text-xs text-foreground/75">{t("Grundlagen: Schoenfeld 2017 (10–20 Sätze je Muskel und Woche), ACSM (Häufigkeit, Beweglichkeit, Tests), Bell 2023 (Deload), WHO 2020 (Ausdauer), Vispute 2011 (kein punktuelles Fettverbrennen). Fachlicher Entwurf, keine medizinische Beratung.")}</p>
       </>}
     </div>
   );

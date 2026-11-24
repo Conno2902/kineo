@@ -15,6 +15,10 @@ import { e1rm, suggestFocus } from "@/lib/gym-gen";
 import { readinessEffect, readinessToday } from "@/lib/gym-plan";
 import { TARGET } from "@/lib/gym-coach";
 import { weekStart, workdayStreak } from "@/lib/achievements";
+import { monthRecap } from "@/lib/month-recap";
+import { CTX_LABEL, CTX_REGION, exercisesFor, type Ctx } from "@/data/effects";
+import { BITE_KIND_LABEL, markBiteSeen, randomBite } from "@/data/knowledge";
+import { PROGRAMS } from "@/data/programs";
 import { areaLabel, exName, getLang, t, tagLabel, tn } from "@/i18n";
 
 /* ───────── Öffentliche Typen ───────── */
@@ -38,7 +42,7 @@ export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate"
 export interface BrainAction { label: string; run: BrainRun; payload: unknown }
 export type NavTarget = "heute" | "uebungen" | "planen" | "fortschritt" | "profil" | "tr-start" | "tr-coach" | "tr-uebungen" | "tr-verlauf";
 export interface NavPayload { to: NavTarget; /** Kapitel öffnen, z. B. „pl:gespeichert“ (Plan › Favoriten) */ chapter?: string }
-export type SettingKey = "voice" | "sound" | "captions" | "theme" | "lang" | "effects" | "weeklyGoal" | "reminders" | "music" | "talk" | "haptics" | "wake";
+export type SettingKey = "voice" | "sound" | "captions" | "theme" | "lang" | "effects" | "weeklyGoal" | "reminders" | "music" | "talk" | "haptics" | "wake" | "auszeit";
 export interface SettingPayload { key: SettingKey; value: string | number | boolean }
 export interface ModePayload { area: Area }
 export interface QuickStartPayload { minutes: number; focus?: Region; discreet?: boolean }
@@ -182,6 +186,9 @@ const COMMON = ("aber alle alles also auch auf aus bei beim bin bis bitte da dan
   "please thanks thank good great nice voice sound sounds music dark light mode settings profile library progress stats history gym office workout quick short long longer shorter harder easier " +
   "tired stressed feel feeling something anything nothing again other another first second instead about from into onto over under after before then also only just really " +
   "every each hour hourly daily tonight morning evening afternoon month little some make take keep tell told close done next sorry fine happy funny joke jokes chair desk home work working " +
+  "monthly recap recaps review summary story stories monatsrueckblick monatsbilanz monatsstory monatsstatistik vormonat tageslinie tagesplan tagesablauf zeitleiste timeline " +
+  "wissensbox wissenshappen happen gewusst wusstest fakt fakten interessantes spannendes erzaehl erzaehle mittagstief schlapp bildschirm monitor augen auge tippen tastatur maus " +
+  "sitzen sitze sitzt sitzend langes langem programm programme alltag wirkung wirkt bringt knowledge fact facts trivia typing keyboard mouse screen eyes sitting slump effect benefit benefits interesting " +
   "exercise exercises rest reps weight weights goal goals streak sets lift lifting bench squat press train training trained doing done went been have having were will would could should " +
   "there their they them then than these those here where while with without your yours mine ours what which whom whose name named call called talk talking speak speaking say said " +
   "always never often sometimes usually maybe perhaps please kindly could would shall might must need needs wanted wants like likes liked love loved hate hated enjoy prefer " +
@@ -307,7 +314,7 @@ interface Cand { intent: string; score: number; canon?: string; build: () => Out
 const FAMILY: Record<string, string> = {
   plan: "act", quickstart: "act", adjust: "act", mood: "act", recommend: "act", start: "act",
   review: "data", stats: "data", memory: "data",
-  explain: "info", knowledge: "info", replace: "info", show: "info",
+  explain: "info", knowledge: "info", replace: "info", show: "info", bite: "info",
   navigate: "app", setting: "app", mode: "app", undo: "app",
   greet: "talk", thanks: "talk", bye: "talk", identity: "talk", smalltalk: "talk", help: "talk", cancel: "talk",
   remember: "mem",
@@ -432,6 +439,9 @@ function safetyOut(level: SafetyLevel, s: Sig): Out {
     chips.push(t("Starten"), t("Kürzer"), t("Danke"));
   } else if (level === "caution" && p.focus && painTagsFor(p.focus).length) {
     chips.push(t("Plane sanft für {f}", { f: focusLabel(p.focus) }), t("Danke"), t("Was kannst du?"));
+  } else if (level === "medical" && /\b(krank\w*|erkaelt\w*|fieber|infekt|grippe|sick|ill|flu|cold)\b/.test(s.n)) {
+    /* Krank: keine Pläne – aber die Serie schützen und Erinnerungen pausieren */
+    chips.push(t("Auszeit bis Freitag"), t("Danke"), t("Was kannst du?"));
   } else {
     chips.push(t("Danke"), t("Was kannst du?"));
   }
@@ -1019,7 +1029,11 @@ function knowledgeOut(hits: KbHit[], s: Sig, conf: number): Out {
   const off = s.state.turn % Math.max(1, related.length);
   related.slice(off).concat(related.slice(0, off)).slice(0, 2).forEach((e) => chips.push(kbChip(e)));
   chips.push(top.cat === "training" ? t("Plane ein Studio-Workout") : top.cat === "app" ? t("Was kannst du?") : t("Plane 5 Minuten Pause"));
-  return { reply: mk("knowledge", text, s, { answer: a, confidence: conf, chips }) };
+  /* Welle 10: passende Wissensfragen führen direkt zum passenden Programm */
+  const pid = KB_PROG[top.id];
+  const actions: BrainAction[] | undefined = pid === "*" ? [{ label: t("Programme ansehen"), run: "openPanel", payload: { panel: "programme" } }]
+    : pid ? [{ label: t("Programm ansehen"), run: "openPanel", payload: { panel: "programm", id: pid } }] : undefined;
+  return { reply: mk("knowledge", text, s, { answer: a, confidence: conf, chips, actions }) };
 }
 
 /* Navigation, Einstellungen, Modus, Rückgängig */
@@ -1039,6 +1053,7 @@ const NAV_CH: NavChapter[] = [
   { to: "tr-coach", ch: "pl:block", name: "Trainingsblock", rx: R("trainingsblock\\w*|training ?block|periodisierung|periodi[sz]ation|block planen|plan a block") },
   { to: "tr-coach", ch: "pl:termine", name: "Studio-Termine", rx: R("studio ?termine?|trainingstermine?|workout ?termine?|gym schedule|training schedule") },
   { to: "tr-uebungen", ch: "su:muskeln", name: "Muskel-Explorer", rx: R("muskel ?explorer|muskelkarte|muscle (?:map|explorer)") },
+  { to: "planen", ch: "bp:heute", name: "Tageslinie", rx: R("tageslinie|tagesplan|tagesablauf|zeitleiste|day ?line|my day plan|daily plan|timeline") },
   { to: "tr-uebungen", ch: "su:bibliothek", name: "Studio-Bibliothek", rx: R("uebungen (?:selbst |einzeln )?(?:aus)?waehlen|workout selbst zusammenstellen|eigenes workout aus (?:der bibliothek|uebungen)|pick (?:my own )?exercises|build my own workout") },
 ];
 function navChapter(s: Sig): NavChapter | undefined {
@@ -1117,6 +1132,8 @@ function navOut(s: Sig, to: NavTarget, ch?: NavChapter): Out {
 }
 
 const SET_KEYS: { key: SettingKey; rx: RegExp }[] = [
+  /* Auszeit (Urlaub, krank, Pause): Serie bleibt, keine Erinnerungen – vor „Erinnerungen“, damit „eine Woche nicht erinnern“ hier landet */
+  { key: "auszeit", rx: R("auszeit\\w*|urlaub\\w*|ferien|time off|vacation|on holiday|krankgeschrieben|krank geschrieben|^pausier\\w*(?: bitte)?$|pausier\\w* (?:die app|alles)|erinner\\w* (?:eine|1|zwei|2) wochen? pausier\\w*|(?:eine|1|zwei|2) wochen? (?:keine|nicht|ohne) erinner\\w*|erinner\\w* mich (?:eine|1|zwei|2) wochen? nicht|(?:take|taking) (?:a )?break from kineo") },
   { key: "talk", rx: R("sprich (?:weniger|mehr|knapper|ausfuehrlicher)|(?:weniger|mehr) (?:reden|sprechen|erklaeren|ansagen)|red\\w* (?:weniger|mehr)|nicht so viel (?:reden|quatschen|erklaeren)|knapper|ausfuehrlicher|gespraechig\\w*|talk (?:less|more)|less talking|more talking|fewer announcements") },
   { key: "haptics", rx: R("vibration\\w*|vibrier\\w*|haptik|haptic\\w*|ruettel\\w*") },
   { key: "wake", rx: R("bildschirm darf (?:wieder )?ausgehen|bildschirm (?:soll |muss )?(?:an ?bleiben|anlassen|an lassen|nicht ausgehen|nicht ausschalten|wach halten)|bildschirm an|display (?:an|wach)|screen (?:on|awake)|keep (?:the )?screen (?:on|awake)|anbleiben|wake ?lock|bildschirmsperre") },
@@ -1169,6 +1186,13 @@ function settingValue(key: SettingKey, n: string): string | number | boolean | u
       if (/\b(einschalten|anschalten|aktivier\w*|enable\w*|on|wieder an)\b/.test(n) || /\berinnerung\w* (an|ein)\b/.test(n)) return true;
       return undefined;
     }
+    case "auszeit": {
+      if (/\b(beend\w*|vorbei|zu ende|stopp?|end|over|finish\w*)\b/.test(n)) return false;
+      const why = /\b(krank\w*|erkaelt\w*|fieber|infekt|grippe|sick|ill|flu)\b/.test(n) ? "krank" : /\b(urlaub\w*|ferien|vacation|holiday)\b/.test(n) ? "urlaub" : "pause";
+      const dur = /\b(?:zwei|2) wochen\b|\btwo weeks\b|\b2 weeks\b/.test(n) ? "w2" : /\b(?:eine|ein|1) woche\b|\b(?:one|a|1) week\b/.test(n) ? "w1"
+        : /\b(bis freitag|diese woche|bis zum wochenende|until friday|this week)\b/.test(n) ? "fr" : /\b(nur heute|heute|today)\b/.test(n) ? "heute" : "";
+      return dur ? `${dur}:${why}` : undefined;
+    }
     case "talk":
       if (/\b(weniger|knapper|less|fewer|nicht so viel)\b/.test(n)) return "knapp";
       if (/\b(mehr|ausfuehrlicher|more|gespraechig\w*)\b/.test(n)) return "viel";
@@ -1196,6 +1220,10 @@ function detSetting(s: Sig): Cand[] {
   const out: Cand[] = [];
   if (k) {
     if (k.key === "reminders" && /\b(remind me (?:of|about|to)|erinner\w* mich an (?:die|eine|den)\b)/.test(n) && !/\b(alle|every|aus|off)\b/.test(n)) return [];
+    if (k.key === "auszeit" && !/\b(auszeit\w*|time off)\b/.test(n) && /\b(uebung\w*|workout\w*|training|trainier\w*|hotel|plan\w*|programm\w*|exercises?|routine)\b/.test(n)) return [];
+    if (k.key === "auszeit" && /\b(naechste woche|naechsten montag|ab montag|ab morgen|morgen|next week|from monday|tomorrow)\b/.test(n) && !/\b(beend\w*|vorbei|end)\b/.test(n)) {
+      return [{ intent: "setting", score: 0.9, canon: t("Auszeit bis Freitag"), build: () => ({ reply: mk("setting", t("Eine Auszeit beginnt immer am selben Tag. Sag am ersten freien Tag einfach „Auszeit“ – oder starte sie jetzt."), s, { confidence: 0.9, chips: [t("Auszeit bis Freitag"), t("Auszeit 1 Woche"), t("Danke")] }) }) }];
+    }
     if (k.key === "lang" && !/\b(sprache|language|auf|in|switch|wechsel\w*|stell\w*|umstell\w*|change)\b/.test(n) && s.tok.length > 2) return [];
     if (k.key === "voice" && /\b(leiser|lauter|quieter|louder|lautstaerke|volume)\b/.test(n)) return [{ intent: "setting", score: 0.9, canon: t("Sprich weniger"), build: () => voiceVolumeOut(s) }];
     const v = settingValue(k.key, n);
@@ -1228,6 +1256,7 @@ function settingCanon(key: SettingKey): string {
     case "weeklyGoal": return t("Wochenziel auf 10");
     case "reminders": return t("Erinnerungen alle 60 Minuten");
     case "music": return t("Musik leiser");
+    case "auszeit": return t("Auszeit bis Freitag");
   }
 }
 
@@ -1246,6 +1275,7 @@ function settingAsk(key: SettingKey, s: Sig): Out {
     case "talk": text = t("Soll ich weniger oder mehr sagen?"); options = [t("Sprich weniger"), t("Sprich mehr")]; break;
     case "haptics": text = t("Vibration an oder aus?"); options = [t("Vibration an"), t("Vibration aus")]; break;
     case "wake": text = t("Soll der Bildschirm während der Übungen an bleiben?"); options = [t("Bildschirm anlassen"), t("Bildschirm darf ausgehen")]; break;
+    case "auszeit": text = t("Wie lange soll die Auszeit dauern? Deine Serie bleibt erhalten, und ich erinnere dich in der Zeit nicht."); options = [t("Auszeit bis Freitag"), t("Auszeit 1 Woche"), t("Auszeit 2 Wochen")]; break;
   }
   return { reply: mk("clarify", text, s, { confidence: 0.5, chips: options }), patch: { pending: { kind: `setting:${key}`, options } } };
 }
@@ -1265,6 +1295,15 @@ function settingOut(key: SettingKey, value: string | number | boolean, s: Sig): 
     case "talk": text = value === "knapp" ? t("Okay, ich sage nur noch das Nötigste.") : value === "viel" ? t("Okay, ich erkläre mehr.") : t("Okay, ich spreche wieder normal viel."); undo = value === "knapp" ? t("Sprich mehr") : t("Sprich weniger"); break;
     case "haptics": text = value ? t("Okay, Vibration ist an.") : t("Okay, Vibration ist aus."); undo = value ? t("Vibration aus") : t("Vibration an"); break;
     case "wake": text = value ? t("Okay, der Bildschirm bleibt während der Übungen an.") : t("Okay, der Bildschirm darf wieder ausgehen."); undo = value ? t("Bildschirm darf ausgehen") : t("Bildschirm anlassen"); break;
+    case "auszeit": {
+      if (value === false) { text = t("Okay, die Auszeit ist beendet – willkommen zurück! Heute reicht eine kurze Pause."); undo = t("Auszeit bis Freitag"); break; }
+      const [dur, why] = String(value).split(":");
+      const span = dur === "w2" ? t("für zwei Wochen") : dur === "w1" ? t("für eine Woche") : dur === "heute" ? t("für heute") : t("bis Freitag");
+      text = why === "krank" ? t("Gute Besserung! Auszeit {span}: Deine Serie bleibt erhalten, und ich erinnere dich in der Zeit nicht.", { span })
+        : t("Okay, Auszeit {span}: Deine Serie bleibt erhalten, und ich erinnere dich in der Zeit nicht.", { span });
+      undo = t("Auszeit beenden");
+      break;
+    }
   }
   const chips = uniq([t("Rückgängig"), ...(undo ? [undo] : []), key === "voice" ? t("Töne aus") : t("Stimme aus"), t("Öffne Profil")]);
   return { reply: mk("setting", text, s, { confidence: 0.95, auto: { label: text, run: "setting", payload: { key, value } satisfies SettingPayload }, chips }), patch: { pending: undefined } };
@@ -1300,7 +1339,7 @@ function undoOut(s: Sig): Out {
   if (a?.run === "setting") {
     const { key, value } = a.payload as SettingPayload;
     const inv: string | number | boolean | undefined = typeof value === "boolean" ? !value : key === "theme" ? (value === "dunkel" ? "hell" : "dunkel") : key === "lang" ? (value === "en" ? "de" : "en")
-      : key === "effects" ? (value === "ruhig" ? "voll" : "ruhig") : key === "music" ? (value === "leiser" ? "lauter" : "leiser") : key === "talk" ? (value === "knapp" ? "normal" : "knapp") : key === "reminders" ? false : undefined;
+      : key === "effects" ? (value === "ruhig" ? "voll" : "ruhig") : key === "music" ? (value === "leiser" ? "lauter" : "leiser") : key === "talk" ? (value === "knapp" ? "normal" : "knapp") : key === "reminders" ? false : key === "auszeit" ? false : undefined;
     if (inv != null) { const o = settingOut(key, inv, s); o.reply.kind = "undo"; return o; }
   }
   if (a?.run === "mode") { const o = modeOut((a.payload as ModePayload).area === "studio" ? "buero" : "studio", { ...s, ctx: { ...s.ctx, mode: (a.payload as ModePayload).area } }); o.reply.kind = "undo"; return o; }
@@ -1340,6 +1379,139 @@ function detReview(s: Sig): Cand[] {
   if (!strong2 && /^(wie funktioniert|wie zaehlt|was ist|was bedeutet|was heisst|how does|what is|whats)\b/.test(n)) score = 0.4;
   if (RXB.navVerb.test(n) && navTarget(s)) score = 0.5;
   return [{ intent: "review", score, canon: t("Wie war meine Woche?"), build: () => reviewOut(s) }];
+}
+
+/* Monatsrückblick (Welle 9): „Wie war mein Monat?“, „Monatsrückblick“, „letzter Monat“ – Zahlen plus die Story zum Ansehen */
+const RX_MONTH = /\b(monats ?(?:rueckblick|bilanz|story|statistik|uebersicht|auswertung)\w*|month(?:ly)? (?:recap|review|summary|story|stats)|(?:wie (?:war|lief)|zeig\w*|zusammenfassung) (?:\w+ ){0,2}(?:monat|month)|(?:mein|meinen|dieser|diesen|letzte\w*) monat|vormonat|my month|this month|last month)\b/;
+/* ───────── Welle 10: Wobei hilft was? – Alltagssituationen, Programme, Wissenshappen ───────── */
+const SIT_RX: Record<Ctx, RegExp> = {
+  sitzen: /\b(lange\w* sitzen|viel\w* sitzen|sitze|sitzt|sitzend\w*|sitzerei|im sitzen|ganzen tag am schreibtisch|gesessen|sitting|sit all day|sedentary)\b/,
+  bildschirm: /\b(bildschirm\w*|monitor\w*|screen\w*|nacken\w*|handynacken|augen|auge|eyes?|text neck|neck)\b/,
+  tippen: /\b(tippen|tippe|tipperei|tastatur\w*|maus|mausarm|klicken|keyboard|typing|mouse|handgelenk\w*|unterarm\w*|wrists?|forearms?)\b/,
+  stress: /\b(stress\w*|gestresst|angespannt|anspannung|nervoes|unruhig|runterkommen|abschalten|entspannen|tense|anxious|calm down|relax)\b/,
+  muede: /\b(muede|mueden|muedigkeit|mittagstief|schlapp|energielos|keine energie|tired|sleepy|slump|low energy)\b/,
+  ruecken: /\b(ruecken\w*|kreuz|steif|back)\b/,
+  kraft: /\b(kraeftiger|staerker|mehr kraft|strength|stronger)\b/,
+  balance: /\b(gleichgewicht|balance|wackelig|sicher stehen)\b/,
+};
+const HELP_RX = /\b(was hilft|hilft (?:gegen|bei)|hilft mir|was (?:kann|soll) ich (?:tun |machen )?(?:gegen|bei)|was mache ich (?:gegen|bei)|was tun (?:gegen|bei)|tipps? (?:gegen|bei|fuer)|uebung\w* (?:gegen|bei|fuer)|programm\w* (?:gegen|bei|fuer)|welche\w* programm\w*|gibt es (?:ein|eine|einen) programm\w*|what helps|helps? (?:with|against)|what can i do (?:about|for|against)|exercises? for|programs? for|tips? for|good for)\b/;
+const PAIN_RX = /\b(schmerz\w*|weh|tut weh|kribbel\w*|taub\w*|stechen\w*|pain\w*|ache\w*|hurts?|numb\w*|tingl\w*)\b/;
+const EYES_RX = /\b(augen|auge|eyes?)\b/;
+const CTX_PROGRAM: Partial<Record<Ctx, string>> = { sitzen: "sitzen-ausgleich", bildschirm: "nacken-kraft", tippen: "haende-tippen", stress: "augen-atem", muede: "snacks", ruecken: "ruecken-mobil", kraft: "kraft-buero" };
+const CTX_TIP: Record<Ctx, string> = {
+  sitzen: "Gegen langes Sitzen hilft vor allem häufige, kurze Bewegung: alle 20–30 Minuten Waden, Beine und Hüfte aktivieren.",
+  bildschirm: "Bei Bildschirmarbeit entlasten Kräftigung für Schultern und oberen Rücken sowie regelmäßige Blickpausen in die Ferne.",
+  tippen: "Für Tippen und Maus: Hände und Unterarme zwischendurch bewegen und dehnen, die Schultern locker lassen.",
+  stress: "Bei Anspannung hilft langsames Atmen mit langer Ausatmung – schon wenige Minuten.",
+  muede: "Im Mittagstief bringen ein paar zügige Minuten Bewegung den Kreislauf in Schwung.",
+  ruecken: "Für einen steifen Rücken: die Wirbelsäule in alle Richtungen bewegen und die Position oft wechseln.",
+  kraft: "Für mehr Kraft im Alltag: zwei- bis dreimal pro Woche die großen Muskeln fordern – auch in kurzen Einheiten.",
+  balance: "Gleichgewicht trainierst du mit kurzen Übungen auf einem Bein oder im Tandemstand – mit Stütze in Reichweite.",
+};
+const KB_PROG: Record<string, string> = { "sitzen-gesundheit": "sitzen-ausgleich", "stehen-sitzen": "sitzen-ausgleich", augen: "augen-atem", nacken: "nacken-kraft", mittagstief: "snacks", stress: "augen-atem", ruecken: "ruecken-mobil", handgelenk: "haende-tippen", programme: "*" };
+const ctxOf = (n: string) => (Object.keys(SIT_RX) as Ctx[]).filter((c) => SIT_RX[c].test(n));
+
+function detSituation(s: Sig): Cand[] {
+  const n = s.n;
+  const progAsk = /\b(programm\w*|programs?)\b/.test(n);
+  const studio = /\b(studio|gym|workout\w*|training\w*|hantel\w*|langhantel)\b/.test(n);
+  if (PAIN_RX.test(n) || (studio && !progAsk)) return [];
+  /* Vorschläge aus der Wissensbasis („Was hilft gegen Stress?“) bleiben bei ihrer Antwort – die bekommt dort den Programm-Knopf */
+  if (KB.some((e) => clean(kbChip(e)).n === n)) return [];
+  /* Gesundheitsthemen (Nacken, Stress, Rücken, Handgelenk) beantwortet die Wissensbasis mit Sicherheitshinweis – plus Programm-Knopf */
+  const kb = kbSearch(n)[0];
+  if (kb && kb.conf >= 0.6 && kb.entry.cat === "gesundheit" && KB_PROG[kb.entry.id]) return [];
+  const help = HELP_RX.test(n);
+  const ctxs = ctxOf(n);
+  if (progAsk && !ctxs.length && /\b(welche|zeig\w*|liste|uebersicht|alle|gibt es|which|show|list|what)\b/.test(n)) return [{ intent: "knowledge", score: 0.9, canon: t("Welche Programme gibt es?"), build: () => programsOut(s) }];
+  if (!ctxs.length || (!help && !progAsk)) return [];
+  const c: Ctx = ctxs.includes("tippen") ? "tippen" : ctxs.includes("bildschirm") ? "bildschirm" : ctxs[0];
+  return [{ intent: "knowledge", score: 0.975, canon: t("Was hilft gegen langes Sitzen?"), build: () => situationOut(s, c) }];
+}
+
+function situationOut(s: Sig, c: Ctx): Out {
+  const eyes = EYES_RX.test(s.n);
+  const pid = eyes ? "augen-atem" : CTX_PROGRAM[c];
+  const pg = pid ? PROGRAMS.find((x) => x.id === pid) : undefined;
+  const pool = eyes ? ["EX-061", ...exercisesFor(c).filter((id) => id !== "EX-061")] : exercisesFor(c);
+  const exs = pool.filter((id) => !s.ctx.blocked.includes(id)).map((id) => EXERCISES.find((e) => e.id === id)).filter((e): e is NonNullable<typeof e> => !!e && e.lvl === 1 && !e.req.length).slice(0, 3);
+  const tip = eyes ? t("Für müde Augen: regelmäßig in die Ferne schauen, bewusst blinzeln und den Bildschirm etwa eine Armlänge entfernt aufstellen.") : t(CTX_TIP[c]);
+  const prog = pg ? ` ${t("Passend dazu: das Programm „{p}“ ({w} Wochen, {n}× pro Woche).", { p: t(pg.title), w: pg.weeks, n: pg.perWeek })}` : "";
+  const bite = randomBite(c, `${s.state.turn}:${c}`);
+  const bullets = [
+    ...(exs.length ? [t("Sofort machbar: {list}.", { list: exs.map((e) => exName(e)).join(", ") })] : []),
+    `${t("Gewusst?")} ${t(bite.text)} (${t(bite.src)})`,
+  ];
+  const actions: BrainAction[] = [];
+  if (pg) actions.push({ label: t("Programm ansehen"), run: "openPanel", payload: { panel: "programm", id: pg.id } });
+  actions.push({ label: t("3-Minuten-Pause dafür"), run: "quickStart", payload: { minutes: 3, focus: CTX_REGION[c] } satisfies QuickStartPayload });
+  return {
+    reply: mk("knowledge", `${tip}${prog}`, s, {
+      source: "allgemein", confidence: 0.92, actions,
+      answer: { title: t(CTX_LABEL[c]), bullets },
+      chips: [t("Erzähl mir was Spannendes"), t("Welche Programme gibt es?"), t("Was soll ich jetzt machen?")],
+    }),
+  };
+}
+
+function programsOut(s: Sig): Out {
+  const text = t("Es gibt {n} Programme für den Büro-Alltag. Jedes läuft über einige Wochen und steigert sich von selbst.", { n: PROGRAMS.length });
+  return {
+    reply: mk("knowledge", text, s, {
+      confidence: 0.9,
+      answer: { title: t("Programme"), bullets: PROGRAMS.map((p) => `${t(p.title)} – ${t("{w} Wochen · {n}× pro Woche", { w: p.weeks, n: p.perWeek })}`) },
+      actions: [{ label: t("Programme ansehen"), run: "openPanel", payload: { panel: "programme" } }],
+      chips: [t("Was hilft gegen langes Sitzen?"), t("Was hilft bei müden Augen?"), t("Was hilft beim Tippen?")],
+    }),
+  };
+}
+
+const BITE_RX = /\b(wissenshappen|wissensbox|fun fact|fakt|fakten|gewusst|wusstest du|did you know|erzaehl\w* (?:mir )?(?:was|etwas|noch)|tell me (?:something|a fact|more)|interessant\w*|spannend\w*|trivia)\b/;
+function detBite(s: Sig): Cand[] {
+  const n = s.n;
+  const again = /^(noch (?:einer|eins|einen|mehr)|und noch einer|another(?: one)?|one more|mehr davon|weiter)$/.test(n) && s.state.last?.kind === "bite";
+  if (!again && !BITE_RX.test(n)) return [];
+  if (/\b(wissensbox|sammlung|gesammelt\w*|collection)\b/.test(n) && !/\b(erzaehl|tell)\b/.test(n)) {
+    return [{ intent: "navigate", score: 0.95, canon: t("Wissensbox öffnen"), build: () => ({ reply: mk("navigate", t("Ich öffne deine Wissensbox."), s, { confidence: 0.95, auto: { label: t("Wissensbox öffnen"), run: "openPanel", payload: { panel: "wissen" } }, chips: [t("Erzähl mir was Spannendes"), t("Was hilft gegen langes Sitzen?")] }) }) }];
+  }
+  if (PAIN_RX.test(n)) return [];
+  const c = ctxOf(n)[0];
+  return [{ intent: "bite", score: again ? 0.96 : 0.93, canon: t("Erzähl mir was Spannendes"), build: () => biteOut(s, c) }];
+}
+
+function biteOut(s: Sig, c?: Ctx): Out {
+  const b = randomBite(c, `${s.state.turn}:${s.raw}`);
+  const fresh = markBiteSeen(b.id);
+  return {
+    reply: mk("bite", `${t("Gewusst?")} ${t(b.text)}`, s, {
+      confidence: 0.9,
+      answer: { title: t(BITE_KIND_LABEL[b.kind]), bullets: [t(b.src)], note: fresh ? t("Neu in deiner Wissensbox.") : undefined },
+      actions: [{ label: t("Wissensbox öffnen"), run: "openPanel", payload: { panel: "wissen" } }],
+      chips: [t("Noch einer"), t("Was hilft gegen langes Sitzen?"), t("Was soll ich jetzt machen?")],
+    }),
+  };
+}
+
+function detMonth(s: Sig): Cand[] {
+  if (!RX_MONTH.test(s.n)) return [];
+  /* „Programm für einen Monat“, „jeden Monat“ u. Ä. sind keine Rückblicke */
+  if (/\b(programm|plan\w*|ziel|jeden|pro|per|fuer einen|for a)\b/.test(s.n) && !/\b(rueckblick|bilanz|wie war|wie lief|recap|review|how was)\b/.test(s.n)) return [];
+  return [{ intent: "review", score: 0.95, canon: t("Wie war mein Monat?"), build: () => monthOut(s) }];
+}
+
+function monthOut(s: Sig): Out {
+  const now = s.now;
+  const prevAsked = /\b(letzte\w* monat|vormonat|last month|previous month)\b/.test(s.n);
+  const base = prevAsked || (now.getDate() <= 3 && !/\b(dieser|diesen|this month)\b/.test(s.n)) ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
+  const y = base.getFullYear(), m = base.getMonth();
+  const r = monthRecap(s.ctx.history, s.ctx.gym.sessions, y, m, now, []);
+  const parts = [r.buero.count ? tn(r.buero.count, "{n} Bewegungspause", "{n} Bewegungspausen") : "", r.studio.count ? tn(r.studio.count, "{n} Workout", "{n} Workouts") : ""].filter(Boolean).join(t(" und "));
+  const text = r.total
+    ? `${t("{m}: {d} aktive Tage und {min} Minuten Bewegung – {list}.", { m: r.partial ? t("{m} bis heute", { m: r.monthName }) : r.label, d: r.activeDays, min: r.totalMinutes, list: parts })}${r.streak >= 2 ? ` ${t("Längste Serie: {n} Arbeitstage.", { n: r.streak })}` : ""}${r.studio.prs.length ? ` ${tn(r.studio.prs.length, "Dazu {n} neue Bestleistung.", "Dazu {n} neue Bestleistungen.")}` : ""}`
+    : t("Im {m} ist noch nichts eingetragen – die erste Pause wartet.", { m: r.monthName });
+  const action: BrainAction = { label: t("Monatsrückblick ansehen"), run: "openPanel", payload: { panel: "monat", ym: [y, m] } };
+  const open = RXB.navVerb.test(s.n) && r.total > 0;
+  return { reply: mk("review", text, s, { source: "daten", confidence: 0.92, ...(open ? { auto: action } : { actions: r.total ? [action] : [] }), chips: [t("Wie war meine Woche?"), t("Was fehlt mir?"), t("Was soll ich jetzt machen?")] }) };
 }
 
 function reviewOut(s: Sig): Out {
@@ -1715,7 +1887,7 @@ function clarifyOut(s: Sig, options: string[]): Out {
 
 /* ───────── Klassifikation ───────── */
 
-const DETECTORS = [detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detReview, detRemember, detYesNo];
+const DETECTORS = [detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
 
 function classify(s: Sig): Cand[] {
   const safety = detSafety(s);

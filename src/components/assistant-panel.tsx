@@ -1,7 +1,8 @@
 // „Frag Kineo“ – Gesprächs-Panel für den lokalen, regelbasierten Assistenten (kein Sprachmodell): Begrüßung, Folgefragen, Vorschläge zum Antippen,
 // Befehle direkt ausführen, Gedächtnis mit Vergessen-Knopf, optional Spracheingabe des Browsers.
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, BarChart3, Brain, Check, Eye, Info, Mic, MicOff, Play, Send, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, BarChart3, Brain, CalendarClock, Check, Dumbbell, Eye, HelpCircle, Info, Mic, MicOff, Play, Send, ShieldAlert, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -146,6 +147,8 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name
     startListening();
   };
   const lastBot = [...msgs].reverse().find((m) => m.role === "bot");
+  /* Startseite des Assistenten, solange noch nichts gefragt wurde: große Kacheln statt leerer Fläche */
+  const fresh = !msgs.some((x) => x.role === "user") && !micNote;
   const memCount = mem.likes.length + mem.dislikes.length + mem.notes.length + (mem.limits?.length ?? 0) + (mem.minutes ? 1 : 0);
 
   return (
@@ -181,6 +184,7 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name
           {msgs.map((m) => m.role === "user"
             ? <p key={m.id} className="mv-msg-in ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">{m.text}</p>
             : <BotMessage key={m.id} m={m} onRun={(a) => { if (a.run === "setting" || a.run === "remember") { exec(a); push({ role: "bot", text: a.label, done: a.label }); } else exec(a); }} onLook={look} onAsk={(q) => ask(q)} />)}
+          {fresh && !thinking && <AssistHome onAsk={(q) => ask(q)} />}
           {thinking && <p className="mv-typing" aria-label={t("Kineo denkt nach")}><span /><span /><span /></p>}
           {micNote && (
             <div className="rounded-2xl border border-line bg-glass p-3 text-sm" role="note">
@@ -195,7 +199,7 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name
         </div>
 
         <div className="border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          {!!lastBot?.res?.chips?.length && !thinking && (
+          {!fresh && !!lastBot?.res?.chips?.length && !thinking && (
             <div className="-mx-1 mb-2 overflow-x-auto px-1 [scrollbar-width:none]"><Chips items={lastBot.res.chips} onPick={(q) => ask(q)} /></div>
           )}
           {micError && <p className="mb-2 text-xs text-destructive" role="alert">{micError}</p>}
@@ -358,6 +362,39 @@ function DetailCard({ d, onLook, onAsk }: { d: Details; onLook: (area: "buero" |
     <div className="space-y-2">
       <ul className={cn("space-y-0.5 text-xs", d.level === "red" ? "text-destructive" : "text-foreground/80")}>{d.points.map((p) => <li key={p}>{p}</li>)}</ul>
       {d.plan && <PlanCard d={d.plan} />}
+    </div>
+  );
+}
+
+/** Startseite: lebendiger Orb und sechs Kacheln mit den häufigsten Anliegen – jede ist ein Satz, den Kineo sicher versteht. */
+function AssistHome({ onAsk }: { onAsk: (q: string) => void }) {
+  const tiles: { q: string; title: string; sub: string; icon: LucideIcon }[] = [
+    { q: t("Was soll ich jetzt machen?"), title: t("Was jetzt?"), sub: t("Vorschlag passend zu deinem Tag"), icon: Sparkles },
+    { q: t("Starte 3 Minuten"), title: t("Sofort bewegen"), sub: t("3 Minuten, direkt los"), icon: Play },
+    { q: t("Plane 5 Minuten Nacken"), title: t("Pause planen"), sub: t("Dauer und Körperbereich nennen"), icon: CalendarClock },
+    { q: t("Wie war meine Woche?"), title: t("Meine Woche"), sub: t("Zahlen und ein Tipp"), icon: BarChart3 },
+    { q: t("Plane ein Studio-Workout"), title: t("Studio-Workout"), sub: t("Passend zu Ziel und Erholung"), icon: Dumbbell },
+    { q: t("Was kannst du?"), title: t("Was kannst du?"), sub: t("Alles im Überblick"), icon: HelpCircle },
+  ];
+  return (
+    <div className="mv-assist-home pt-2">
+      <div className="flex flex-col items-center gap-2 py-2 text-center">
+        <span className="mv-orb mv-orb-hero" aria-hidden="true"><span /></span>
+        <p className="text-sm font-semibold">{t("Wobei kann ich helfen?")}</p>
+        <p className="text-xs text-foreground/80">{t("Antippen – oder frei fragen, auch per Sprache.")}</p>
+      </div>
+      <ul className="mt-2 grid grid-cols-2 gap-2">
+        {tiles.map(({ q, title, sub, icon: Icon }, k) => (
+          <li key={q} className="mv-chip-in" style={{ animationDelay: `${k * 50}ms` }}>
+            <button type="button" onClick={() => onAsk(q)}
+              className="mv-press flex h-full min-h-[4.75rem] w-full flex-col items-start gap-1 rounded-2xl border border-line bg-glass p-3 text-left hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring">
+              <Icon className="size-4 text-primary" aria-hidden="true" />
+              <span className="text-sm font-semibold leading-tight">{title}</span>
+              <span className="text-[11px] leading-snug text-foreground/80">{sub}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

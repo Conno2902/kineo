@@ -7,8 +7,8 @@ import type React from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
-  HeartPulse, Flame, Wind, Route, Dumbbell,
-  Sun,
+  HeartPulse, Flame, Wind, Route, Dumbbell, Lightbulb,
+  Sun, Ghost, TrendingUp, TrendingDown, Equal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 import type { Tag } from "@/data/movelet";
 import { gById, GEQUIP_LABEL, sideMode, type GEquip, type GymEx } from "@/data/gym";
 import { zoneBpm, zoneSpan, type Zones } from "@/lib/person";
-import { getLang } from "@/i18n";
+import { getLang, locale } from "@/i18n";
 import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, loadKind, type Studio } from "@/lib/gym-studio";
 import { estItem, lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
 import { useWakeLock } from "@/lib/wake-lock";
@@ -38,6 +38,10 @@ import { WakeChip } from "@/components/wake-chip";
 import { coachOn, setPref, setSoundOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, sound, soundOn, talkLevel, vibrate, type Active } from "@/components/training/training-shared";
 import { VoiceSettings } from "@/components/training/voice-settings";
 import { useBackClose } from "@/lib/back-close";
+import { techTip } from "@/lib/gym-technique";
+import { WorkoutTrailer } from "@/components/training/workout-trailer";
+import { trailerOn } from "@/lib/trailer-pref";
+import { ghostRace, prTarget, setDelta, type GhostRace } from "@/lib/ghost";
 import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCue, pushCue, restStart, restTip, tenSeconds } from "@/lib/gym-voice";
 
 /** done: der gerade beendete Arbeitssatz (Übung i, Satz si) – in der Pause noch korrigierbar; auto: Folgegewicht stammt vom Coach. */
@@ -45,6 +49,8 @@ type Rest = { id?: number; until: number; total: number; then?: number; label: s
 type Tm = { k: number; phase: "work" | "rest"; until: number; left?: number };
 /** Phase des Players: steuert Farbe, Wort, Symbol und den Übergang („Phasenwelle“). */
 export type PlayerPhase = "ready" | "work" | "set" | "rest" | "switch" | "paused" | "done";
+/** Einheit fürs Geist-Rennen */
+const raceUnit = (r: GhostRace) => (r.unit === "kg" ? "kg" : r.unit === "sek" ? "s" : r.unit === "m" ? "m" : t("Wdh."));
 /** Geschätztes Maximum (Epley, bis 15 Wdh. gedeckelt) – für „Neue Bestleistung“ im Satz. */
 const e1rm = (kg: number, reps: number) => kg * (1 + Math.min(reps, 15) / 30);
 function bestE1(exId: string, sessions: GymSession[]): number {
@@ -220,6 +226,13 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const zone = zoneBpm(hr, zoneSpan(it, w.goal, (id) => gById(id)?.pattern === "kondition"));
   const [now, setNow] = useState(Date.now());
   const [saved] = useState(() => readTimers(active.startedAt, idx));
+  /* Workout-Trailer: nur beim frischen Start (Block 1, noch nichts erledigt), einmal pro Workout */
+  const [trailer, setTrailer] = useState(() => {
+    if (idx !== 0 || saved || !trailerOn()) return false;
+    if (w.items.some((x) => (x.kind === "sets" ? x.sets.some((q) => q.done) : x.kind === "station" ? !!x.done : false))) return false;
+    try { return sessionStorage.getItem(`kineo:trailer:${active.startedAt}`) !== "1"; } catch { return true; }
+  });
+  const endTrailer = useCallback(() => { setTrailer(false); try { sessionStorage.setItem(`kineo:trailer:${active.startedAt}`, "1"); } catch { /* egal */ } }, [active.startedAt]);
   const [rest, setRest] = useState<Rest | null>(saved?.rest ?? null);
   const [tm, setTm] = useState<Tm | null>(saved?.tm ?? null);
   const [getReady, setGetReady] = useState<number | null>(null);
@@ -253,6 +266,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const [editSi, setEditSi] = useState<number | null>(null);
   /* Neue Bestleistung im gerade beendeten Satz (geschätztes Maximum über allen bisherigen Einheiten) */
   const [pr, setPr] = useState<{ i: number; si: number; kg: number; reps: number } | null>(null);
+  /** Geist überholt: mit diesem Satz mehr als beim letzten Mal (Übung i, Satz si, Plus in %) */
+  const [ghostWin, setGhostWin] = useState<{ i: number; si: number; pct: number } | null>(null);
   const setW = useCallback((nw: Workout, nextIdx = idx) => setActive({ ...active, w: nw, idx: nextIdx }), [active, idx, setActive]);
   const go = useCallback((k: number) => {
     setTm(null); setSeg(null); setGetReady(null); setSheet(null); setBlockDone(false); setCursor(0); setSideR(false); setEditSi(null);
@@ -485,6 +500,15 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   }, [rest, tm, timed]);
 
   const elapsed = Math.floor((now - active.startedAt) / 1000);
+  /* Atem-Takt in der Pause (10 s: 4 s ein, 6 s aus) – startet mit der Pause, wie der Halo */
+  const restAnchor = useRef({ id: "", at: 0 });
+  const restId = rest ? `${rest.then ?? -1}|${rest.done?.i ?? -1}|${rest.done?.si ?? -1}` : "";
+  if (restAnchor.current.id !== restId) restAnchor.current = { id: restId, at: restId ? Date.now() : 0 };
+  const breathWord = (() => {
+    if (!rest || restLeft <= 3) return "";
+    const el = Math.max(0, (now - restAnchor.current.at) / 1000);
+    return el % 10 < 4 ? t("einatmen") : t("ausatmen");
+  })();
   /* Uhr in der Satzpause passt sich der Bildschirmhöhe an (kleine Handys: kleiner, damit nichts überlappt) */
   const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
   useEffect(() => { const f = () => setVh(window.innerHeight); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
@@ -524,12 +548,20 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     }
     const nw = { ...w, items: w.items.map((x, j) => (j === idx ? { ...sets, sets: list } : x)) };
     vibrate(40); sound(880, 90); setFlash((f) => f + 1);
+    let prNow = false;
     if (!s.warm && s.kg != null && s.kg > 0 && reps > 0 && ex?.unit === "kg") {
       const before = bestE1(sets.exId, sessions);
       const today = sets.sets.reduce((b, q, j) => (j !== curSi && q.done && !q.warm && q.kg && q.reps ? Math.max(b, e1rm(q.kg, q.reps)) : b), 0);
-      if (before > 0 && e1rm(s.kg, reps) > Math.max(before, today) + 0.05) { setPr({ i: idx, si: curSi, kg: s.kg, reps }); vibrate([30, 40, 30, 40, 80]); say(t("Neue Bestleistung!")); }
+      if (before > 0 && e1rm(s.kg, reps) > Math.max(before, today) + 0.05) { prNow = true; setPr({ i: idx, si: curSi, kg: s.kg, reps }); vibrate([30, 40, 30, 40, 80]); say(t("Neue Bestleistung!")); }
       else setPr(null);
     } else setPr(null);
+    /* Geist überholt: erst mit diesem Satz mehr geleistet als beim letzten Mal (eine Bestleistung hat Vorrang) */
+    const gBefore = !s.warm && ex && last ? ghostRace(sets.sets, last.sets, ex.unit) : null;
+    const gAfter = gBefore && ex && last ? ghostRace(list, last.sets, ex.unit) : null;
+    if (gBefore && gAfter && !gBefore.beaten && gAfter.beaten) {
+      setGhostWin({ i: idx, si: curSi, pct: gAfter.pct });
+      if (!prNow) { vibrate([20, 30, 20, 30, 60]); window.setTimeout(() => say(t("Mehr als letztes Mal!")), 500); }
+    } else setGhostWin(null);
     const nextOpen = list.findIndex((x) => !x.done);
     const nextSet = nextOpen >= 0 ? list[nextOpen] : null;
     // Supersatz / Tri-Satz: kurz rüber zur nächsten Übung der Gruppe (A1 → A2 → A3 → A1 …), solange dort Sätze offen sind
@@ -727,6 +759,14 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     else { setSheet(null); toast(t("{n} wird nicht mehr vorgeschlagen.", { n: gName(ex) })); }
   };
   const lastSame = last && cur && !cur.warm ? last.sets[Math.min(last.sets.length - 1, Math.max(0, workNo(curSi) - 1))] : null;
+  /* Live-Vergleich (Welle 9): gleicher Satz vom letzten Mal, Rekord-Schwelle, Geist-Rennen der ganzen Übung */
+  const plannedReps = cur ? cur.reps ?? repsGhost : null;
+  const delta = cur && !cur.warm && lastSame && ex ? setDelta({ kg: cur.kg, reps: plannedReps }, lastSame, ex.unit) : null;
+  const histBest = sets && cur && !cur.warm && ex?.unit === "kg" ? bestE1(sets.exId, sessions) : 0;
+  const todayBest = sets ? sets.sets.reduce((b, q) => (q.done && !q.warm && q.kg && q.reps ? Math.max(b, e1rm(q.kg, q.reps)) : b), 0) : 0;
+  const prNeed = histBest > 0 && cur ? prTarget(cur.kg, Math.max(histBest, todayBest)) : null;
+  const prHot = prNeed != null && plannedReps != null && plannedReps >= prNeed;
+  const race: GhostRace | null = sets && cur && !cur.warm && ex && last ? ghostRace(sets.sets, last.sets, ex.unit, { kg: cur.kg, reps: plannedReps }) : null;
   const exNote = ex ? notes[ex.id] ?? "" : "";
   const kgLabel = ex?.unit === "bw" ? t("Zusatzgewicht") : perHand(ex) ? t("Gewicht je Hand") : t("Gewicht");
   const working = !!tm && tm.left == null;
@@ -932,6 +972,31 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                 <BigStepper compact label={unit === "sek" ? t("Sekunden") : unit === "m" ? t("Meter") : t("Wdh.")} unit={`${unit === "sek" ? "s" : unit === "m" ? "m" : ""}${exSide === "side" ? ` ${t("je Seite")}` : ""}`}
                   value={cur.reps} ghost={repsGhost} step={unit === "m" ? 10 : unit === "sek" ? 5 : 1} onChange={(v) => updSet(curSi, { reps: v })} />
               </div>
+              {(delta || prNeed != null) && (
+                <div className="flex flex-wrap items-center gap-1.5" data-noswipe>
+                  {delta && <span className="mv-ghost-pill" data-dir={delta.dir}>
+                    {delta.dir > 0 ? <TrendingUp aria-hidden="true" /> : delta.dir < 0 ? <TrendingDown aria-hidden="true" /> : <Equal aria-hidden="true" />}
+                    {delta.kind === "same" ? t("Wie letztes Mal") : delta.kind === "kg" ? t("{s}{d} kg vs. letztes Mal", { s: delta.dir > 0 ? "+" : "−", d: kgText(delta.diff) }) : t("{s}{d} Wdh. vs. letztes Mal", { s: delta.dir > 0 ? "+" : "−", d: delta.diff })}
+                  </span>}
+                  {prNeed != null && <span className="mv-ghost-pill is-pr" data-hot={prHot || undefined}>
+                    <Trophy aria-hidden="true" />{prHot ? t("Rekord in Reichweite!") : t("Rekord ab {n} Wdh.", { n: prNeed })}
+                  </span>}
+                </div>
+              )}
+              {race && (
+                <div className="mv-pl-opt mv-ghost" data-beaten={race.beaten || undefined} role="img"
+                  aria-label={t("Gegen letztes Mal: heute {a} von {b} {u}", { a: race.today.toLocaleString(locale()), b: race.last.toLocaleString(locale()), u: raceUnit(race) })}>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
+                    <span className="flex items-center gap-1 text-foreground/80"><Ghost className="size-3.5" aria-hidden="true" />{race.beaten ? t("Letztes Mal überholt") : t("Gegen letztes Mal")}</span>
+                    <span className="tabular-nums text-foreground/85">{race.today.toLocaleString(locale())} / {race.last.toLocaleString(locale())} {raceUnit(race)}{race.beaten ? ` · +${race.pct} %` : ""}</span>
+                  </div>
+                  <div className="mv-ghost-track" aria-hidden="true">
+                    <span className="mv-ghost-next" style={{ width: `${Math.min(100, (race.next / race.last) * 80)}%` }} />
+                    <span className="mv-ghost-fill" style={{ width: `${Math.min(100, (race.today / race.last) * 80)}%` }} />
+                    <span className="mv-ghost-mark" />
+                  </div>
+                </div>
+              )}
               {fit != null ? (
                 <p className="flex items-center gap-1.5 text-xs leading-snug text-foreground/85" aria-live="polite">
                   <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -1055,9 +1120,12 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
               {/* Uhr mit −15/+15 links und rechts – nichts kann sich überlappen */}
               <div className="mv-rest-ring flex w-full shrink-0 items-center justify-center gap-3">
                 <Button variant="outline" className="h-12 w-14 shrink-0 rounded-xl px-0 text-sm" aria-label={t("Pause 15 Sekunden kürzer")} onClick={() => setRest({ ...rest, until: Math.max(Date.now() + 3000, rest.until - 15_000) })}>−15</Button>
-                <div className="mv-ring-ph shrink-0">
+                <div className="mv-ring-ph mv-breathe relative shrink-0">
+                  {/* Atem-Halo: 4 s größer (einatmen), 6 s kleiner (ausatmen) – ruhig runterkommen, ohne etwas lesen zu müssen */}
+                  <span key={`bh-${restAnchor.current.at}`} className="mv-breathe-halo" aria-hidden="true" />
                   <RingTimer left={Math.max(0, restLeft)} total={rest.total} size={ringSize}>
                     <span className="block font-semibold leading-none tabular-nums" style={{ fontSize: Math.round(ringSize * 0.27) }}>{mmss(restLeft)}</span>
+                    {breathWord && <span className="mv-breathe-word mt-1 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--ph)]" aria-hidden="true">{breathWord}</span>}
                   </RingTimer>
                 </div>
                 <Button variant="outline" className="h-12 w-14 shrink-0 rounded-xl px-0 text-sm" aria-label={t("Pause 15 Sekunden länger")} onClick={() => setRest({ ...rest, until: rest.until + 15_000, total: rest.total + 15 })}>+15</Button>
@@ -1081,7 +1149,21 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                       <p className="text-sm font-medium">{line}</p>
                       {tSide === "side" && <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary"><ArrowLeftRight className="size-3.5" aria-hidden="true" />{t("Einseitig: erst links, dann rechts")}</p>}
                       {tex && notes[tex.id] && rest.then != null && rest.then !== idx && <p className="truncate text-xs text-primary">{notes[tex.id]}</p>}
+                      {(() => {
+                        /* Gegen dein letztes Mal: Werte der Arbeitssätze dieser Übung aus der letzten Einheit */
+                        if (!tex || target?.kind !== "sets") return null;
+                        const lp = lastPerf(tex.id, sessions); if (!lp) return null;
+                        const kgs = [...new Set(lp.sets.map((x) => x.kg ?? null))];
+                        const u = tex.unit === "sek" ? " s" : tex.unit === "m" ? " m" : "";
+                        const txt = kgs.length === 1 && kgs[0] != null ? `${kgText(kgs[0])} kg × ${lp.sets.map((x) => x.reps).join(" · ")}${u}` : lp.sets.map((x) => `${x.kg != null ? `${kgText(x.kg)}×` : ""}${x.reps}${u}`).join(" · ");
+                        return <p className="mt-1 flex items-center gap-1.5 text-xs text-foreground/75"><History className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{t("Letztes Mal")}: {txt}</span></p>;
+                      })()}
                     </div>
+                    {tex && (
+                      <p className="mv-rest-tip flex items-start gap-2 border-t border-line px-3 py-2 text-[13px] leading-snug">
+                        <Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /><span><span className="font-semibold">{t("Technik")}: </span>{techTip(tex, (rest.done?.si ?? 0) + idx)}</span>
+                      </p>
+                    )}
                   </div>
                 ) : null;
               })()}
@@ -1103,6 +1185,11 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                       <p className="mv-pr relative mb-2 flex items-center justify-center gap-2 rounded-xl px-3 py-1.5 text-sm font-bold" role="status">
                         <span className="mv-pr-burst" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} style={{ ["--a" as string]: `${k * 36}deg` }} />)}</span>
                         <Trophy className="size-4" aria-hidden="true" />{t("Neue Bestleistung")} · {kgText(pr.kg)} kg × {pr.reps}
+                      </p>
+                    )}
+                    {!isPr && ghostWin && ghostWin.i === d.i && ghostWin.si === d.si && (
+                      <p className="mv-ghost-win mb-2 flex items-center justify-center gap-2 rounded-xl px-3 py-1.5 text-sm font-bold" role="status">
+                        <Ghost className="size-4" aria-hidden="true" />{t("Letztes Mal überholt")} · +{ghostWin.pct} %
                       </p>
                     )}
                     <div className="flex items-center gap-2">
@@ -1285,6 +1372,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
           </div>
         </div>
       )}
+      {trailer && <WorkoutTrailer w={w} onDone={endTrailer} />}
       <Celebration3D open={!!cheer} variant="studio" title={t("Workout geschafft!")} subtitle={t("Stark – gleich siehst du deine Auswertung.")}
         onDone={() => { const wk = cheer; setCheer(null); if (wk) finishWorkout(wk); }} />
     </section>,

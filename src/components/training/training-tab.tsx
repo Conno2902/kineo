@@ -9,12 +9,12 @@ import type React from "react";
 import { toast } from "sonner";
 import {
   Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
-  HeartPulse, AlertTriangle, CalendarClock, ChevronRight, Flag, ListPlus, Plus,
+  HeartPulse, AlertTriangle, CalendarClock, ChevronRight, Flag, ListPlus, Plus, Images,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Eyebrow, Panel } from "@/components/movelet-ui";
-import { ExerciseDetail, ExercisePhoto, GymLibrary } from "@/components/training/exercise-visual";
+import { ExerciseDetail, ExercisePhoto, GymLibrary, MuscleMap, exThumb } from "@/components/training/exercise-visual";
 import { MuscleExplorer } from "@/components/training/gym-extras";
 import { FocusPlayer } from "@/components/training/focus-player";
 import { ACTIVE_KEY, gName, itemDetail, itemEx, itemLabel, mmss, readActive, say, vibrate, type Active } from "@/components/training/training-shared";
@@ -43,6 +43,13 @@ import { figure, rememberProfileSex } from "@/lib/figure";
 import recoGym from "@/assets/splash/gym.webp";
 import recoGymW from "@/assets/splash/gym-w.webp";
 import { cn } from "@/lib/utils";
+import { SignatureArt, SignatureCard } from "@/components/signature-art";
+import { sigCaption, sigStudio } from "@/lib/signature";
+import { HoloCard } from "@/components/holo-card";
+import { volumeLike } from "@/lib/volume-fun";
+import { RecoveryStrip, RecoverySheet } from "@/components/training/recovery-ampel";
+import { areaPhrase, focusConflict, useRecovery } from "@/lib/recovery";
+import { openMonthStory } from "@/lib/month-recap";
 import type { Tag } from "@/data/movelet";
 import { GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
 import {
@@ -67,14 +74,15 @@ export { GYM_DEFAULT, type GymPrefs, type GymStore };
 const eqLabel = (q: GEquip) => GEQUIP_LABEL[q][getLang() === "en" ? 1 : 0];
 const muLabel = (m: Muscle) => MUSCLE_LABEL[m][getLang() === "en" ? 1 : 0];
 
-const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string }[] = [
-  { id: "aufbau", icon: Dumbbell, desc: "8–12 Wdh., Muskelmasse", glow: "linear-gradient(135deg,#ff6b6b,#ff2d6f)" },
-  { id: "kraft", icon: Trophy, desc: "4–6 Wdh., schwere Grundübungen", glow: "linear-gradient(135deg,#ff9f43,#ff4d4d)" },
-  { id: "fitness", icon: Activity, desc: "10–15 Wdh., kurze Pausen", glow: "linear-gradient(135deg,#5ee7ff,#3b82f6)" },
-  { id: "hiit", icon: Flame, desc: "Intervalle am Gerät", glow: "linear-gradient(135deg,#ffd166,#ff6b35)" },
-  { id: "hyrox", icon: Timer, desc: "8 Stationen + Laufen", glow: "linear-gradient(135deg,#c084fc,#6366f1)" },
-  { id: "core", icon: Shield, desc: "Sixpack-Programm & Stabilität", glow: "linear-gradient(135deg,#34d399,#0ea5e9)" },
-  { id: "mobil", icon: PersonStanding, desc: "Beweglichkeit & Dehnen", glow: "linear-gradient(135deg,#a3e635,#14b8a6)" },
+/** Ziele als Bildkarten (Welle 10): je ein Foto der typischen Übung – Bankdrücken, Kniebeuge, Thruster, Air Bike, Schlitten, Bauchroller, Weltbeste Dehnung */
+const GOALS: { id: GGoal; icon: typeof Zap; desc: string; glow: string; photo: string }[] = [
+  { id: "aufbau", icon: Dumbbell, desc: "8–12 Wdh., Muskelmasse", glow: "linear-gradient(135deg,#ff6b6b,#ff2d6f)", photo: "G-20" },
+  { id: "kraft", icon: Trophy, desc: "4–6 Wdh., schwere Grundübungen", glow: "linear-gradient(135deg,#ff9f43,#ff4d4d)", photo: "G-01" },
+  { id: "fitness", icon: Activity, desc: "10–15 Wdh., kurze Pausen", glow: "linear-gradient(135deg,#5ee7ff,#3b82f6)", photo: "G-64" },
+  { id: "hiit", icon: Flame, desc: "Intervalle am Gerät", glow: "linear-gradient(135deg,#ffd166,#ff6b35)", photo: "G-55" },
+  { id: "hyrox", icon: Timer, desc: "8 Stationen + Laufen", glow: "linear-gradient(135deg,#c084fc,#6366f1)", photo: "G-57" },
+  { id: "core", icon: Shield, desc: "Sixpack-Programm & Stabilität", glow: "linear-gradient(135deg,#34d399,#0ea5e9)", photo: "G-48" },
+  { id: "mobil", icon: PersonStanding, desc: "Beweglichkeit & Dehnen", glow: "linear-gradient(135deg,#a3e635,#14b8a6)", photo: "G-124" },
 ];
 
 const SV_CHAPTERS = ["woche", "leistung", "koerper", "verlauf"] as const;
@@ -133,6 +141,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const setPrefs = (p: Partial<GymPrefs>) => setGym((g) => ({ ...g, prefs: { ...g.prefs, ...p } }));
   const restricted = !!gym.health?.flags && !gym.health?.cleared;
   const sugg = useMemo(() => suggestFocus(gym.sessions), [gym.sessions]);
+  /* Erholungs-Ampel: je Muskel frisch / fast erholt / erholt sich – Grundlage für Vorschlag und Hinweis zum Plan */
+  const rec = useRecovery(gym.sessions);
+  const [recOpen, setRecOpen] = useState(false);
   const [active, setActive] = useState<Active | null>(readActive);
   const [preview, setPreview] = useState<Workout | null>(null);
   const [svCh, setSvCh] = useChapter("sv", SV_CHAPTERS, "woche");
@@ -317,8 +328,11 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const recoText = `${t(GOAL_LABEL[goal])}${(goal === "kraft" || goal === "aufbau" || goal === "fitness") ? ` · ${t(FOCUS_LABEL[prefs.focus === "auto" ? sugg.focus : prefs.focus])}` : ""}${isAbs ? ` · ${abs.mat !== false ? t("Matte") : t("Studio-Geräte")} · ${t(ABS_HARD_LABEL[absHard])}` : ""} · ${isAbs ? absMinutes : goal === "core" ? Math.min(45, prefs.minutes) : prefs.minutes} ${t("Min")}`;
 
   const todayPlan = nextSlot
-    ? { title: `${nextSlot.label} · ${nextSlot.minutes ?? prefs.minutes} ${t("Min")}`, detail: [phase ? `${t("Block")}: ${phase.label}` : "", coachRes.headline !== t("Als Nächstes: {l}", { l: nextSlot.label }) ? coachRes.headline : "", readyEff?.level === "niedrig" ? t("Heute etwas leichter – passend zu deiner Tagesform.") : ""].filter(Boolean).join(" · ") || sugg.reason }
+    /* Aus dem Wochenplan: keine Erholungs-Begründung für einen anderen Schwerpunkt – Konflikte zeigt der Hinweis unter der Ampel */
+    ? { title: `${nextSlot.label} · ${nextSlot.minutes ?? prefs.minutes} ${t("Min")}`, detail: [phase ? `${t("Block")}: ${phase.label}` : "", coachRes.headline !== t("Als Nächstes: {l}", { l: nextSlot.label }) ? coachRes.headline : "", readyEff?.level === "niedrig" ? t("Heute etwas leichter – passend zu deiner Tagesform.") : ""].filter(Boolean).join(" · ") }
     : { title: recoText, detail: `${phase ? `${t("Block")}: ${phase.label} · ` : ""}${sugg.reason}` };
+  /* Plan trifft einen Muskel, der sich noch deutlich erholt (nur Kraft/Aufbau/Fitness, wo der Schwerpunkt wählbar ist) */
+  const conflict = nextSlot && nextSlot.focus && ["kraft", "aufbau", "fitness"].includes(nextSlot.goal) && !rec.easy && rec.focus !== nextSlot.focus ? focusConflict(nextSlot.focus, rec) : null;
   if (play) return <TaskPlayer state={play} setState={setPlay} sessions={gym.sessions} kgBase={energyBase(gym).k}
     onSave={(sess) => setGym((g) => ({ ...g, sessions: [...g.sessions.filter((x) => x.at !== sess.at), sess] }))}
     onRemove={(at) => setGym((g) => ({ ...g, sessions: g.sessions.filter((x) => x.at !== at) }))}
@@ -376,12 +390,19 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               <div className="min-w-0 flex-1">
                 <Eyebrow>{t("Heute dran")}</Eyebrow>
                 <p className="mt-1 text-2xl font-semibold leading-tight tracking-tight md:text-3xl">{todayPlan.title}</p>
-                <p className="mt-1 text-sm text-foreground/80">{todayPlan.detail}</p>
+                {todayPlan.detail && <p className="mt-1 text-sm text-foreground/80">{todayPlan.detail}</p>}
               </div>
               <button type="button" onClick={() => setSub("coach")} className="mv-press shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring" aria-label={t("Wochenplan öffnen – {a} von {b} Workouts", { a: coachRes.done, b: coachRes.target })}>
                 <Ring done={coachRes.done} total={coachRes.target} />
               </button>
             </div>
+            {gym.sessions.length > 0 && <RecoveryStrip rec={rec} onOpen={() => setRecOpen(true)} className="mt-3" />}
+            {conflict && nextSlot && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--mv-rec-low)]/50 bg-[var(--mv-rec-low)]/10 px-3 py-2 text-xs leading-snug" role="note">
+                <span className="min-w-0 flex-1">{t("{a} – für „{p}“ heute lieber {f}?", { a: areaPhrase(conflict.area, "muede"), p: nextSlot.label, f: t(FOCUS_LABEL[rec.focus]) })}</span>
+                <Button size="sm" variant="outline" className="h-9 rounded-lg" onClick={() => startSlot({ goal: nextSlot.goal, focus: rec.focus, minutes: nextSlot.minutes })}>{t("Tauschen")}</Button>
+              </div>
+            )}
             {restricted && <p className="mt-2 rounded-lg border border-[var(--mv-warn)]/60 bg-[var(--mv-warn)]/10 px-3 py-2 text-xs">{t("Laut Gesundheits-Check: nur lockere Workouts, kein HIIT und keine Hyrox-Simulation – bitte vorher ärztlich abklären.")}</p>}
             <div className="mt-4" data-tour="tr-ready" role="group" aria-label={t("Wie fühlst du dich heute?")}>
               <p className="mb-1.5 text-xs font-medium text-foreground/75">{t("Wie fühlst du dich heute?")}</p>
@@ -410,22 +431,30 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
               <h2 id="goal-h" className="mv-section-title">{t("Eigenes Workout")}</h2>
               <p className="text-sm text-foreground/75">{t("Ziel antippen – Zeit, Härte und Geräte auf einer Seite. Alles ist vorbelegt.")}</p>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+            {/* Ziele als Bildkarten: am Handy wischbar, ab Tablet als Raster */}
+            <ul className="mv-goal-cards -mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 lg:grid-cols-7" aria-label={t("Ziel für dein Workout")}>
               {GOALS.map((g) => {
                 const dis = restricted && (g.id === "hiit" || g.id === "hyrox");
+                const src = exThumb(gById(g.photo));
                 return (
-                  <button key={g.id} type="button" disabled={dis} onClick={() => openBuilder(g.id)}
-                    className={cn("mv-press flex items-center gap-2.5 rounded-2xl border border-line bg-sunken px-2.5 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 lg:flex-col lg:items-center lg:text-center",
-                      g.id === "mobil" && "col-span-2 sm:col-span-1")}>
-                    <span className="grid size-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: g.glow }} aria-hidden="true"><g.icon className="size-5" /></span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold leading-tight">{t(GOAL_LABEL[g.id])}</span>
-                      <span className="block text-[11px] leading-snug text-foreground/70">{t(g.desc)}</span>
-                    </span>
-                  </button>
+                  <li key={g.id} className="w-[42%] shrink-0 snap-start min-[480px]:w-[30%] sm:w-auto">
+                    <button type="button" disabled={dis} onClick={() => openBuilder(g.id)} data-goal={g.id}
+                      className="mv-goal-card group relative block aspect-[3/4] w-full overflow-hidden rounded-2xl border border-line bg-sunken text-left focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 sm:aspect-[4/3] lg:aspect-[3/4]"
+                      style={{ "--goal-glow": g.glow } as React.CSSProperties}>
+                      {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="mv-goal-img absolute inset-0 size-full object-cover" />}
+                      <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/5" aria-hidden="true" />
+                      <span className="mv-goal-band pointer-events-none absolute inset-x-0 bottom-0 h-1" style={{ background: g.glow }} aria-hidden="true" />
+                      <span className="absolute left-2 top-2 grid size-8 place-items-center rounded-lg text-white shadow-lg" style={{ background: g.glow }} aria-hidden="true"><g.icon className="size-4" /></span>
+                      {goal === g.id && !dis && <span className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">{t("Zuletzt")}</span>}
+                      <span className="absolute inset-x-2.5 bottom-2.5">
+                        <span className="block text-base font-semibold leading-tight text-white drop-shadow">{t(GOAL_LABEL[g.id])}</span>
+                        <span className="mt-0.5 block text-[11px] leading-snug text-white/80">{dis ? t("laut Gesundheits-Check gerade nicht") : t(g.desc)}</span>
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
             {/* Letzte Einstellung: mit einem Tipp wieder erstellen oder anpassen */}
             <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sunken/60 px-3 py-2.5 sm:flex-row sm:items-center">
               <span className="min-w-0 flex-1 text-sm"><span className="block text-[11px] font-semibold uppercase tracking-wider text-foreground/65">{t("Deine letzte Einstellung")}</span>
@@ -510,6 +539,15 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
 
       {sub === "verlauf" && (
         <div className="mv-sub-in space-y-4">
+          {/* Monatsrückblick als Story – Büro und Studio zusammen */}
+          <button type="button" onClick={() => openMonthStory()} className="mv-press mv-ms-entry flex min-h-12 w-full items-center gap-3 rounded-2xl border border-line px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+            <span className="mv-ms-teaser-orb grid size-9 shrink-0 place-items-center rounded-xl text-white" aria-hidden="true"><Images className="size-4.5" /></span>
+            <span className="min-w-0 flex-1 text-sm">
+              <span className="block font-semibold">{t("Monatsrückblick")}</span>
+              <span className="block truncate text-xs text-foreground/75">{t("Dein {m} als Story – jeder aktive Tag ein eigenes Bild", { m: new Date().toLocaleDateString(locale(), { month: "long" }) })}</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-foreground/60" aria-hidden="true" />
+          </button>
           <ChapterTabs name="sv" label={t("Kapitel im Fortschritt")} value={svCh} onChange={setSvCh}
             items={[{ id: "woche", label: t("Woche"), icon: CalendarRange }, { id: "leistung", label: t("Leistung"), icon: Activity }, { id: "koerper", label: t("Körper"), icon: PersonStanding }, { id: "verlauf", label: t("Verlauf"), icon: LineChart }]} />
           {svCh === "woche" && <ChapterPanel key="woche" name="sv" label={t("Woche")}>
@@ -569,6 +607,9 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
         onPatch={(at, patch) => setGym((g) => ({ ...g, sessions: g.sessions.map((x) => (x.at === at ? { ...x, ...patch } : x)) }))} />}
       {deckOpen && <DeckWizard open={deckOpen} onOpenChange={setDeckOpen} gym={gym} exclusions={exclusions} experience={experience} onStart={startDeck} />}
       {benchOpen && <BenchPicker open={benchOpen} onOpenChange={setBenchOpen} gym={gym} exclusions={exclusions} experience={experience} onStart={startPlay} />}
+      <RecoverySheet open={recOpen} onOpenChange={setRecOpen} rec={rec}
+        onPick={(f) => { setRecOpen(false); if (needHealth()) return; setPreview(build({ focus: f, goal: goal === "kraft" || goal === "aufbau" || goal === "fitness" ? goal : "aufbau" })); }}
+        onMobility={() => { setRecOpen(false); if (needHealth()) return; setPreview(build({ goal: "mobil", variant: "regeneration", minutes: 25 })); }} />
       <HealthCheck open={healthOpen} onOpenChange={setHealthOpen} health={gym.health} onSave={(flags, cleared) => { setGym((g) => ({ ...g, health: { at: new Date().toISOString(), flags, cleared } })); setHealthOpen(false); toast.success(t("Gesundheits-Check gespeichert")); }} />
       {summary && <Summary kg={energyBase(gym)} onFavorite={() => saveWorkout(summary.w)} w={summary.w} sess={summary.sess} saved={summary.saved} sessions={gym.sessions}
         onRpe={(rpe) => { const sess = sessionOf(summary.w, Date.parse(summary.sess.at) - summary.sess.minutes * 60000, rpe, energyBase(gym).k, summary.sess.at); setGym((g) => ({ ...g, sessions: g.sessions.map((x) => (x.at === sess.at ? { ...x, rpe, kcal: sess.kcal } : x)) })); }}
@@ -587,17 +628,22 @@ function WeekPanel({ sessions }: { sessions: GymSession[] }) {
     <div className="mv-glow-card flex flex-col gap-3 rounded-3xl border border-line bg-glass p-5">
       <Eyebrow>{t("Letzte 7 Tage")}</Eyebrow>
       <p><span className="text-3xl font-semibold tabular-nums">{week.length}</span> <span className="text-sm text-foreground/80">{week.length === 1 ? t("Workout") : t("Workouts")}</span></p>
-      <ul className="space-y-1.5" aria-label={t("Arbeitssätze pro Muskel (Ziel ≥ 10)")}>
-        {groups.map((m) => (
-          <li key={m} className="grid grid-cols-[110px_minmax(0,1fr)_28px] items-center gap-2 text-xs">
-            <span className="truncate text-foreground/80">{muLabel(m)}</span>
-            <span className="relative h-2 overflow-hidden rounded-full bg-track">
-              <span className="absolute inset-y-0 left-0 rounded-full bg-primary transition-[width] duration-700" style={{ width: `${Math.min(100, (ws[m] / 10) * 100)}%` }} />
-            </span>
-            <span className="text-right tabular-nums">{Math.round(ws[m])}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="grid items-center gap-3 sm:grid-cols-[132px_minmax(0,1fr)]">
+        {/* Wochen-Wärmekarte: je kräftiger, desto näher an 10 Arbeitssätzen */}
+        <MuscleMap muscles={[]} heat={Object.fromEntries(groups.map((m) => [m, (ws[m] ?? 0) / 10]))} className="mx-auto w-full max-w-[200px] sm:max-w-none"
+          label={t("Wochen-Muskelkarte: je kräftiger die Farbe, desto näher an 10 Arbeitssätzen")} />
+        <ul className="space-y-1.5" aria-label={t("Arbeitssätze pro Muskel (Ziel ≥ 10)")}>
+          {groups.map((m, k) => (
+            <li key={m} className="grid grid-cols-[minmax(0,104px)_minmax(0,1fr)_28px] items-center gap-2 text-xs">
+              <span className="truncate text-foreground/80">{muLabel(m)}</span>
+              <span className="relative h-2 overflow-hidden rounded-full bg-track">
+                <span className={cn("mv-bar-grow absolute inset-y-0 left-0 rounded-full", ws[m] >= 10 ? "bg-[oklch(.79_.17_150)] shadow-[0_0_10px_oklch(.79_.17_150)]" : "bg-primary")} style={{ width: `${Math.min(100, (ws[m] / 10) * 100)}%`, ["--k" as string]: k }} />
+              </span>
+              <span className="text-right tabular-nums">{Math.round(ws[m])}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
       <p className="mt-auto text-[11px] text-foreground/65">{t("Sätze pro Muskel; ab 10 pro Woche wächst Muskulatur besonders gut.")}</p>
     </div>
   );
@@ -904,7 +950,7 @@ function Preview({ w, setW, onStart, onSave, onReroll, onEdit, onClose, exclusio
       <ItemActions it={menuIt} k={menu ?? -1} open={menu != null} onOpenChange={(v) => { if (!v) setMenu(null); }} alts={menuAlts}
         canUp={menu != null && movable(menu) && movable(menu - 1)} canDown={menu != null && movable(menu) && movable(menu + 1)}
         onMove={move} onSwap={swap} onRemove={remove} onShow={setDetail} />
-      <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} />
+      <ExerciseDetail ex={detail} open={!!detail} onOpenChange={(v) => { if (!v) setDetail(null); }} equipment={equipment} />
     </div>,
     document.body,
   );
@@ -991,6 +1037,15 @@ function Summary({ w, sess, saved, sessions, onRpe, onDiscard, onSaveAnyway, onC
             {prs.map((p) => <li key={p.exId} className="flex items-center gap-2"><Trophy className="size-4 text-[#f5c451]" aria-hidden="true" />{t("Neue Bestleistung")}: {gName(gById(p.exId))} ({t("ca. {kg} kg Maximalkraft", { kg: Math.round(p.best) })})</li>)}
           </ul>
         )}
+        {saved && volume > 0 && volumeLike(volume) && (
+          <p className="mv-finish-fun flex items-center gap-2 text-sm font-medium"><Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />{t("Heute bewegt: {kg} kg – {like}.", { kg: volume.toLocaleString(locale()), like: volumeLike(volume) ?? "" })}</p>
+        )}
+        {saved && (() => {
+          const sg = sigOfSession(sess);
+          if (!sg.legend.length) return null;
+          const legend = sg.legend.map((l) => ({ label: MUSCLE_LABEL[l.key][getLang() === "en" ? 1 : 0], hue: l.hue }));
+          return <SignatureCard input={sg.input} legend={legend} caption={sigCaption(sess.at, sess.minutes, legend.map((l) => l.label))} />;
+        })()}
         {saved && <RpeScale label={t("Wie anstrengend war das Workout? (1–10)")} value={rpe} onChange={(v) => { setRpe(v); onRpe(v); }} />}
         <DialogFooter className="gap-2 sm:gap-2">
           {drop ? (
@@ -1011,6 +1066,11 @@ function Summary({ w, sess, saved, sessions, onRpe, onDiscard, onSaveAnyway, onC
   );
 }
 
+/** Signatur eines gespeicherten Workouts – gleiche Daten wie im Abschluss, damit es dasselbe Bild ist. */
+function sigOfSession(s: GymSession) {
+  return sigStudio(s.items.map((x) => ({ muscles: gById(x.exId)?.muscles ?? [], sets: x.sets.filter((q) => !q.warm && q.done).length })).filter((x) => x.sets > 0 && x.muscles.length), s.at, s.minutes);
+}
+
 function HistoryPanel({ sessions, onDelete, kgNow }: { sessions: GymSession[]; onDelete: (at: string) => void; kgNow: number }) {
   const recent = [...sessions].reverse().slice(0, 8);
   const prs = useMemo(() => {
@@ -1028,7 +1088,8 @@ function HistoryPanel({ sessions, onDelete, kgNow }: { sessions: GymSession[]; o
               const sets = s.items.reduce((a, x) => a + x.sets.filter((q) => !q.warm).length, 0);
               return (
                 <li key={s.at} className="flex items-center gap-3 py-2.5">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Dumbbell className="size-4" /></span>
+                  {(() => { const sg = sigOfSession(s); return sg.legend.length ? <SignatureArt input={sg.input} size={40} animate={false} className="rounded-lg" label={t("Bewegungs-Signatur")} />
+                    : <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Dumbbell className="size-4" /></span>; })()}
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{s.title}</p>
                     <p className="text-xs text-foreground/75">{new Date(s.at).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" })} · {s.minutes} {t("Min")} · ≈ {s.kcal ?? kcalSession(s, kgNow)} kcal · {t("{n} Sätze", { n: sets })}{s.rpe ? ` · ${t("Anstrengung")} ${s.rpe}/10` : ""}</p>
@@ -1043,8 +1104,14 @@ function HistoryPanel({ sessions, onDelete, kgNow }: { sessions: GymSession[]; o
       <Panel className="p-5">
         <Eyebrow>{t("Bestleistungen (geschätzte Maximalkraft)")}</Eyebrow>
         {prs.length === 0 ? <p className="mt-2 text-sm text-foreground/80">{t("Erscheinen nach deinen ersten Sätzen mit Gewicht.")}</p> : (
-          <ol className="mt-2 space-y-1.5">
-            {prs.map(([id, kg]) => <li key={id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{gName(gById(id))}</span><span className="font-semibold tabular-nums">{Math.round(kg)} kg</span></li>)}
+          <ol className="mt-3 grid grid-cols-2 gap-2">
+            {prs.map(([id, kg], k) => (
+              <HoloCard as="li" on key={id} className="flex min-h-[5.5rem] flex-col justify-between rounded-xl border border-[#f5c451]/50 bg-[linear-gradient(150deg,color-mix(in_oklch,#f5c451_16%,transparent),transparent_70%)] p-2.5">
+                <span className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.14em] text-[#f5c451]"><span>#{k + 1}</span><Trophy className="size-3.5" aria-hidden="true" /></span>
+                <span className="line-clamp-2 text-xs font-medium leading-tight">{gName(gById(id))}</span>
+                <span className="text-lg font-semibold tabular-nums">{Math.round(kg)} kg</span>
+              </HoloCard>
+            ))}
           </ol>
         )}
       </Panel>
