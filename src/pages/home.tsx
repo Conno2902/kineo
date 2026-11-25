@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import {
   Activity, AlertTriangle, Award, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
   PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House, Wind, Moon,
-  BellRing, Clock, Images, Lightbulb, FlaskConical,
+  BellRing, Clock, Images, Lightbulb, FlaskConical, MessageSquarePlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -21,7 +21,12 @@ import {
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { useBackClose, useBackToStart } from "@/lib/back-close";
 import type { View as CamView } from "@/components/mannequin/mannequin-3d";
-import { clipInfo } from "@/components/mannequin/clips";
+import { flowState, planFlow, SEG_WORD, tempoText, type Side } from "@/data/exercise-flow";
+import { PHOTO_META, photoFits } from "@/data/visual-meta";
+import { useWorkClock } from "@/lib/flow-clock";
+import { PhaseStrip, RepCounter, SideBadge } from "@/components/flow-hud";
+import { FeedbackHost, FeedbackSheet, MyFeedbackList } from "@/components/feedback-sheet";
+import { addFeedback, guessCategory, openFeedback, setFeedbackContext, syncFeedback } from "@/lib/feedback";
 import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
 import { coachOn, setSoundOn as setSignalPref, setTalkLevel, soundOn as signalsOn, talkLevel } from "@/components/training/training-shared";
 import { AudioToggles } from "@/components/audio-toggles";
@@ -361,35 +366,40 @@ const OFFICE_RENDERS = import.meta.glob("../assets/office3d/*.webp", { eager: tr
 const OFFICE_RENDERS_P = import.meta.glob("../assets/office3d-p/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 // Premium-Standbild (Figur ohne Gesicht), sofern Einstellung „3D-Figur“ ≠ Klassisch (wie figLook() in @/lib/figure), sonst klassisch
 const officeRender = (f: string) => { let p = true; try { p = localStorage.getItem("kineo:figLook") !== "klassisch"; } catch { /* Standard */ } return (p ? OFFICE_RENDERS_P[`../assets/office3d-p/${f}`] : undefined) ?? OFFICE_RENDERS[`../assets/office3d/${f}`]; };
-const officeThumb = (id: string) => { const f = id.toLowerCase().replace("ex-", "ox-"); return officePhoto(id) ?? officeRender(`${f}-b.webp`) ?? officeRender(`${f}.webp`); };
+const officeThumb = (id: string) => { const f = id.toLowerCase().replace("ex-", "ox-"); return (PHOTO_META[id]?.issue ? undefined : officePhoto(id)) ?? officeRender(`${f}-b.webp`) ?? officeRender(`${f}.webp`); };
 const STAGE_KEY = "kineo:stageMode";
 type StageMode = "foto" | "3d";
 const readStageMode = (): StageMode => { try { return localStorage.getItem(STAGE_KEY) === "3d" ? "3d" : "foto"; } catch { return "foto"; } };
 
-/** Foto-Bühne: Start- und Endposition gleiten im Takt der Übung ineinander (gehaltene Dehnungen bleiben länger am Ziel). */
-function PhotoStage({ ex, speed, playing, still, show, onCycle }: { ex: Exercise; speed: number; playing: boolean; still: boolean; show: "ablauf" | "start" | "ende"; onCycle?: (n: number) => void }) {
+/** Foto-Bühne: Start- und Endposition gleiten im Takt der Übung ineinander (gehaltene Dehnungen bleiben länger am Ziel).
+ *  Welle 12: Takt aus dem Zähler (`repSecs`), gespiegelt für die andere Körperseite, bei Halteübungen ruht das Bild in der Zielposition. */
+function PhotoStage({ ex, speed, playing, still, show, onCycle, mirrored, repSecs, hold }: { ex: Exercise; speed: number; playing: boolean; still: boolean; show: "ablauf" | "start" | "ende"; onCycle?: (n: number) => void; mirrored?: boolean; repSecs?: number; hold?: boolean }) {
   const a = officePhoto(ex.id), b = officePhoto(ex.id, true);
-  const hold = ex.motion === "stretch" || ex.motion === "breathe" || ex.cat === "Dehnung";
-  const dur = (hold ? 6 : 3.2) / Math.max(0.25, speed);
+  const holdMotion = ex.motion === "stretch" || ex.motion === "breathe" || ex.cat === "Dehnung";
+  const dur = repSecs ? repSecs / 2 / Math.max(0.25, speed) : (holdMotion ? 6 : 3.2) / Math.max(0.25, speed);
   const n = useRef(0);
   useEffect(() => { n.current = 0; }, [ex.id]);
-  const anim = show === "ablauf" && playing && !still && !prefersReduced();
-  const bOpacity = show === "ende" ? 1 : show === "start" ? 0 : anim ? undefined : still ? 1 : 0;
+  const anim = show === "ablauf" && playing && !still && !hold && !prefersReduced();
+  const bOpacity = show === "ende" || (show === "ablauf" && hold) ? 1 : show === "start" ? 0 : anim ? undefined : still ? 1 : 0;
   return (
-    <div className="absolute inset-0 bg-black" role="img" aria-label={`${tr("Foto")}: ${exName(ex)}. ${exSteps(ex).join(" ")}`}>
-      {a && <img src={a} alt="" aria-hidden="true" decoding="async" draggable={false} className="absolute inset-0 size-full scale-110 select-none object-cover opacity-60 blur-2xl" />}
-      {a && <img src={a} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full select-none object-contain" />}
-      {b && <img key={`${ex.id}-${anim}`} src={b} alt="" decoding="async" draggable={false}
-        onAnimationIteration={() => { n.current += 1; if (n.current % 2 === 0) onCycle?.(n.current / 2); }}
-        className={cn("absolute inset-0 size-full select-none object-contain", anim && (hold ? "mv-ph-hold" : "mv-ph-cycle"))}
-        style={anim ? { animationDuration: `${dur}s` } : { opacity: bOpacity, transition: "opacity .5s ease" }} />}
+    <div className="absolute inset-0 bg-black" role="img" aria-label={`${tr("Foto")}: ${exName(ex)}. ${exSteps(ex).join(" ")}${mirrored ? ` (${tr("gespiegelt für die andere Seite")})` : ""}`}>
+      <div className={cn("absolute inset-0", mirrored && "-scale-x-100")}>
+        {a && <img src={a} alt="" aria-hidden="true" decoding="async" draggable={false} className="absolute inset-0 size-full scale-110 select-none object-cover opacity-60 blur-2xl" />}
+        {a && <img src={a} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full select-none object-contain" />}
+        {b && <img key={`${ex.id}-${anim}-${dur}`} src={b} alt="" decoding="async" draggable={false}
+          onAnimationIteration={() => { n.current += 1; if (n.current % 2 === 0) onCycle?.(n.current / 2); }}
+          className={cn("absolute inset-0 size-full select-none object-contain", anim && (holdMotion && !repSecs ? "mv-ph-hold" : "mv-ph-cycle"))}
+          style={anim ? { animationDuration: `${dur}s` } : { opacity: bOpacity, transition: "opacity .5s ease" }} />}
+      </div>
       <span className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/40 to-transparent" aria-hidden="true" />
     </div>
   );
 }
 
-function Stage({ ex, seated, className, speed = 1, playing = true, still = false, compact, onCycle }: {
+function Stage({ ex, seated, className, speed = 1, playing = true, still = false, compact, onCycle, side, sync, hold }: {
   ex: Exercise; seated: boolean; className?: string; speed?: number; playing?: boolean; still?: boolean; compact?: boolean; onCycle?: (n: number) => void;
+  /** Welle 12: aktuelle Körperseite, Takt des Zählers, Halteübung (Bild ruht in der Zielposition) */
+  side?: Side | null; sync?: { frac: number; rep: number }; hold?: boolean;
 }) {
   const [view, setView] = useState<CamView | undefined>(undefined);
   const [ghost, setGhost] = useState(true);
@@ -399,7 +409,10 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
   const setSmode = (m: StageMode) => { try { localStorage.setItem(STAGE_KEY, m); } catch { /* voll */ } window.dispatchEvent(new Event("kineo-stage")); };
   const [show, setShow] = useState<"ablauf" | "start" | "ende">("ablauf");
   useEffect(() => { setShow("ablauf"); }, [ex.id]);
-  const photo = smode === "foto" && !!officePhoto(ex.id);
+  /* Foto nur, wenn es zur verlangten Position passt und keinen Bildfehler hat – sonst die 3D-Figur (kann sitzen und stehen) */
+  const photoOk = !!officePhoto(ex.id) && photoFits(ex.id, seated);
+  const photo = smode === "foto" && photoOk;
+  const photoSide: Side = PHOTO_META[ex.id]?.side ?? "links";
   const ENVS = ["studio", "buero", "futur"] as const;
   const ENV_LABEL = { studio: "Studio", buero: "Homeoffice", futur: "Futuristisch" } as const;
   const readEnv = () => { const v = localStorage.getItem("movelet:env"); return (v === "buero" || v === "futur" ? v : "studio") as (typeof ENVS)[number]; };
@@ -409,9 +422,10 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
   const chip = (on: boolean) => cn("mv-hit h-8 rounded-lg px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring", on ? "bg-white text-neutral-950" : "text-white/90 hover:text-white");
   return (
     <div className={cn("mv-stage dark relative overflow-hidden rounded-2xl border border-line text-foreground", className)}>
-      {photo ? <PhotoStage ex={ex} speed={speed} playing={playing} still={still} show={show} onCycle={onCycle} /> : (
+      {photo ? <PhotoStage ex={ex} speed={speed} playing={playing} still={still} show={show} onCycle={onCycle} mirrored={!!side && side !== photoSide} repSecs={sync?.rep} hold={hold} /> : (
         <Suspense fallback={<StageFallback />}>
-          <Mannequin3D exerciseId={ex.id} regions={ex.regions} seated={seated} view={view} speed={speed} playing={playing} still={still} ghost={ghost} onCycle={onCycle}
+          <Mannequin3D exerciseId={ex.id} regions={ex.regions} seated={seated} view={view} speed={speed} playing={playing} still={still || !!hold} ghost={ghost} onCycle={onCycle}
+            side={side ? (side === "links" ? "l" : "r") : undefined} sync={hold ? undefined : sync}
             label={`Animation: ${exName(ex)}. ${exSteps(ex).join(" ")}`} className="absolute inset-0" />
         </Suspense>
       )}
@@ -430,7 +444,7 @@ function Stage({ ex, seated, className, speed = 1, playing = true, still = false
           </div>
         )}
         <div className="flex gap-2">
-          {!!officePhoto(ex.id) && (
+          {photoOk && (
             <div className="flex gap-1 rounded-xl border border-line bg-black/45 p-1 backdrop-blur" role="group" aria-label={tr("Darstellung")}>
               <button type="button" aria-pressed={photo} onClick={() => setSmode("foto")} className={chip(photo)}>{tr("Foto")}</button>
               <button type="button" aria-pressed={!photo} onClick={() => setSmode("3d")} className={chip(!photo)}>3D</button>
@@ -620,11 +634,13 @@ function Player({
   const [speed, setSpeed] = useState(1);
   const [still, setStill] = useState(false);
   const [complaintOpen, setComplaintOpen] = useState(false);
+  /* Welle 12: Rückmeldung im Player – Pause hält an, solange das Fenster offen ist, danach geht es weiter */
+  const [fbOpen, setFbOpen] = useState(false);
+  const fbResume = useRef(false);
   const [afterComplaint, setAfterComplaint] = useState<Symptom | null>(null);
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem("movelet:voice") !== "0" && speechSupported());
   const [soundOn, setSoundOn] = useState(signalsOn);
   const [sheetAudio, setSheetAudio] = useState(false);
-  const [reps, setReps] = useState(0);
   const mobile = useIsMobile();
   const [vhP, setVhP] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
   useEffect(() => { const f = () => setVhP(window.innerHeight); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
@@ -704,13 +720,59 @@ function Player({
   useEffect(() => { if (bite) markBiteSeen(bite.b.id); }, [bite]);
 
   /* Coach: Ansagen beim Start jeder Phase, Signaltöne im Countdown, Seitenwechsel zur Halbzeit */
-  const info = clipInfo(item.ex.id);
-  useEffect(() => { setReps(0); }, [idx, item.ex.id]);
+  /* Welle 12: Ablauf der Übung – Seiten, Wiederholungen aus Dauer und Tempo, Phasen. Erste Seite = Seite auf dem Foto (sonst links). */
+  const seatedNow = seatedFor(item.ex, posMode, item.pos);
+  const firstSide: Side = photoFits(item.ex.id, seatedNow) ? PHOTO_META[item.ex.id]?.side ?? "links" : "links";
+  const plan = useMemo(() => planFlow(item.ex, item.secs, firstSide), [item.ex, item.secs, firstSide]);
+  const workRunning = running && phase === "work" && !intro && !complaintOpen;
+  const clock = useWorkClock(workRunning, `${idx}:${item.ex.id}:${item.secs}`, phase === "work" ? item.secs - left : 0);
+  const [tapExtra, setTapExtra] = useState<{ key: string; n: number[] }>({ key: "", n: [0, 0] });
+  const flowKey = `${idx}:${item.ex.id}`;
+  const extraNow = tapExtra.key === flowKey ? tapExtra.n : [0, 0];
+  const st0 = flowState(plan, phase === "work" ? clock : 0);
+  const st = flowState(plan, phase === "work" ? clock : 0, extraNow[st0.window]);
+  /** Selbst weitertippen: zählt die laufende Wiederholung als geschafft */
+  const tapRep = useCallback(() => {
+    setTapExtra((x) => { const n = x.key === flowKey ? [...x.n] : [0, 0]; n[st0.window] += 1; return { key: flowKey, n }; });
+    haptic(20);
+  }, [flowKey, st0.window]);
+  const repFrac = plan.rep > 0 && !st.done ? ((phase === "work" ? clock : 0) - plan.windows[st.window].from) % plan.rep / plan.rep : 0;
+  const stageSync = plan.flow.kind === "reps" && plan.rep > 0 ? { frac: repFrac, rep: plan.rep } : undefined;
+  const stageSide: Side | null = st.side;
+  /* Kontext für Rückmeldungen: wo genau in der Übung (Phase, Seite, Wiederholung, Zeit) */
+  const fbCtx = {
+    screen: "Pause", exId: item.ex.id, exName: item.ex.de,
+    phase: phase === "transition" ? "Übergang" : plan.flow.phases?.[st.phase]?.de ?? (plan.flow.rep?.[st.seg] ? SEG_WORD[plan.flow.rep[st.seg].key][0] : undefined),
+    side: st.side ?? undefined, rep: st.rep ? `${st.rep} von ${st.reps}` : undefined,
+    time: `${fmt(Math.max(0, Math.round(phase === "work" ? clock : 0)))} von ${fmt(item.secs)}`,
+  };
+  /** Kurz gesagt, wie die Übung läuft: Seiten und Wiederholungen (Übergang und Ansage) */
+  const flowHow = (() => {
+    const f = plan.flow; const parts: string[] = [];
+    if (f.side === "nacheinander") parts.push(firstSide === "links" ? tr("Erst links, dann rechts") : tr("Erst rechts, dann links"));
+    if (f.side === "wechsel" && f.kind === "reps") parts.push(tr("Seiten im Wechsel"));
+    if (f.kind === "reps" && plan.reps > 0) parts.push(f.side === "nacheinander" ? tr("{n} Wiederholungen je Seite", { n: plan.reps }) : tr("{n} Wiederholungen", { n: plan.reps }));
+    if (f.kind === "hold") parts.push(f.side === "nacheinander" ? tr("je Seite {n} s halten", { n: Math.round(item.secs / 2) }) : tr("{n} s halten", { n: item.secs }));
+    return parts.join(" · ");
+  })();
   /* Takt-Musik und Vibration je Wiederholung (beides optional, Profil › Musik & Ansagen) */
   const tempoP = useTempoPrefs();
   const tempoLive = running && phase === "work" && (tempoP.music || tempoP.haptic);
   useEffect(() => { if (!tempoLive) return; tempoBegin(false); tempoRep(); return () => tempoEnd(); }, [tempoLive, idx]);
-  const onRep = useCallback((n: number) => { setReps(n); if (tempoLive) tempoRep(); }, [tempoLive]);
+  const onRep = useCallback(() => { if (tempoLive && plan.flow.kind !== "reps") tempoRep(); }, [tempoLive, plan.flow.kind]);
+  /* Zähler hörbar im Takt: Zahl zu Beginn jeder Wiederholung (bei ruhigem Tempo), kurzer Ton bei jedem Abschnitt, Vibration */
+  const lastRep = useRef(""); const lastSeg = useRef("");
+  useEffect(() => {
+    if (phase !== "work" || !running || intro || plan.flow.kind !== "reps" || st.rep === 0 || st.done) return;
+    const rk = `${flowKey}:${st.window}:${st.rep}`;
+    if (lastRep.current !== rk) {
+      lastRep.current = rk;
+      if (tempoLive) tempoRep(plan.rep);
+      if (voiceOn && plan.rep >= 2.5 && talkLevel() !== "knapp") speak(tr("{a} von {b}", { a: st.rep, b: st.reps }), { mode: "ifIdle", maxSec: Math.max(1, plan.rep * 0.45) });
+    }
+    const sk = `${rk}:${st.seg}`;
+    if (lastSeg.current !== sk) { lastSeg.current = sk; if (soundOn && st.seg > 0 && plan.rep >= 3) beep(660, 50); }
+  }, [phase, running, intro, plan, st.rep, st.reps, st.seg, st.window, st.done, flowKey, voiceOn, soundOn, tempoLive]);
   const lastItem = idx === r.items.length - 1 && r.items.length > 1;
   const posText = seatedFor(item.ex, posMode, item.pos) ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen");
   const equipText = item.ex.req.length ? item.ex.req.map((q) => equipLabel(q)).join(", ") : "";
@@ -727,34 +789,43 @@ function Player({
       announced.current = key;
       speak(`${lastItem ? tr("Letzte Übung.") + " " : ""}${tr("Als Nächstes: {name}.", { name: exName(item.ex) })} ${posText}${equipText ? `, ${equipText}` : ""}.`, { mode: "interrupt", prio: 1, maxSec: Math.max(3, item.transition - 1) });
     } else if (announced.current === key) {
-      speak(`${tr("Los.")} ${exCue(item.ex)}${item.adjCue ? ` ${tr(item.adjCue)}` : ""}`, { mode: "interrupt", prio: 2 });
+      speak(`${tr("Los.")} ${flowHow ? `${flowHow}. ` : ""}${exCue(item.ex)}${item.adjCue ? ` ${tr(item.adjCue)}` : ""}`, { mode: "interrupt", prio: 2 });
     } else {
       announced.current = key;
-      speak(`${idx === 0 ? "" : lastItem && item.transition === 0 ? tr("Letzte Übung.") + " " : ""}${exName(item.ex)}. ${exCue(item.ex)}${item.adjCue ? ` ${tr(item.adjCue)}` : ""}`, { mode: "interrupt", prio: 2 });
+      speak(`${idx === 0 ? "" : lastItem && item.transition === 0 ? tr("Letzte Übung.") + " " : ""}${exName(item.ex)}. ${flowHow ? `${flowHow}. ` : ""}${exCue(item.ex)}${item.adjCue ? ` ${tr(item.adjCue)}` : ""}`, { mode: "interrupt", prio: 2 });
     }
-  }, [phase, idx, item.ex, item.transition, item.adjCue, voiceOn, intro, lastItem, posText, equipText]);
+  }, [phase, idx, item.ex, item.transition, item.adjCue, voiceOn, intro, lastItem, posText, equipText, flowHow]);
   useEffect(() => { if (!running) stopSpeaking(); }, [running]);
   const fixText = detailFor(item.ex.id)?.fix ?? "";
-  const coach = useRef({ running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs, fix: fixText, last: lastItem });
-  coach.current = { running, complaintOpen, soundOn, voiceOn, phase, bilateral: item.ex.bilateral, mirror: info.mirror, secs: item.secs, fix: fixText, last: lastItem };
+  const switchAt = plan.switchAt != null ? Math.round(item.secs - plan.switchAt) : null;
+  const secondSide = plan.windows[1]?.side ?? null;
+  const coach = useRef({ running, complaintOpen, soundOn, voiceOn, phase, switchAt, secondSide, secs: item.secs, fix: fixText, last: lastItem });
+  coach.current = { running, complaintOpen, soundOn, voiceOn, phase, switchAt, secondSide, secs: item.secs, fix: fixText, last: lastItem };
   useEffect(() => {
     const c = coach.current;
     if (!c.running || c.complaintOpen) return;
     if (c.soundOn && left >= 1 && left <= 3) beep(left === 1 ? 990 : 740, 120);
     if (left >= 1 && left <= 3) haptic(left === 1 ? 60 : 25);
-    if (c.phase === "work" && c.bilateral && !c.mirror && c.secs >= 20 && left === Math.floor(c.secs / 2)) {
-      if (c.soundOn) beep(620, 220);
-      if (c.voiceOn) speak(tr("Seite wechseln."), { mode: "interrupt", prio: 2 });
-      haptic([80, 60, 80]);
+    /* Welle 12: Seitenwechsel bei jeder einseitigen Übung – Vorwarnung 3 s vorher, dann Wechsel mit neuer Seite */
+    if (c.phase === "work" && c.switchAt != null && c.switchAt > 0) {
+      if (left === c.switchAt + 3 && c.switchAt + 3 < c.secs - 2) {
+        if (c.voiceOn) speak(tr("Gleich Seitenwechsel."), { mode: "interrupt", prio: 2, maxSec: 2.6 });
+        haptic(30);
+      }
+      if (left === c.switchAt) {
+        if (c.soundOn) beep(620, 220);
+        if (c.voiceOn) speak(c.secondSide === "rechts" ? tr("Seite wechseln – jetzt rechts.") : tr("Seite wechseln – jetzt links."), { mode: "interrupt", prio: 2 });
+        haptic([80, 60, 80]);
+      }
     }
     /* Zusätzliche Begleitung je nach Gesprächigkeit (Profil › Ton bzw. Mein Studio › Coach-Stimme) */
     const talk = talkLevel();
     if (c.voiceOn && c.phase === "work" && talk !== "knapp") {
       const half = Math.floor(c.secs / 2);
-      const sideSwitch = c.bilateral && !c.mirror;
+      const sideSwitch = c.switchAt != null;
       const tipAt = sideSwitch ? Math.floor(c.secs * 0.75) : half;
-      /* Tipp nur, wenn er vor der nächsten festen Ansage (Seitenwechsel, „noch zehn“, 3-2-1) zu Ende ist */
-      const nextFixed = sideSwitch ? half : talk === "viel" && c.secs >= 30 ? 10 : 3;
+      /* Tipp nur, wenn er vor der nächsten festen Ansage (Vorwarnung Seitenwechsel, „noch zehn“, 3-2-1) zu Ende ist */
+      const nextFixed = sideSwitch ? (c.switchAt ?? half) + 3 : talk === "viel" && c.secs >= 30 ? 10 : 3;
       if (c.secs >= 25 && left === tipAt && c.fix) speak(tr("Achte auf: {fix}", { fix: c.fix }), { mode: "ifIdle", maxSec: tipAt - nextFixed - 1 });
       if (talk === "viel" && c.secs >= 30 && left === 10) speak(c.last ? tr("Noch zehn Sekunden – die letzte Übung, gleich geschafft.") : tr(BUERO_PUSH[Math.floor(Math.random() * BUERO_PUSH.length)]), { mode: "ifIdle", maxSec: 6.5 });
     }
@@ -789,6 +860,8 @@ function Player({
     toast(`${easier ? tr("Leichter") : tr("Getauscht")}: ${exName(alt.ex)}`);
   };
   const complain = () => { setRunning(false); setComplaintOpen(true); };
+  const openFb = () => { fbResume.current = running; setRunning(false); setFbOpen(true); };
+  const closeFb = (o: boolean) => { setFbOpen(o); if (!o && fbResume.current && !complaintOpen) { fbResume.current = false; setRunning(true); } };
 
   /* Ad-hoc leichter / schwerer: passt die laufende Übung UND den Rest der Pause sofort an, ohne anzuhalten.
      Die Gegenrichtung macht den letzten Schritt exakt rückgängig (gleiche Übungen wie vorher). */
@@ -830,8 +903,9 @@ function Player({
   useAppShortcut("l", () => shift(-1), { scope, description: tr("Leichter") });
   useAppShortcut("h", () => shift(1), { scope, description: tr("Schwerer") });
   useAppShortcut("t", () => replace(false), { scope, description: tr("Tauschen") });
-  useAppShortcut("b", complain, { scope, description: tr("Beschwerde") });
-  useAppShortcut("escape", () => onFinish(r, false), { scope, description: tr("Beenden"), enabled: !complaintOpen });
+  useAppShortcut("f", openFb, { scope, description: tr("Rückmeldung") });
+  useAppShortcut("b", openFb, { scope, description: tr("Rückmeldung (auch bei Unwohlsein)") });
+  useAppShortcut("escape", () => onFinish(r, false), { scope, description: tr("Beenden"), enabled: !complaintOpen && !fbOpen });
   /* Android-Zurück beendet die Pause wie „Beenden“ (ein offenes Beschwerde-Fenster schließt sich zuerst) */
   useBackClose(true, () => onFinish(r, false));
   useAppShortcut("s", () => setStill((v) => !v), { scope, description: tr("Standbild") });
@@ -906,14 +980,14 @@ function Player({
           </div>
           <div className="h-1 overflow-hidden rounded-full bg-track"><div className="h-full bg-primary" style={{ width: `${Math.min(100, (Math.max(0, elapsed) / total) * 100)}%` }} /></div>
           <div className="relative min-h-0 flex-1">
-            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} compact />
+            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} compact side={stageSide} sync={stageSync} hold={plan.flow.kind === "hold" && phase === "work"} />
           </div>
           <p className="line-clamp-2 text-sm">{exCue(item.ex)}</p>
           <div className="flex items-center justify-center gap-2">
             <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx - 1)} disabled={idx === 0} aria-label={tr("Zurück")}><SkipBack aria-hidden="true" /></Button>
             <Button size="icon-lg" className="size-12 rounded-full" onClick={() => setRunning((v) => !v)} aria-label={running ? tr("Anhalten") : tr("Weiter")}>{running ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</Button>
             <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")}><SkipForward aria-hidden="true" /></Button>
-            <Button variant="outline" className="h-11 border-danger-fg/70 text-danger-fg" onClick={() => { pipWin.close(); complain(); }}><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
+            <Button variant="outline" size="icon-lg" className="size-11 rounded-full" onClick={() => { pipWin.close(); openFb(); }} aria-label={tr("Rückmeldung")}><MessageSquarePlus aria-hidden="true" /></Button>
           </div>
         </div>,
         pipWin.document.body,
@@ -939,10 +1013,13 @@ function Player({
               </div>
             </div>
           ) : (
-            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} />
+            <Stage ex={item.ex} seated={seated} speed={speed} playing={running && phase === "work"} still={still} className="absolute inset-0" onCycle={onRep} side={stageSide} sync={stageSync} hold={plan.flow.kind === "hold" && phase === "work"} />
           )}
           <div className="mv-stage-scrim pointer-events-none absolute inset-x-0 top-0 h-28 rounded-t-2xl md:h-32" aria-hidden="true" />
-          <div className={cn("pointer-events-none absolute left-4 top-3.5 max-w-[78%] transition-opacity md:top-4 md:max-w-[70%]", phase === "transition" && "opacity-0")}>
+          {phase === "work" && !intro && !pipWin && (
+            <div className="absolute right-3 top-3 z-10 md:right-4 md:top-4"><SideBadge plan={plan} st={st} compact={mobile} /></div>
+          )}
+          <div className={cn("pointer-events-none absolute left-4 top-3.5 max-w-[78%] transition-opacity md:top-4 md:max-w-[70%]", st.side && phase === "work" && "max-w-[calc(100%-8.5rem)] md:max-w-[calc(100%-13rem)]", phase === "transition" && "opacity-0")}>
             <Eyebrow>{tr("Übung {a} von {b}", { a: idx + 1, b: r.items.length })} · {tr(ROLE_LABEL[item.role])}</Eyebrow>
             <h1 className="mt-1 text-xl font-semibold tracking-tight drop-shadow md:text-3xl" aria-live="polite">{exName(item.ex)}</h1>
           </div>
@@ -960,6 +1037,7 @@ function Player({
                 <span className="mv-ph-chip mv-ph-chip-big" data-ph="rest"><Wind aria-hidden="true" />{tr("Gleich geht es weiter mit")}</span>
                 <p className="mv-bp-trans-name mt-2 line-clamp-2 text-3xl font-semibold">{exName(item.ex)}</p>
                 <p className="mt-2 text-sm">{seated ? tr("Im Sitzen") : item.ex.pos.includes("B") && item.ex.pos.length === 1 ? tr("Auf der Matte") : tr("Im Stehen")}{item.ex.req.length ? ` · ${item.ex.req.map((q) => equipLabel(q)).join(", ")}` : ""}</p>
+                {flowHow && <p className="mv-bp-how mt-1 text-sm font-semibold">{flowHow}</p>}
                 {effNow && <p className="mv-bp-eff mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary/25 px-3 py-1 text-xs font-semibold"><Sparkles className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{tr(effNow.label)}</span></p>}
                 {bite && (
                   <div className="mv-bp-bite mx-auto mt-3 max-w-sm rounded-2xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-left backdrop-blur" role="note" aria-label={tr("Gewusst?")}>
@@ -984,13 +1062,14 @@ function Player({
             <RingTimer left={Math.max(0, left)} total={phaseTotal} size={ringSize}>
               <span aria-hidden="true" className="block font-semibold tabular-nums tracking-tight" style={{ fontSize: Math.round(ringSize * 0.23) }}>{fmt(Math.max(0, left))}</span>
               <span className="sr-only">{tr("Noch {n} Sekunden", { n: Math.max(0, left) })}</span>
-              <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? tr("Übergang") : item.ex.bilateral ? tr("beide Seiten") : running ? tr("läuft") : tr("pausiert")}</span>
+              <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-foreground/75">{phase === "transition" ? tr("Übergang") : st.side ? (st.side === "links" ? tr("LINKS") : tr("RECHTS")) : running ? tr("läuft") : tr("pausiert")}</span>
             </RingTimer>
           </div>
-          {phase === "work" && info.reps && !still && (
-            <p className="mv-bp-reps mt-3 text-center text-sm tabular-nums text-foreground/85">
-              <span key={reps} className="mv-rep text-2xl font-semibold text-foreground">{reps + 1}</span> · {tr("Wiederholung")}{info.mirror ? (reps % 2 === 0 ? ` · ${tr("erste Seite")}` : ` · ${tr("zweite Seite")}`) : ""}
-            </p>
+          {phase === "work" && !intro && (
+            <div className="mv-bp-flow mt-3 space-y-2">
+              <RepCounter plan={plan} st={st} left={Math.max(0, left)} onTap={tapRep} compact={mobile} />
+              <PhaseStrip plan={plan} st={st} compact={mobile} />
+            </div>
           )}
           <p className="mv-bp-cue mt-3 line-clamp-4 text-lg font-medium leading-snug" aria-live="polite">{exCue(item.ex)}</p>
           {item.adjCue && <p className="mt-2 flex gap-2 text-sm font-medium"><span className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">{tr(LEVEL_LABEL[level])}</span><span>{tr(item.adjCue)}</span></p>}
@@ -1015,13 +1094,13 @@ function Player({
             <div className="hidden md:block">{intensity(false)}</div>
             <div className="grid grid-cols-2 gap-2">
               <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
-              <Button variant="outline" onClick={complain} aria-keyshortcuts="B" className="h-11 border-danger-fg/70 text-danger-fg hover:bg-danger-bg hover:text-danger-fg"><AlertTriangle aria-hidden="true" />{tr("Beschwerde")}</Button>
+              <Button variant="outline" onClick={openFb} aria-keyshortcuts="F" className="h-11"><MessageSquarePlus aria-hidden="true" />{tr("Rückmeldung")}</Button>
             </div>
             <div className="mv-bp-opt mv-bp-opt-m grid grid-cols-[1fr_auto] items-end gap-2">
               <Segmented label={tr("Tempo der Animation")} hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
               <Button variant="outline" className="h-11" aria-pressed={still} onClick={() => setStill((v) => !v)} aria-keyshortcuts="S">{tr("Standbild")}</Button>
             </div>
-            <p className="mv-bp-opt hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · H schwerer · T tauschen · S Standbild · V Stimme · M Töne · P Fenster · Esc beenden")}</p>
+            <p className="mv-bp-opt hidden text-center text-xs text-foreground/70 md:block">{tr("Tastatur: Leertaste Pause · ← → Übung · L leichter · H schwerer · T tauschen · F Rückmeldung · S Standbild · V Stimme · M Töne · P Fenster · Esc beenden")}</p>
             <p className="mv-bp-opt mv-bp-opt-m text-center text-xs text-foreground/70 md:hidden">{tr("Wische hier im Steuerbereich für nächste oder vorige Übung. Auf der Figur drehst du die Ansicht.")}</p>
           </div>
         </Panel>
@@ -1051,6 +1130,8 @@ function Player({
           <VoiceSettings everywhere onSound={(v) => setSoundOn(v && signalsOn())} onChange={() => { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && speechSupported()); setSoundOn(signalsOn()); }} />
         </DialogContent>
       </Dialog>
+
+      <FeedbackSheet open={fbOpen} onOpenChange={closeFb} onBody={() => { fbResume.current = false; complain(); }} context={fbCtx} />
 
       <Dialog open={complaintOpen} onOpenChange={(o) => { if (!o) { setComplaintOpen(false); setAfterComplaint(null); } }}>
         <DialogContent>
@@ -1485,7 +1566,22 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                     <Heart className={cn(favorites.includes(ex.id) && "fill-current")} aria-hidden="true" />{favorites.includes(ex.id) ? tr("Favorit") : tr("Als Favorit merken")}
                   </Button>
                   <Button className="h-11 rounded-xl" onClick={() => onAdd(ex.id)}><ListPlus aria-hidden="true" />{tr("Zur Pause")}{draft.length > 0 ? ` (${draft.length})` : ""}</Button>
+                  <Button variant="ghost" className="h-11 rounded-xl" onClick={() => openFeedback({ context: { screen: "Büro › Übungen", exId: ex.id, exName: ex.de } })}><MessageSquarePlus aria-hidden="true" />{tr("Rückmeldung")}</Button>
                 </div>
+                {(() => {
+                  /* Welle 12: So läuft die Übung – Seiten, Tempo, Phasen */
+                  const pl = planFlow(ex, ex.secs);
+                  const f = pl.flow; const en = getLang() === "en";
+                  const side = f.side === "nacheinander" ? tr("Erst links, dann rechts") : f.side === "wechsel" ? tr("Seiten im Wechsel") : f.kind === "flow" ? tr("Im eigenen Tempo") : tr("Beide Seiten gleichzeitig");
+                  const tempo = f.kind === "reps" ? `${tr("{n} Wiederholungen", { n: pl.reps })}${f.side === "nacheinander" ? ` ${tr("je Seite")}` : ""} · ${tempoText(f, en ? "en" : "de")}` : f.kind === "hold" ? (f.side === "nacheinander" ? tr("je Seite {n} s halten", { n: Math.round(ex.secs / 2) }) : tr("{n} s halten", { n: ex.secs })) : "";
+                  return (
+                    <div className="mv-howto rounded-2xl border border-line bg-sunken/60 p-3.5" aria-label={tr("So läuft die Übung")}>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-foreground/70">{tr("So läuft die Übung")}</p>
+                      <p className="mt-1 text-sm font-medium">{side}{tempo ? ` · ${tempo}` : ""}</p>
+                      {f.phases && <ol className="mt-2 space-y-1 text-sm">{f.phases.map((ph, k) => <li key={k} className="flex gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary">{k + 1}</span>{en ? ph.en : ph.de}</li>)}</ol>}
+                    </div>
+                  );
+                })()}
                 <p className={cn("rounded-xl border px-3 py-2 text-sm", reason ? "border-line-strong bg-glass" : "border-primary/50 bg-primary/10")} role="status">
                   {reason ? <>{tr("Passt gerade nicht zu deinen Einstellungen: {reason}.", { reason: tr(reason) })}{" "}{reason === "Gesperrt" && <Button variant="link" className="h-auto p-0" onClick={() => onUnblock(ex.id)}>{tr("Wieder freigeben")}</Button>}</> : tr("Passt zu deinen Einstellungen.")}
                 </p>
@@ -1870,6 +1966,11 @@ export function HomePage() {
   const startTab: Tab = mode === "studio" ? "training" : "heute";
   const [tab, setTabState] = useState<Tab>(startTab);
   const [navTab, setNavTab] = useState<NavId>(mode === "studio" ? `tr-${trainSub}` : "heute");
+  /* Welle 12: Rückmeldungen wissen, wo man gerade ist */
+  useEffect(() => {
+    const lbl = [...NAV_BUERO, ...NAV_STUDIO].find((n) => n.id === navTab)?.label ?? (navTab === "profil" ? "Profil" : navTab);
+    setFeedbackContext({ screen: `${mode === "studio" ? "Studio" : "Büro"} › ${lbl}` }, true);
+  }, [navTab, mode]);
   const [seen, setSeen] = useState<Tab[]>([startTab]);
   const curTab = useRef<string>(String(navTab));
   const setMode = useCallback((m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* voll */ } }, []);
@@ -2557,6 +2658,11 @@ export function HomePage() {
     const p = (a.payload ?? {}) as { area?: "buero" | "studio"; routine?: Routine; workout?: Extract<StudioRequest, { kind: "workout" }>["workout"]; id?: string; ids?: string[];
       to?: string; chapter?: string; key?: string; value?: string | number | boolean; minutes?: number; focus?: Region; discreet?: boolean; exerciseId?: string; unblock?: boolean; forget?: boolean; panel?: string; ym?: number[] };
     if (a.run === "setting") { if (p.key != null && p.value != null) applySetting(p.key, p.value); return; }
+    if (a.run === "feedback") {
+      const fp = a.payload as { text?: string };
+      if (fp?.text) { addFeedback({ cat: guessCategory(fp.text), text: fp.text, context: { screen: "Frag Kineo" }, lang: getLang() }); void syncFeedback(); }
+      return;
+    }
     if (a.run === "remember") {
       const ids = [...(p.ids ?? []), ...(p.exerciseId ? [p.exerciseId] : [])].filter((x) => EXERCISES.some((e) => e.id === x));
       if (ids.length) setStore((st) => ({ ...st, blocked: p.unblock || p.forget ? st.blocked.filter((x) => !ids.includes(x)) : [...new Set([...st.blocked, ...ids])] }));
@@ -2571,6 +2677,7 @@ export function HomePage() {
     else if (a.run === "openPanel" && p.panel === "monat") setMonthStory(Array.isArray(p.ym) && p.ym.length === 2 ? [Number(p.ym[0]), Number(p.ym[1])] : "auto");
     else if (a.run === "openPanel" && p.panel === "wissen") openKb();
     else if (a.run === "openPanel" && p.panel === "quiz") openKb("quiz");
+    else if (a.run === "openPanel" && p.panel === "feedback") { const fp = a.payload as { text?: string }; openFeedback({ text: fp?.text || undefined, cat: fp?.text ? guessCategory(fp.text) : undefined, context: { screen: "Frag Kineo" } }); }
     else if (a.run === "openPanel" && p.panel === "befinden") setCiOpen({ context: "week", progId: store.activeProgram?.id });
     else if (a.run === "openPanel" && p.panel === "programmstory") { const run = (store.programRuns ?? []).slice(-1)[0]; if (run) setProgStory(run); else { go("fortschritt"); openChapter("fs", "erfolge"); } }
     else if (a.run === "openPanel" && p.panel === "programme") {
@@ -2591,6 +2698,8 @@ export function HomePage() {
     { id: "month-story", group: tr("Aktionen"), label: tr("Monatsrückblick ansehen"), icon: <Images className="size-4" />, run: () => openMonthStory() },
     { id: "wissensbox", group: tr("Aktionen"), label: tr("Wissensbox öffnen"), icon: <Lightbulb className="size-4" />, run: () => openKb() },
     { id: "quiz", group: tr("Aktionen"), label: tr("Quiz „Stimmt das?“ starten"), keywords: "quiz wissen test stimmt", icon: <Sparkles className="size-4" />, run: () => openKb("quiz") },
+    { id: "feedback", group: tr("Aktionen"), label: tr("Rückmeldung geben"), keywords: "feedback rückmeldung fehler bild seite idee problem beschwerde", icon: <MessageSquarePlus className="size-4" />, run: () => openFeedback() },
+    { id: "feedback-mine", group: tr("Aktionen"), label: tr("Meine Rückmeldungen ansehen"), keywords: "feedback status umgesetzt", icon: <MessageSquarePlus className="size-4" />, run: () => { setProfOpen((o) => (o.includes("prof-feedback") ? o : [...o, "prof-feedback"])); go("profil"); } },
     { id: "befinden", group: tr("Aktionen"), label: tr("Befinden eintragen (10 Sekunden)"), keywords: "befinden check-in checkin nacken ruecken augen energie wellbeing", icon: <Activity className="size-4" />, run: () => setCiOpen({ context: "week", progId: store.activeProgram?.id }) },
     ...PROGRAMS.map((pg) => ({ id: `prog-${pg.id}`, group: tr("Programme"), label: tr(pg.title), icon: <CalendarClock className="size-4" />, run: () => setProgSheet(pg.id) })),
     { id: "mode-switch", group: tr("Aktionen"), label: mode === "studio" ? tr("Zum Büro wechseln") : tr("Zum Studio wechseln"), icon: <Shuffle className="size-4" />, run: () => switchMode(mode === "studio" ? "buero" : "studio") },
@@ -2631,6 +2740,7 @@ export function HomePage() {
       <LegalDialog open={legalOpen} onOpenChange={setLegalOpen} />
       <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
+      <FeedbackHost />
       <AuszeitSheet open={auszeitOpen} onOpenChange={setAuszeitOpen} onStarted={(d) => toast.success(tr("Auszeit bis {d} – erhol dich gut. Deine Serie bleibt erhalten.", { d: d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) }))} />
       {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} thumb={officeThumb} /></Suspense>}
       {monthStory && <Suspense fallback={null}><MonthStory history={store.history} sessions={store.gym?.sessions ?? []} start={monthStory === "auto" ? undefined : monthStory}
@@ -3549,7 +3659,7 @@ export function HomePage() {
                         </span>
                         <span className="flex gap-2">
                           {h.fit === "ja" && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-800 dark:text-emerald-200">{tr("passt gut")}</span>}
-                          {h.complaint && <span className="rounded-full bg-danger-bg px-2 py-0.5 text-danger-fg">{tr("Beschwerde")}</span>}
+                          {h.complaint && <span className="rounded-full bg-danger-bg px-2 py-0.5 text-danger-fg">{tr("Abgebrochen: Unwohlsein")}</span>}
                           {!h.completed && !h.complaint && <span className="rounded-full bg-track px-2 py-0.5">{tr("vorzeitig beendet")}</span>}
                         </span>
                       </li>
@@ -3713,6 +3823,9 @@ export function HomePage() {
                 <p className="min-w-0 flex-1 text-sm text-foreground/80">{tr("Gewichte, fehlende Geräte, Musik, Ergometer-Werte und Gesundheits-Check pflegst du direkt im Studio – dort, wo du sie brauchst.")}</p>
                 <Button className="h-11 rounded-xl" onClick={() => { go("tr-start"); window.setTimeout(() => window.dispatchEvent(new Event("kineo:mein-studio")), 300); }}><Dumbbell aria-hidden="true" />{tr("Mein Studio öffnen")}</Button>
               </Panel>
+            </ProfSection>
+            <ProfSection id="prof-feedback" title={tr("Meine Rückmeldungen")} sub={tr("Was du gemeldet hast und was daraus geworden ist – neu, geplant, umgesetzt")} scope="both" icon={MessageSquarePlus} status={undefined} open={profOpen.includes("prof-feedback")} onToggle={toggleProf}>
+              <Panel className="p-5">{profOpen.includes("prof-feedback") && <MyFeedbackList />}</Panel>
             </ProfSection>
             <ProfSection id="prof-data" title={tr("Daten & Datenschutz")} sub={tr("Was gespeichert wird, Export, Sicherung und Löschen")} scope="both" icon={ShieldCheck} status={dataStatus} open={profOpen.includes("prof-data")} onToggle={toggleProf}>
               <Panel className="space-y-4 p-5">

@@ -2,9 +2,10 @@
 // Gelenkwinkel sind fachliche Entwürfe (vgl. Storyboards Rive-Test) und vor Veröffentlichung physiotherapeutisch zu prüfen.
 import { SEAT_Y, STAND_Y, mergePose, neutralPose, type Pose, type PoseKey } from "./pose";
 import { FLOOR_CLIPS } from "./clips-floor";
+import { OFFICE_CLIPS } from "./clips-office";
 
 export type View = "front" | "side" | "three" | "high" | "close";
-export type Prop = "chair" | "desk" | "wall" | "wallBack" | "door" | "band" | "anchorBand" | "footBand" | "backBand" | "step" | "kettlebell" | "kettlebellL" | "pullbar" | "miniband" | "dumbbells" | "mat" | "roller"
+export type Prop = "chair" | "chairBehind" | "chairFront" | "desk" | "deskLow" | "deskSide" | "doorSide" | "wall" | "wallBack" | "door" | "band" | "anchorBand" | "footBand" | "backBand" | "step" | "kettlebell" | "kettlebellL" | "pullbar" | "miniband" | "dumbbells" | "mat" | "roller"
   | "rollerThigh" | "rollerCalf" | "rollerBack" | "rollerUnder" | "strapsHands" | "strapsBack" | "strapsFeet";
 export type Base = "stand" | "sit" | "quad" | "longsit" | "floor";
 export interface Clip {
@@ -481,7 +482,7 @@ export const CLIPS: Record<string, Clip> = {
   ] },
 };
 
-Object.assign(CLIPS, FLOOR_CLIPS);
+Object.assign(CLIPS, FLOOR_CLIPS, OFFICE_CLIPS);
 
 /** Jubel zum Abschluss (keine Übung): Anlauf mit leichtem Wippen, dann Arme in V-Form nach oben, kurz nachfedern. */
 export const CHEER_CLIP: Clip = { base: "stand", view: "front", dur: [0.45, 0.35, 0.35], ground: true, keys: [
@@ -493,8 +494,8 @@ export const CHEER_CLIP: Clip = { base: "stand", view: "front", dur: [0.45, 0.35
 /** Sitzend ausführbare Übungen, die als Steh-Clip definiert sind, im Sitz-Modus auf den Stuhl setzen. */
 export const SEATED_OK = new Set(["EX-102", "EX-089", "EX-070", "EX-071", "EX-072", "EX-080", "EX-081", "EX-082", "EX-084", "EX-045", "EX-046", "EX-048", "EX-049", "EX-050", "EX-006", "EX-009", "EX-010", "EX-011", "EX-012", "EX-013", "EX-014", "EX-016", "EX-020", "EX-024", "EX-025", "EX-026", "EX-038", "EX-039", "EX-040", "EX-042"]);
 
-/** Neuere Übungen ohne eigenen Clip nutzen die Bewegung einer verwandten Übung (gleiches Grundmuster). */
-export const CLIP_ALIAS: Record<string, string> = { "EX-103": "EX-052", "EX-104": "EX-007", "EX-105": "EX-023", "EX-106": "GX-44", "EX-107": "EX-023", "EX-108": "EX-031", "EX-109": "EX-090", "EX-110": "EX-090", "EX-111": "EX-087", "EX-112": "EX-051", "EX-113": "EX-052", "EX-114": "GX-19", "EX-115": "EX-054", "EX-116": "EX-055", "EX-117": "EX-096", "EX-118": "EX-096", "EX-119": "EX-099", "EX-120": "EX-085", "EX-121": "EX-088", "EX-122": "EX-057", "EX-123": "EX-004", "EX-124": "EX-016", "EX-125": "EX-017", "EX-126": "EX-004", "EX-127": "EX-008", "EX-128": "EX-034", "EX-129": "EX-032", "EX-130": "EX-031", "EX-131": "GX-30", "EX-132": "EX-011", "EX-133": "EX-039", "EX-134": "EX-069", "EX-135": "EX-031", "EX-136": "EX-021", "EX-137": "EX-019", "EX-138": "EX-070" };
+/** Übungen ohne eigenen Clip nutzen die Bewegung einer verwandten Übung (gleiches Grundmuster). Welle 12: nur noch, wo Haltung, Hilfsmittel und Bewegung wirklich gleich sind – geprüft von qa/visual-check.ts. */
+export const CLIP_ALIAS: Record<string, string> = { "EX-109": "EX-090", "EX-112": "EX-051", "EX-114": "GX-19", "EX-120": "EX-085", "EX-121": "EX-088", "EX-123": "EX-004", "EX-132": "EX-011", "EX-135": "EX-031" };
 const clipId = (id: string) => (CLIPS[id] ? id : CLIP_ALIAS[id] ?? id);
 
 export function clipFor(id0: string, seated: boolean): { clip: Clip; base: Pose } | null {

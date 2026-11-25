@@ -65,15 +65,19 @@ interface Props {
   className?: string;
   /** Wird bei jeder abgeschlossenen Wiederholung der Animation aufgerufen. */
   onCycle?: (n: number) => void;
+  /** Welle 12: feste Körperseite (l = wie im Clip, r = gespiegelt) – ersetzt den automatischen Seitenwechsel des Clips. */
+  side?: "l" | "r";
+  /** Welle 12: Takt aus dem Player – Anteil der laufenden Wiederholung (0…1) und Sekunden je Wiederholung. Die Figur folgt dem Zähler. */
+  sync?: { frac: number; rep: number };
 }
 
 const noGlText = () => t("Die 3D-Ansicht ist auf diesem Gerät oder Browser nicht verfügbar. Die Schritt-Anleitung darunter führt dich durch die Übung.");
 
-export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, playing = true, still = false, ghost = true, label, className, onCycle }: Props) {
+export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, playing = true, still = false, ghost = true, label, className, onCycle, side, sync }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ speed, playing, still, ghost, view, onCycle });
-  live.current = { speed, playing, still, ghost, view, onCycle };
+  const live = useRef({ speed, playing, still, ghost, view, onCycle, side, sync });
+  live.current = { speed, playing, still, ghost, view, onCycle, side, sync };
   const orbitRef = useRef<(() => void) | null>(null);
   /** Weckt die Zeichenschleife, wenn eine ruhende Figur wieder etwas zu tun hat. */
   const wakeRef = useRef<() => void>(() => undefined);
@@ -249,6 +253,15 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         box(0.46, 0.05, 0.44, 0, 0.435, -0.02); box(0.46, 0.5, 0.04, 0, 0.71, -0.25);
         for (const [x, z] of [[0.2, 0.17], [-0.2, 0.17], [0.2, -0.21], [-0.2, -0.21]]) box(0.03, 0.41, 0.03, x, 0.205, z);
       }
+      if (ps.has("chairBehind") || ps.has("chairFront")) {
+        // Stuhl hinter bzw. vor der Figur, Lehne jeweils auf der abgewandten Seite
+        const zc = ps.has("chairBehind") ? -0.62 : 0.62, zb = ps.has("chairBehind") ? -0.85 : 0.85;
+        box(0.46, 0.05, 0.44, 0, 0.435, zc); box(0.46, 0.5, 0.04, 0, 0.71, zb);
+        for (const [x, dz] of [[0.2, 0.19], [-0.2, 0.19], [0.2, -0.19], [-0.2, -0.19]]) box(0.03, 0.41, 0.03, x, 0.205, zc + dz);
+      }
+      if (ps.has("deskLow")) { box(1.0, 0.04, 0.55, 0, 0.74, 0.72, glassMat); for (const x of [-0.46, 0.46]) box(0.04, 0.72, 0.04, x, 0.36, 0.9); }
+      if (ps.has("deskSide")) { box(0.55, 0.04, 1.0, 0.78, 0.74, 0, glassMat); for (const z of [-0.45, 0.45]) box(0.04, 0.72, 0.04, 1.0, 0.36, z); }
+      if (ps.has("doorSide")) { box(0.08, 2.05, 0.12, 0.42, 1.02, 0); box(0.6, 0.08, 0.12, 0.7, 2.08, 0); }
       if (ps.has("desk")) { box(0.9, 0.04, 0.5, -0.15, 1.02, 0.62, glassMat); box(0.04, 1.0, 0.04, -0.55, 0.5, 0.62); box(0.04, 1.0, 0.04, 0.25, 0.5, 0.62); }
       if (ps.has("wall")) box(1.6, 2.2, 0.06, 0, 1.1, 1.03, glassMat);
       if (ps.has("wallBack")) box(1.6, 2.2, 0.06, 0, 1.1, -0.2, glassMat);
@@ -443,9 +456,18 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
       if (clip && keys.length) {
         const still = L.still || reduce.matches;
         let pose: Pose;
-        if (still || keys.length === 1) pose = peak ?? keys[0];
+        /* Seite: vom Player vorgegeben (links = wie im Clip) oder – ohne Vorgabe – automatischer Wechsel bei gespiegelten Clips */
+        const mirrored = L.side ? L.side === "r" : !!clip.mirror && cycle % 2 === 1;
+        if (still || keys.length === 1) pose = L.side === "r" ? mirrorPose(peak ?? keys[0]) : peak ?? keys[0];
         else {
-          if (L.playing) t += dt * L.speed;
+          if (L.playing && L.sync && L.sync.rep > 0) {
+            // Im Takt des Zählers: Grundgeschwindigkeit aus Sekunden je Wiederholung, Abweichung sanft bzw. bei Sprüngen sofort ausgleichen
+            t += dt * (total / L.sync.rep) * L.speed;
+            const target = Math.min(0.999, Math.max(0, L.sync.frac)) * total;
+            let d = target - (((t % total) + total) % total);
+            if (d > total / 2) d -= total; else if (d < -total / 2) d += total;
+            if (L.speed === 1) t += Math.abs(d) > total * 0.2 ? d : d * 0.08;
+          } else if (L.playing) t += dt * L.speed;
           if (t >= total) { t -= total; cycle++; L.onCycle?.(cycle); }
           const sample = (time: number, out: number[]) => {
             let tt = ((time % total) + total) % total, i = 0;
@@ -460,7 +482,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
             cur[o] = lagged[o]; cur[o + 1] = lagged[o + 1]; cur[o + 2] = lagged[o + 2];
           }
           pose = arrToPose(cur);
-          if (clip.mirror && cycle % 2 === 1) pose = mirrorPose(pose);
+          if (mirrored) pose = mirrorPose(pose);
         }
         if (!still) {
           // Natürliche Mikrobewegungen: Atmung, leichtes Ausbalancieren, Kopf stabilisiert
@@ -483,7 +505,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         for (const e of rig.eyes) e.scale.y = 0.008 * Math.max(0.1, lid);
         if (peak) {
           ghostRig.root.visible = L.ghost && keys.length > 1;
-          const gp = clip.mirror && cycle % 2 === 1 ? mirrorPose(peak) : peak;
+          const gp = mirrored ? mirrorPose(peak) : peak;
           applyPose(ghostRig, gp, !!clip.ground);
         }
         const glow = still ? 0.22 : 0.16 + 0.12 * Math.sin(now / 420);
@@ -544,7 +566,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
   // Andere Übung oder gewählte Ansicht: freie Kamera zurücksetzen
   useEffect(() => { orbitRef.current?.(); }, [exerciseId, view]);
   // Ruhende Figur wecken, wenn sich Wiedergabe oder Darstellung ändert
-  useEffect(() => { wakeRef.current(); }, [still, playing, speed, ghost, view]);
+  useEffect(() => { wakeRef.current(); }, [still, playing, speed, ghost, view, side]);
 
   return (
     <div ref={wrapRef} className={cn("cursor-grab touch-pan-y select-none active:cursor-grabbing", className)} role="img" aria-label={`${label} ${t("Ziehen dreht die Ansicht, Mausrad zoomt, Doppelklick setzt zurück.")}`}>

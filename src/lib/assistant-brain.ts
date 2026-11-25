@@ -39,7 +39,7 @@ export interface BrainState {
 }
 export const BRAIN_START: BrainState = { turn: 0, misses: 0, hintsShown: [] };
 
-export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate" | "setting" | "mode" | "quickStart" | "startLast" | "remember" | "openPanel";
+export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate" | "setting" | "mode" | "quickStart" | "startLast" | "remember" | "openPanel" | "feedback";
 export interface BrainAction { label: string; run: BrainRun; payload: unknown }
 export type NavTarget = "heute" | "uebungen" | "planen" | "fortschritt" | "profil" | "tr-start" | "tr-coach" | "tr-uebungen" | "tr-verlauf";
 export interface NavPayload { to: NavTarget; /** Kapitel öffnen, z. B. „pl:gespeichert“ (Plan › Favoriten) */ chapter?: string }
@@ -319,7 +319,7 @@ const FAMILY: Record<string, string> = {
   navigate: "app", setting: "app", mode: "app", undo: "app",
   greet: "talk", thanks: "talk", bye: "talk", identity: "talk", smalltalk: "talk", help: "talk", cancel: "talk",
   remember: "mem",
-  checkin: "data", progeffect: "data", quiz: "info", eyes: "act",
+  checkin: "data", progeffect: "data", quiz: "info", eyes: "act", feedback: "app",
 };
 const fam = (i: string) => FAMILY[i] ?? i;
 const noisyOr = (ws: number[]) => 1 - ws.reduce((a, w) => a * (1 - Math.max(0, Math.min(1, w))), 1);
@@ -2055,7 +2055,37 @@ function clarifyOut(s: Sig, options: string[]): Out {
 
 /* ───────── Klassifikation ───────── */
 
-const DETECTORS = [detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detWellbeing, detEyes, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
+/* ───────── Welle 12: Rückmeldung zur App (Text oder Sprache) ───────── */
+const FB_PREFIX_RX = /^(?:feedback|rueckmeldung|anmerkung|fehlermeldung|fehler melden|problem melden|bug|idee fuer kineo|vorschlag fuer kineo)\b[\s:,.-]*(.*)$/;
+const FB_ASK_RX = /\b(?:feedback|rueckmeldung|problem|fehler|bug)\b (?:\w+ ){0,3}(?:geben|senden|schicken|melden|abgeben|loswerden|report)\b|\b(?:ich (?:moechte|will|wuerde gern) (?:\w+ ){0,2}(?:melden|feedback geben))\b|\b(?:give|send|leave) (?:some )?feedback\b|\breport (?:a )?(?:bug|problem)\b/;
+const FB_ISSUE_RX = /\b(?:bild|foto|figur|animation)\b (?:\w+ ){0,3}(?:passt nicht|stimmt nicht|falsch|zeigt (?:\w+ ){0,2}(?:falsch|anders))|\b(?:seite|seiten) (?:\w+ ){0,2}(?:unklar|falsch)\b|\b(?:zaehlung|zaehler|tempo|takt) (?:\w+ ){0,2}(?:stimmt nicht|passt nicht|falsch|zu schnell|zu langsam)\b|\b(?:knopf|button) (?:\w+ ){0,3}(?:verdeckt|zu klein|geht nicht|funktioniert nicht)\b|\bich hab\w* (?:eine )?idee\b|\b(?:picture|image|animation) (?:\w+ ){0,2}(?:is wrong|doesn.?t match)\b/;
+function detFeedback(s: Sig): Cand[] {
+  /* ungekürzter Text (n0): die Tippfehler-Korrektur würde z. B. „bild“ zu „bald“ machen */
+  const n = s.n0 || s.n;
+  /* „Taube“ ist hier die Übung (Taube am Schreibtisch), kein Taubheitsgefühl */
+  if (PAIN_RX.test(n.replace(/\btaube\b/g, ""))) return [];
+  if (/\bmeine (?:rueckmeldungen|feedbacks?)\b|\bmy feedback\b/.test(n)) return [{ intent: "feedback", score: 0.97, canon: t("Meine Rückmeldungen ansehen"), build: () => ({ reply: mk("feedback", t("Hier sind deine Rückmeldungen mit Stand: neu, geplant oder umgesetzt."), s, { confidence: 0.97, auto: { label: t("Meine Rückmeldungen"), run: "navigate", payload: { to: "profil" } } }) }) }];
+  const m = FB_PREFIX_RX.exec(n);
+  if (m) {
+    const body = s.raw.replace(/^\s*[^\s:,.-]+(?:\s+(?:melden|für kineo|fuer kineo))?[\s:,.-]*/i, "").trim();
+    return [{ intent: "feedback", score: 0.98, canon: t("Rückmeldung geben"), build: () => feedbackOut(s, m[1] ? body : "") }];
+  }
+  if (FB_ASK_RX.test(n)) return [{ intent: "feedback", score: 0.95, canon: t("Rückmeldung geben"), build: () => feedbackOut(s, "", true) }];
+  if (FB_ISSUE_RX.test(n)) return [{ intent: "feedback", score: 0.985, canon: t("Rückmeldung geben"), build: () => feedbackOut(s, s.raw.trim(), true) }];
+  return [];
+}
+function feedbackOut(s: Sig, text: string, confirm = false): Out {
+  if (text && !confirm) {
+    return { reply: mk("feedback", t("Notiert – danke! Deine Rückmeldung landet in der Kineo-Feedback-Tabelle; den Stand siehst du unter Profil › Meine Rückmeldungen."), s, {
+      confidence: 0.98, auto: { label: t("Rückmeldung gespeichert"), run: "feedback", payload: { save: true, text } }, chips: [t("Meine Rückmeldungen ansehen")],
+    }) };
+  }
+  return { reply: mk("feedback", text ? t("Das klingt nach einer Rückmeldung. Ich öffne das Feedback-Fenster mit deinem Satz – ein Tipp auf „Senden“ genügt.") : t("Gern. Wähle kurz, worum es geht – Übung, Seite und Gerät gehen automatisch mit."), s, {
+    confidence: 0.95, auto: { label: t("Rückmeldung geben"), run: "openPanel", payload: { panel: "feedback", text } },
+  }) };
+}
+
+const DETECTORS = [detFeedback, detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detWellbeing, detEyes, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
 
 function classify(s: Sig): Cand[] {
   const safety = detSafety(s);
@@ -2238,7 +2268,7 @@ export function greeting(ctx: AssistantContext = loadContext(), extra: BrainExtr
 export const BRAIN_INTENTS = [
   "safety", "plan", "quickstart", "recommend", "mood", "adjust", "start", "explain", "replace", "show", "knowledge", "review", "stats",
   "navigate", "setting", "mode", "undo", "remember", "memory", "help", "greet", "thanks", "bye", "identity", "smalltalk", "cancel", "clarify", "multi", "unknown",
-  "checkin", "progeffect", "quiz", "eyes",
+  "checkin", "progeffect", "quiz", "eyes", "feedback",
 ] as const;
 export type { OpenBuilderPayload, OpenExercisePayload, StartPlanPayload };
 

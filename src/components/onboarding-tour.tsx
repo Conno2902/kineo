@@ -52,7 +52,7 @@ export function OnboardingTour({ open, onClose, onShowTab, brand }: { open: bool
 
 const KEYS: { group: string; items: [string, string][] }[] = [
   { group: "Überall", items: [["Strg/⌘ + K", "Befehlspalette"], ["Strg/⌘ + /", "Tastenkürzel anzeigen"]] },
-  { group: "Im Player", items: [["Leertaste", "Pause / Weiter"], ["← / →", "Vorige / nächste Übung"], ["L", "Leichter"], ["T", "Tauschen"], ["B", "Beschwerde melden"], ["S", "Standbild"], ["V", "Sprachansage an/aus"], ["M", "Töne an/aus"], ["P", "Schwebendes Fenster"], ["Esc", "Beenden"]] },
+  { group: "Im Player", items: [["Leertaste", "Pause / Weiter"], ["← / →", "Vorige / nächste Übung"], ["L", "Leichter"], ["T", "Tauschen"], ["F", "Rückmeldung"], ["S", "Standbild"], ["V", "Sprachansage an/aus"], ["M", "Töne an/aus"], ["P", "Schwebendes Fenster"], ["Esc", "Beenden"]] },
   { group: "Befehlspalette", items: [["↑ / ↓", "Ergebnis wählen"], ["Eingabe", "Ausführen"]] },
 ];
 export function ShortcutHelp({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {

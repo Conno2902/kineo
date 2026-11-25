@@ -1785,3 +1785,13 @@ html.mv-reduce .mv-ask-bg::after, html.mv-reduce .mv-ask-card::after, html.mv-re
 html.mv-reduce .mv-qz-flip .mv-qz-front { visibility: hidden; }
 html[data-fx="ruhig"] :is(.mv-ask-bg i, .mv-radar-sweep, .mv-progring-orbit) { animation: none; }
 html[data-fx="ruhig"] .mv-ask-bg::after { display: none; }
+
+/* ── Welle 12: Seitenanzeige, Zähler im Takt, Phasen ── */
+.mv-sidebadge-word { background: #1d4ed8; box-shadow: 0 6px 24px -8px rgb(0 0 0 / 0.6); }
+.mv-sidebadge[data-side="rechts"] .mv-sidebadge-word { background: #b4410f; }
+.mv-sidebadge-warn .mv-sidebadge-word { outline: 3px solid var(--primary); outline-offset: 2px; }
+.mv-sidebadge-pulse { animation: mv-side-pulse 0.8s ease-in-out infinite alternate; }
+@keyframes mv-side-pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+.mv-repc[data-done] { opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) { .mv-sidebadge-pulse { animation: none; } }
+.mv-reduce .mv-sidebadge-pulse { animation: none; }

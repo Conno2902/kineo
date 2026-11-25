@@ -59,7 +59,7 @@ const KIND_LABEL: Record<string, string> = {
   replace: "Alternativen", show: "Übung", knowledge: "Wissen", bite: "Gewusst?", review: "Auswertung", stats: "Auswertung", navigate: "Navigation",
   setting: "Einstellung", mode: "Bereich", undo: "Rückgängig", remember: "Gemerkt", memory: "Gedächtnis", help: "Überblick", greet: "Hallo",
   thanks: "Danke", bye: "Tschüss", identity: "Über Kineo", smalltalk: "Plausch", cancel: "Abgebrochen", clarify: "Rückfrage", multi: "Mehrere Wünsche",
-  unknown: "Nicht verstanden", safety: "Sicherheit", checkin: "Befinden", progeffect: "Programm-Wirkung", quiz: "Quiz", eyes: "Augen",
+  unknown: "Nicht verstanden", safety: "Sicherheit", checkin: "Befinden", progeffect: "Programm-Wirkung", quiz: "Quiz", eyes: "Augen", feedback: "Rückmeldung",
 };
 const ACT_KINDS = new Set(["plan", "quickstart", "recommend", "mood", "adjust", "eyes"]);
 
