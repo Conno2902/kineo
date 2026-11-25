@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Dumbbell, ChevronLeft, ChevronRight, Flame, Mail, Send, Share2, Sparkles, Target, Timer, Trophy } from "lucide-react";
+import { Dumbbell, ChevronLeft, ChevronRight, Flame, Mail, Radar as RadarIcon, Send, Share2, Sparkles, Target, Timer, Trophy } from "lucide-react";
+import { AxisRadar } from "@/components/week-compare";
+import type { WeekVals } from "@/lib/week-review";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ModalShortcutBoundary, useAppShortcut, useModalShortcutScope } from "@/components/shortcut-provider";
@@ -10,6 +12,8 @@ export interface StoryData {
   count: number; minutes: number; goal: number; streak: number;
   areas: string[]; missing: string[]; top?: string;
   gym?: { count: number; minutes: number; sets: number };
+  /** Welle 14: Woche gegen Vorwoche (fünf Achsen) und der erklärende Satz */
+  review?: { now: WeekVals; prev: WeekVals; sentence: string };
 }
 
 const SLIDE_MS = 5200;
@@ -37,6 +41,9 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
     ...(data.gym && data.gym.count ? [{ key: "gym", icon: Dumbbell, glow: "#ff6b6b", eyebrow: t("Training"),
       big: <CountUp value={data.gym.count} className="tabular-nums" />, line: tn(data.gym.count, "Workout im Studio", "Workouts im Studio"),
       sub: t("{m} Minuten · {s} Arbeitssätze", { m: data.gym.minutes, s: data.gym.sets }) }] : []),
+    ...(data.review && Object.keys(data.review.now).length ? [{ key: "radar", icon: RadarIcon, glow: "var(--mv-accent2)", eyebrow: t("Woche gegen Vorwoche"),
+      big: <span className="block text-white"><AxisRadar now={data.review.now} prev={data.review.prev} size={150} label={t("Befindens-Radar: diese Woche gegen letzte Woche")} /></span>,
+      line: data.review.sentence, sub: Object.keys(data.review.prev).length ? t("Gestrichelt: letzte Woche") : t("Ab nächster Woche mit Vergleich.") }] : []),
     { key: "end", icon: Sparkles, glow: "var(--primary)", eyebrow: t("Fertig"),
       big: <Sparkles className="mx-auto size-16" aria-hidden="true" />, line: t("Weiter so – nächste Woche geht’s weiter."),
       sub: t("Speichere den Rückblick in Teams, per Mail oder teile ihn.") },
@@ -71,7 +78,7 @@ export function WeekStory({ open, onOpenChange, data, onSendTeams, onSendMail, o
               <span className="grid size-12 place-items-center rounded-2xl border border-white/20 bg-white/10" aria-hidden="true"><s.icon className="size-6" /></span>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/70">{s.eyebrow}</p>
               <div className="text-7xl font-semibold tracking-tight">{s.big}</div>
-              <p className="text-lg font-medium">{s.line}</p>
+              <p className={s.key === "radar" ? "text-base font-medium leading-snug" : "text-lg font-medium"}>{s.line}</p>
               <p className="text-sm text-white/75">{s.sub}</p>
               {i === last && (
                 <div className="mt-4 flex flex-wrap justify-center gap-2">

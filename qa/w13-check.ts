@@ -58,7 +58,7 @@ check(w.total === 3 && w.neu === 2 && w.geplant === 1 && w.umgesetzt === 1, `Woc
 check(w.cats[0]?.[0] === "bild" && w.cats[0]?.[1] === 2 && w.exercises[0]?.[0] === "TRX-Kniebeuge", "Wochenblick: häufigste Kategorie/Übung falsch");
 const lines = weekLines(w, (s, v) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v?.[k] ?? "")));
 check(lines.length >= 4 && lines[0].startsWith("3 Rückmeldungen") && lines.some((l) => l.includes("Bild passt nicht (2)")), "Wochenblick: Mail-Text unvollständig");
-check(APP_STAND.startsWith("Welle 13"), "App-Stand nicht auf Welle 13");
+check(/^Welle 1[3-9]/.test(APP_STAND), "App-Stand nicht ab Welle 13");
 
 console.log(`Studio-Takt: Wiederholungen ${kinds.reps} · Halten ${kinds.hold} · eigenes Tempo ${kinds.flow} · Phasen ${Object.keys(GYM_PHASES).length} · eigene Studio-Clips ${Object.keys(STUDIO_CLIPS).length} (genutzt von ${mapped} Übungen)`);
 if (fails.length) { console.log(`\nFEHLER (${fails.length}):\n` + fails.join("\n")); process.exit(1); }

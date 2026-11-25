@@ -11,8 +11,11 @@ import {
   type PlanDetails, type SafetyLevel, type StartPlanPayload, type StatRow,
 } from "@/lib/assistant";
 import { KB, dlDist, kbAnswer, kbChip, kbSearch, typoBudget, type KbHit } from "@/lib/assistant-kb";
-import { e1rm, suggestFocus } from "@/lib/gym-gen";
+import { FOCUS_LABEL, e1rm, suggestFocus } from "@/lib/gym-gen";
 import { readinessEffect, readinessToday } from "@/lib/gym-plan";
+import { areaLabel as recAreaLabel, recoveryOf, type RecArea } from "@/lib/recovery";
+import { weekReview } from "@/lib/week-review";
+import { myProgramIds } from "@/lib/favorites";
 import { TARGET } from "@/lib/gym-coach";
 import { weekStart, workdayStreak } from "@/lib/achievements";
 import { monthRecap } from "@/lib/month-recap";
@@ -39,7 +42,9 @@ export interface BrainState {
 }
 export const BRAIN_START: BrainState = { turn: 0, misses: 0, hintsShown: [] };
 
-export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate" | "setting" | "mode" | "quickStart" | "startLast" | "remember" | "openPanel" | "feedback";
+export type BrainRun = "startPlan" | "openExercise" | "openBuilder" | "navigate" | "setting" | "mode" | "quickStart" | "startLast" | "remember" | "openPanel" | "feedback" | "readiness";
+/** Welle 14: Tagesform aus dem Gespräch („Muskelkater in den Beinen“, „schlecht geschlafen“) – nur die genannten Teile */
+export interface ReadinessPayload { muscles?: 1 | 3 | 5; sore?: string[]; sleep?: 1 | 3 | 5 }
 export interface BrainAction { label: string; run: BrainRun; payload: unknown }
 export type NavTarget = "heute" | "uebungen" | "planen" | "fortschritt" | "profil" | "tr-start" | "tr-coach" | "tr-uebungen" | "tr-verlauf";
 export interface NavPayload { to: NavTarget; /** Kapitel öffnen, z. B. „pl:gespeichert“ (Plan › Favoriten) */ chapter?: string }
@@ -320,6 +325,7 @@ const FAMILY: Record<string, string> = {
   greet: "talk", thanks: "talk", bye: "talk", identity: "talk", smalltalk: "talk", help: "talk", cancel: "talk",
   remember: "mem",
   checkin: "data", progeffect: "data", quiz: "info", eyes: "act", feedback: "app",
+  dayplan: "act", readiness: "data", favorites: "act",
 };
 const fam = (i: string) => FAMILY[i] ?? i;
 const noisyOr = (ws: number[]) => 1 - ws.reduce((a, w) => a * (1 - Math.max(0, Math.min(1, w))), 1);
@@ -1684,7 +1690,10 @@ function monthOut(s: Sig): Out {
 
 function reviewOut(s: Sig): Out {
   const r = reviewResult({ ...s.p, intent: "review" }, s.ctx);
-  return { reply: mk("review", r.text, s, { details: r.details, source: "daten", confidence: 0.9, chips: [t("Was fehlt mir?"), t("Plane die Lücke"), t("Was soll ich jetzt machen?")] }) };
+  /* Welle 14: Woche gegen Vorwoche in einem Satz – nur wenn es einen echten Vergleich gibt */
+  const wr = weekReview({ history: s.ctx.history, checkins: loadCheckins(), gym: s.ctx.gym.sessions, form: s.ctx.gym.formLog ?? [], regionsOf: (id) => EXERCISES.find((e) => e.id === id)?.regions ?? [], now: s.now });
+  const text = wr.best || wr.worst ? `${firstSentence(r.text)} ${wr.sentence}` : r.text;
+  return { reply: mk("review", text, s, { details: r.details, source: "daten", confidence: 0.9, chips: [t("Was fehlt mir?"), t("Plane die Lücke"), t("Was soll ich jetzt machen?")] }) };
 }
 
 function relDay(at: string, now: Date): string {
@@ -2085,7 +2094,94 @@ function feedbackOut(s: Sig, text: string, confirm = false): Out {
   }) };
 }
 
-const DETECTORS = [detFeedback, detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detWellbeing, detEyes, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
+/* ───────── Welle 14 „Dein Rhythmus“: Tag planen, Tagesform aus dem Gespräch, Lieblingsübungen ───────── */
+const DAYPLAN_RX = /\b(?:plan\w* (?:mir |uns )?(?:heute |morgen |uebermorgen )?(?:meinen|den|meinem|diesen|heutigen|morgigen|den ganzen) (?:ganzen )?(?:arbeits)?tag|tages ?plan\w*|tag (?:mit (?:bewegungs)?pausen )?(?:planen|durchplanen|verplanen)|verteil\w* (?:\w+ ){0,3}(?:pausen|bewegung)|(?:trag|leg|setz)\w* (?:\w+ ){0,3}pausen (?:\w+ ){0,3}(?:kalender|outlook|ein)|pausen (?:\w+ ){0,2}(?:in|im) (?:meinen |den )?(?:kalender|outlook)|wann (?:habe|hab|passt|passen) (?:ich )?(?:heute |morgen )?(?:zeit fuer |platz fuer )?(?:eine |die )?(?:bewegungs)?pausen?|plan (?:my|the) (?:work ?)?day|schedule (?:my |some )?(?:movement )?breaks|spread (?:my |some )?breaks|breaks (?:in|into) (?:my )?calendar)\b/;
+const SORE_RX = /\b(?:muskelkater|sore|doms|aching muscles)\b/;
+const SORE_STATE_RX = /\b(?:ich|hab|habe|bin|mein\w*|i|i m|im|my|have|got)\b|^(?:muskelkater|sore) (?:in|im|an|am)\b|^(?:starker|leichter|heftiger|bisschen) muskelkater\b/;
+const SLEEP_BAD_RX = /\b(?:schlecht|wenig|kaum|unruhig|nicht gut|nicht genug|zu wenig|mies) geschlafen\b|\bschlechte nacht\b|\bslept (?:badly|poorly|little|bad)\b|\b(?:bad|rough|short) night\b|\b(?:didn t|did not|couldn t) sleep(?: well)?\b|\bbarely slept\b/;
+const SLEEP_GOOD_RX = /\b(?:gut|super|prima|lange|ausgeschlafen) geschlafen\b|\bausgeschlafen\b|\bslept (?:well|great)\b/;
+const SORE_STRONG_RX = /\b(?:stark\w*|heftig\w*|extrem\w*|krass\w*|richtig\w*|sehr|brutal\w*|mega|bad|really|very|badly|severe)\b/;
+const SORE_AREAS: { a: RecArea; rx: RegExp }[] = [
+  { a: "beine", rx: R("bein\\w*|oberschenkel|waden?|po|gesaess|hintern|quads?|hamstrings?|glutes?|legs?|calves|thighs?") },
+  { a: "brust", rx: R("brust|chest|pecs?") }, { a: "ruecken", rx: R("ruecken|back|lats?|kreuz") }, { a: "schultern", rx: R("schulter\\w*|shoulders?|delts?|nacken|neck") },
+  { a: "arme", rx: R("arme?n?|oberarm\\w*|bizeps|trizeps|unterarm\\w*|arms?|biceps|triceps|forearms?") }, { a: "rumpf", rx: R("bauch|rumpf|core|abs|sixpack|bauchmuskel\\w*") },
+];
+/* Lieblingsübungen (Herz). „Favoriten“ allein meint im Studio weiter die gespeicherten Workouts (Plan › Favoriten). */
+const FAV_EX_RX = /\b(?:lieblings ?uebung\w*|favou?rite exercises?|mein programm aus lieblings\w*)\b/;
+const FAV_ANY_RX = /\b(?:favorit\w*|favou?rites?)\b/;
+
+function detRhythm(s: Sig): Cand[] {
+  const n = s.n0 || s.n;
+  const out: Cand[] = [];
+  /* „Zeig meinen Tagesplan“ öffnet weiter die Tageslinie (Planen › Heute) */
+  if (DAYPLAN_RX.test(n) && !/\b(?:zeig\w*|oeffne\w*|show|open)\b/.test(n)) out.push({ intent: "dayplan", score: 0.985, canon: t("Plane meinen Tag"), build: () => dayPlanOut(s) });
+  const sore = SORE_RX.test(n) && SORE_STATE_RX.test(n) && !/^(?:was|wie|warum|wieso|hilft|what|how|why|does)\b/.test(n);
+  const sleepBad = SLEEP_BAD_RX.test(n), sleepGood = !sleepBad && SLEEP_GOOD_RX.test(n) && /\b(?:ich|hab|habe|i)\b/.test(n);
+  if (sore || sleepBad || sleepGood) out.push({ intent: "readiness", score: 0.975, canon: t("Tagesform eintragen"), build: () => readinessOut(s, { sore, sleepBad, sleepGood }) });
+  const favWanted = FAV_EX_RX.test(n) || (s.ctx.mode !== "studio" && FAV_ANY_RX.test(n) && !/workout|training/.test(n));
+  if (favWanted && !/\b(?:speicher\w*|save)\b/.test(n)) out.push({ intent: "favorites", score: 0.95, canon: t("Mein Programm aus Lieblingsübungen"), build: () => favoritesOut(s) });
+  return out;
+}
+
+function dayPlanOut(s: Sig): Out {
+  const tomorrow = /\b(?:morgen|tomorrow)\b/.test(s.n0 || s.n);
+  return { reply: mk("dayplan", tomorrow
+    ? t("Gern. Ich verteile 3–5 Pausen über deinen nächsten Arbeitstag – in freie Kalenderlücken, ohne Kalender im Raster deiner Arbeitszeit. Eingetragen wird erst nach deinem Ja.")
+    : t("Gern. Ich verteile 3–5 Pausen über deinen Tag – in freie Kalenderlücken, ohne Kalender im Raster deiner Arbeitszeit. Eingetragen wird erst nach deinem Ja."), s, {
+    confidence: 0.97, auto: { label: t("Tagesplan öffnen"), run: "openPanel", payload: { panel: "tagesplan", tomorrow } }, chips: [t("Was soll ich jetzt machen?"), t("Wie war meine Woche?")],
+  }) };
+}
+
+function readinessOut(s: Sig, f: { sore: boolean; sleepBad: boolean; sleepGood: boolean }): Out {
+  const n = s.n0 || s.n;
+  const areas = f.sore ? SORE_AREAS.filter((x) => x.rx.test(n)).map((x) => x.a) : [];
+  const muscles: 1 | 3 | undefined = f.sore ? (SORE_STRONG_RX.test(n) ? 1 : 3) : undefined;
+  const payload: ReadinessPayload = { ...(muscles ? { muscles, sore: areas } : {}), ...(f.sleepBad ? { sleep: 1 } : f.sleepGood ? { sleep: 5 } : {}) };
+  const prev = readinessToday(s.ctx.gym.readiness);
+  const felt = { muscles: muscles ?? prev?.muscles, sleep: payload.sleep ?? prev?.sleep, sore: [...new Set([...(prev?.sore ?? []), ...areas])] };
+  const rec = recoveryOf(s.ctx.gym.sessions, s.now.getTime(), felt);
+  const studio = s.ctx.mode === "studio";
+  const parts: string[] = [];
+  if (f.sore) parts.push(areas.length ? t("Muskelkater – {a}", { a: areas.map(recAreaLabel).join(", ") }) : t("Muskelkater"));
+  if (f.sleepBad) parts.push(t("schlecht geschlafen"));
+  if (f.sleepGood) parts.push(t("gut geschlafen"));
+  const first = t("Notiert für heute: {list}.", { list: parts.join(", ") });
+  let second = "";
+  if (f.sore && !areas.length) second = t("Wo genau? Sag z. B. „in den Beinen“ – dann schont Kineo genau diese Bereiche.");
+  else if (studio && areas.length && !rec.easy) second = t("Die Erholungs-Ampel schont das – heute passt {f}.", { f: t(FOCUS_LABEL[rec.focus]) });
+  else if (studio && rec.easy) second = t("Heute lieber locker oder Mobility.");
+  else if (studio && f.sleepBad) second = t("Heute gibt es weniger Sätze und mehr Reserve – Technik vor Gewicht.");
+  else if (f.sleepBad) second = t("Kurze, aktive Pausen helfen gegen das Tief – lieber öfter kurz als einmal lang.");
+  else if (f.sore) second = t("Lockere Bewegung tut bei Muskelkater meist gut – sanft statt schwer.");
+  const actions: BrainAction[] = studio ? [{ label: t("Erholung ansehen"), run: "openPanel", payload: { panel: "erholung" } }] : [];
+  return { reply: mk("readiness", `${first} ${second}`.trim(), s, {
+    source: "daten", confidence: 0.96, auto: { label: t("Tagesform gespeichert"), run: "readiness", payload }, actions,
+    chips: studio ? [t("Was soll ich heute trainieren?"), t("Was hilft bei Muskelkater?")] : [t("Was hilft bei Muskelkater?"), t("Was soll ich jetzt machen?")],
+  }) };
+}
+
+function favoritesOut(s: Sig): Out {
+  const studio = s.ctx.mode === "studio" || /\b(?:studio|gym|training)\b/.test(s.n0 || s.n);
+  const favs = s.ctx.favorites ?? [];
+  if (studio) {
+    const ids = myProgramIds(favs, (id) => !!gById(id), "G-", 12);
+    if (!ids.length) return { reply: mk("favorites", t("Noch keine Lieblingsübungen im Studio. Tippe bei einer Übung auf „Als Lieblingsübung merken“ – daraus wird „Mein Programm“."), s, {
+      confidence: 0.94, actions: [{ label: t("Übungen ansehen"), run: "navigate", payload: { to: "tr-uebungen" } satisfies NavPayload }], chips: [t("Plane mir ein Workout")] }) };
+    return { reply: mk("favorites", tn(ids.length, "Dein Programm aus {n} Lieblingsübung – als Workout mit Sätzen, Takt und Seiten wie gewohnt.", "Dein Programm aus {n} Lieblingsübungen – als Workout mit Sätzen, Takt und Seiten wie gewohnt."), s, {
+      source: "daten", confidence: 0.95, actions: [{ label: t("Als Workout öffnen"), run: "openPanel", payload: { panel: "studiofavs" } }], chips: [t("Was soll ich heute trainieren?")] }) };
+  }
+  const ids = myProgramIds(favs, (id) => EXERCISES.some((e) => e.id === id), "EX-");
+  if (!ids.length) return { reply: mk("favorites", t("Noch keine Lieblingsübungen. Tippe bei einer Übung auf das Herz – daraus baut Kineo „Mein Programm“."), s, {
+    confidence: 0.94, actions: [{ label: t("Übungen ansehen"), run: "navigate", payload: { to: "uebungen" } satisfies NavPayload }], chips: [t("Plane mir eine Pause")] }) };
+  const routine = buildCustomRoutine(ids, s.ctx.profile.posMode);
+  const m = Math.max(1, Math.round(routine.totalSecs / 60));
+  return { reply: mk("favorites", tn(ids.length, "Dein Programm aus {n} Lieblingsübung – etwa {m} Minuten, mit Seiten, Tempo und Phasen wie gewohnt.", "Dein Programm aus {n} Lieblingsübungen – etwa {m} Minuten, mit Seiten, Tempo und Phasen wie gewohnt.", { m }), s, {
+    source: "daten", confidence: 0.95,
+    actions: [{ label: t("Mein Programm starten"), run: "startPlan", payload: { area: "buero", routine } satisfies StartPlanPayload }, { label: t("Im Baukasten anpassen"), run: "openBuilder", payload: { area: "buero", ids } satisfies OpenBuilderPayload }],
+    chips: [t("Plane meinen Tag"), t("Was soll ich jetzt machen?")] }) };
+}
+
+const DETECTORS = [detFeedback, detRhythm, detTalk, detPlan, detQuick, detRecommend, detMood, detAdjust, detStart, detFollowEx, detExplain, detSituation, detBite, detWellbeing, detEyes, detKnowledge, detNavigate, detSetting, detMode, detUndo, detStats, detMonth, detReview, detRemember, detYesNo];
 
 function classify(s: Sig): Cand[] {
   const safety = detSafety(s);
@@ -2115,6 +2211,11 @@ const scoreOf = (s: Sig) => classify(s)[0];
 const SPLIT = [" und dann ", " danach ", " dann ", " ausserdem ", " und ", " and then ", " then ", " also ", " and "];
 
 function trySplit(raw: string, s: Sig, mk2: (text: string, st: BrainState) => Sig): string[] | null {
+  /* Welle 14: „Muskelkater in Brust und Armen“, „… und schlecht geschlafen“ ist EINE Tagesform-Angabe */
+  if (SORE_RX.test(s.n) || SLEEP_BAD_RX.test(s.n)) {
+    const tail = s.n.split(/ und | and |, /).slice(1);
+    if (tail.length && tail.every((x) => SORE_AREAS.some((a) => a.rx.test(x)) || SORE_RX.test(x) || SLEEP_BAD_RX.test(x) || SLEEP_GOOD_RX.test(x))) return null;
+  }
   const semi = raw.split(/;/).map((x) => x.trim()).filter(Boolean);
   if (semi.length > 1 && semi.every((x) => (scoreOf(mk2(x, s.state))?.score ?? 0) >= 0.6)) return semi.slice(0, 3);
   // Komma: nur bei klar getrennten Anliegen („Danke, tschüss“, „Stimme aus, Untertitel an“), nie bei Angaben zum selben Plan
@@ -2269,6 +2370,7 @@ export const BRAIN_INTENTS = [
   "safety", "plan", "quickstart", "recommend", "mood", "adjust", "start", "explain", "replace", "show", "knowledge", "review", "stats",
   "navigate", "setting", "mode", "undo", "remember", "memory", "help", "greet", "thanks", "bye", "identity", "smalltalk", "cancel", "clarify", "multi", "unknown",
   "checkin", "progeffect", "quiz", "eyes", "feedback",
+  "dayplan", "readiness", "favorites",
 ] as const;
 export type { OpenBuilderPayload, OpenExercisePayload, StartPlanPayload };
 

@@ -56,3 +56,9 @@ export function suggestBreaks(busyIn: Busy[], day: Date, opts: { from: string; t
   }
   return picked.sort((a, b) => a.start - b.start);
 }
+
+/** Welle 14: Eine Pause direkt nach der Mittagspause kommt nicht „aus einem langen Termin“ – sonst passt der Pausen-Inhalt nicht. */
+export function notAfterLunch<T extends Slot>(slots: T[], lunch: Busy | null): T[] {
+  if (!lunch) return slots;
+  return slots.map((sl) => (sl.start >= lunch.end && sl.start - lunch.end <= 5 * MIN ? { ...sl, afterMeetingMin: 0 } : sl));
+}

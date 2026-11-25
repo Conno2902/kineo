@@ -9,7 +9,7 @@ import type React from "react";
 import { toast } from "sonner";
 import {
   Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
-  HeartPulse, AlertTriangle, CalendarClock, ChevronRight, Flag, ListPlus, Plus, Images,
+  HeartPulse, Heart, AlertTriangle, CalendarClock, ChevronRight, Flag, ListPlus, Plus, Images,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,7 +20,7 @@ import { FocusPlayer } from "@/components/training/focus-player";
 import { ACTIVE_KEY, gName, itemDetail, itemEx, itemLabel, mmss, readActive, say, vibrate, type Active } from "@/components/training/training-shared";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { useBackClose } from "@/lib/back-close";
-import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, type Level3 } from "@/lib/gym-plan";
+import { readGymEvents, writeGymEvents, adjustWorkout, blockPhase, intensityFor, readinessEffect, readinessToday, refreshWorkout, todayKey, withReadiness, type Level3 } from "@/lib/gym-plan";
 import { BlockPanel, SavedPanel, SavedWorkouts } from "@/components/training/plan-panels";
 import { GymDraftBar, GymDraftSheet } from "@/components/training/gym-draft";
 import { MAX_DRAFT, useGymDraft } from "@/lib/gym-draft";
@@ -48,7 +48,9 @@ import { sigCaption, sigStudio } from "@/lib/signature";
 import { HoloCard } from "@/components/holo-card";
 import { volumeLike } from "@/lib/volume-fun";
 import { RecoveryStrip, RecoverySheet } from "@/components/training/recovery-ampel";
-import { areaPhrase, focusConflict, useRecovery } from "@/lib/recovery";
+import { areaPhrase, feltOf, focusConflict, useRecovery } from "@/lib/recovery";
+import { FeltDetail } from "@/components/training/felt-detail";
+import { myProgramIds } from "@/lib/favorites";
 import { openMonthStory } from "@/lib/month-recap";
 import type { Tag } from "@/data/movelet";
 import { GEQUIP_LABEL, MUSCLE_LABEL, gById, sideMode, type GEquip, type GymEx, type Muscle } from "@/data/gym";
@@ -128,8 +130,10 @@ function SyncChip({ s }: { s: SyncInfo }) {
   );
 }
 
-export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, sync }: {
+export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calendarOn = false, onCalendarEnable, sub: subProp, onSub, sync, favorites = [], onToggleFav }: {
   sync?: SyncInfo;
+  /** Welle 14: Lieblingsübungen (Herz) – gemeinsame Liste mit dem Büro (Studio-Ids „G-…“) */
+  favorites?: string[]; onToggleFav?: (id: string) => void;
   /** Gesteuert von der Hauptnavigation (Modus „Studio“); ohne Angabe eigene Unterleiste */
   sub?: TrainSub; onSub?: (s: TrainSub) => void;
   calendarOn?: boolean; onCalendarEnable?: (v: boolean) => void;
@@ -140,9 +144,12 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   setStrengthBaseline(gym.tests);
   const setPrefs = (p: Partial<GymPrefs>) => setGym((g) => ({ ...g, prefs: { ...g.prefs, ...p } }));
   const restricted = !!gym.health?.flags && !gym.health?.cleared;
-  const sugg = useMemo(() => suggestFocus(gym.sessions), [gym.sessions]);
+  const sugg0 = useMemo(() => suggestFocus(gym.sessions), [gym.sessions]);
   /* Erholungs-Ampel: je Muskel frisch / fast erholt / erholt sich – Grundlage für Vorschlag und Hinweis zum Plan */
-  const rec = useRecovery(gym.sessions);
+  /* Welle 14: Tagesform (Muskelkater wo, Schlaf) fließt in die Erholungs-Ampel */
+  const rec = useRecovery(gym.sessions, feltOf(readinessToday(gym.readiness)));
+  /* Muskelkater angegeben: Schwerpunkt und Begründung kommen aus der Erholungs-Ampel (schont die genannten Bereiche) */
+  const sugg = rec.felt?.sore.length && !rec.easy ? { ...sugg0, focus: rec.focus, reason: rec.reason } : sugg0;
   const [recOpen, setRecOpen] = useState(false);
   const [active, setActive] = useState<Active | null>(readActive);
   const [preview, setPreview] = useState<Workout | null>(null);
@@ -295,6 +302,10 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     if (ex.contra.some((c) => exclusions.includes(c))) return t("Passt nicht zu deinen Gesundheitsangaben");
     return null;
   };
+  /* Welle 14: „Mein Programm“ – Lieblingsübungen als eigenes Workout (in den Korb, dann wie gewohnt ansehen/starten) */
+  const favIds = myProgramIds(favorites, (id) => { const g = gById(id); return !!g && !draftWarn(g); }, "G-", MAX_DRAFT);
+  const openFavs = () => { if (!favIds.length) return; setDraft((d) => ({ ...d, ids: favIds })); setDraftOpen(true); };
+  const openFavsRef = useRef(openFavs); openFavsRef.current = openFavs;
   const draftAction = (ex: GymEx) => {
     const k = draft.ids.indexOf(ex.id);
     const w = draftWarn(ex);
@@ -304,6 +315,10 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <Button className="h-11 rounded-xl" variant={k >= 0 ? "outline" : "default"} onClick={() => toggleDraft(ex.id)} aria-pressed={k >= 0}>
             {k >= 0 ? <><Check aria-hidden="true" />{t("Im Workout (Nr. {n})", { n: k + 1 })}</> : <><Plus aria-hidden="true" />{t("Zum Workout")}{draft.ids.length > 0 ? ` (${draft.ids.length})` : ""}</>}
           </Button>
+          {onToggleFav && (() => { const fav = favorites.includes(ex.id); return (
+            <Button variant="outline" className={cn("h-11 rounded-xl", fav && "border-[var(--mv-accent2)] text-[var(--mv-accent2)]")} aria-pressed={fav} onClick={() => onToggleFav(ex.id)}>
+              <Heart className={cn(fav && "fill-current")} aria-hidden="true" />{fav ? t("Lieblingsübung") : t("Als Lieblingsübung merken")}
+            </Button>); })()}
           {draft.ids.length > 0 && <Button variant="ghost" className="h-11 rounded-xl" onClick={() => setDraftOpen(true)}>{t("Eigenes Workout bearbeiten")}</Button>}
         </div>
         {w && <p className="flex items-center justify-center gap-1.5 text-xs text-warn sm:justify-start"><AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />{w}</p>}
@@ -312,7 +327,14 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   };
   // „Frag Kineo“: geplantes Workout starten bzw. Baukasten öffnen (auch wenn die Anfrage vor dem Laden dieses Bereichs kam)
   useEffect(() => {
-    const h = () => { const r = takeStudioRequest(); if (!r) return; if (r.kind === "builder") setBuilder(0); else if (r.kind === "today") { if (!needHealth()) start(buildToday()); } else if (!needHealth()) start(r.workout); };
+    const h = () => {
+      const r = takeStudioRequest(); if (!r) return;
+      if (r.kind === "builder") setBuilder(0);
+      else if (r.kind === "favs") { setSub("uebungen"); setSuCh("bibliothek"); openFavsRef.current(); }
+      else if (r.kind === "recovery") { setSub("start"); setRecOpen(true); }
+      else if (r.kind === "today") { if (!needHealth()) start(buildToday()); }
+      else if (!needHealth()) start(r.workout);
+    };
     h();
     window.addEventListener("kineo:assistant-studio", h);
     return () => window.removeEventListener("kineo:assistant-studio", h);
@@ -321,7 +343,12 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
     setGym((g) => ({ ...g, saved: [...(g.saved ?? []).filter((x) => x.name !== w.title), { id: `S-${Date.now().toString(36)}`, name: w.title, at: new Date().toISOString(), w }].slice(-12) }));
     toast.success(t("Als Favorit gespeichert"));
   };
-  const setFeel = (lv: Level3) => setGym((g) => ({ ...g, readiness: { day: todayKey(), sleep: lv, muscles: lv, mind: lv, energy: lv } }));
+  /* Schnellwahl setzt alle vier Werte; angegebener Muskelkater (wo) bleibt, solange die Muskeln nicht „frisch“ sind */
+  const setFeel = (lv: Level3) => setGym((g) => {
+    const prev = readinessToday(g.readiness);
+    const sore = lv < 5 && prev?.sore?.length ? { sore: prev.sore } : {};
+    return withReadiness(g, { day: todayKey(), sleep: lv, muscles: lv, mind: lv, energy: lv, ...sore });
+  });
   /** Heute dran: nächste Einheit aus dem Wochenplan des Coaches, sonst die Empfehlung aus deinen Einstellungen. */
   const nextSlot = coachRes.next;
   const buildToday = () => (nextSlot ? (() => { const g = safeGoal(nextSlot.goal); return build({ goal: g, focus: nextSlot.focus, variant: g === nextSlot.goal ? nextSlot.variant : undefined, minutes: nextSlot.minutes }); })() : build());
@@ -396,7 +423,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                 <Ring done={coachRes.done} total={coachRes.target} />
               </button>
             </div>
-            {gym.sessions.length > 0 && <RecoveryStrip rec={rec} onOpen={() => setRecOpen(true)} className="mt-3" />}
+            {(gym.sessions.length > 0 || !!rec.felt) && <RecoveryStrip rec={rec} onOpen={() => setRecOpen(true)} className="mt-3" />}
             {conflict && nextSlot && (
               <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--mv-rec-low)]/50 bg-[var(--mv-rec-low)]/10 px-3 py-2 text-xs leading-snug" role="note">
                 <span className="min-w-0 flex-1">{t("{a} – für „{p}“ heute lieber {f}?", { a: areaPhrase(conflict.area, "muede"), p: nextSlot.label, f: t(FOCUS_LABEL[rec.focus]) })}</span>
@@ -415,6 +442,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
                   </button>
                 ))}
               </div>
+              <FeltDetail value={ready} onChange={(r) => setGym((g) => withReadiness(g, r))} />
+              {readyEff && readyEff.level !== "gut" && <p className="mt-1.5 text-xs text-foreground/80" aria-live="polite">{readyEff.text}</p>}
             </div>
             <div className="mt-4 flex gap-2">
               <Button className="mv-cta h-14 flex-1 rounded-2xl text-lg" onClick={() => { if (!needHealth()) start(buildToday()); }}>
@@ -524,6 +553,14 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           <ChapterTabs name="su" label={t("Kapitel in Übungen")} value={suCh} onChange={setSuCh} className="static"
             items={[{ id: "bibliothek", label: t("Bibliothek"), icon: Dumbbell }, { id: "muskeln", label: t("Muskeln"), icon: PersonStanding }]} />
           {suCh === "bibliothek" && <ChapterPanel key="bibliothek" name="su" label={t("Bibliothek")}>
+            {favIds.length >= 2 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-[var(--mv-accent2)]/8 px-3 py-2.5" data-tour="tr-mine">
+                <Heart className="size-4 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-hidden="true" />
+                <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">{t("Mein Programm")}</span> · {tn(favIds.length, "{n} Lieblingsübung", "{n} Lieblingsübungen")}</p>
+                <Button className="h-10 rounded-xl" onClick={openFavs}><Play aria-hidden="true" />{t("Als Workout öffnen")}</Button>
+              </div>
+            )}
+            {favIds.length === 1 && <p className="mb-3 flex items-center gap-2 text-xs text-foreground/75"><Heart className="size-3.5 text-[var(--mv-accent2)]" aria-hidden="true" />{t("Noch eine Lieblingsübung mit dem Herz merken – dann entsteht daraus „Mein Programm“.")}</p>}
             <div data-tour="tr-library"><GymLibrary equipment={prefs.equipment} draft={draft.ids} onToggleDraft={toggleDraft} renderAction={draftAction} /></div>
           </ChapterPanel>}
           {suCh === "muskeln" && <ChapterPanel key="muskeln" name="su" label={t("Muskeln")}>

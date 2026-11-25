@@ -107,7 +107,8 @@ const ProgramStory = lazy(() => retryImport(() => import("@/components/program-s
 const preloadHeavy = () => { void import("@/components/mannequin/mannequin-3d").catch(() => undefined); void import("@/components/training/training-tab").catch(() => undefined); void import("@/components/training/studio-settings").catch(() => undefined); };
 const StageFallback = () => <div className="absolute inset-0 grid place-items-center" aria-hidden="true"><span className="size-10 animate-spin rounded-full border-2 border-white/15 border-t-primary" /></div>;
 import { TrainingStatus } from "@/components/training/training-status";
-import { afterGymBreak, gymWeek, nextGymEvent } from "@/lib/gym-plan";
+import { afterGymBreak, gymWeek, nextGymEvent, readinessToday, todayKey, withReadiness } from "@/lib/gym-plan";
+import type { ReadinessPayload } from "@/lib/assistant-brain";
 import { weekPlan } from "@/lib/week-plan";
 import { TARGET as STUDIO_TARGET } from "@/lib/gym-coach";
 import { WeekBoard } from "@/components/week-board";
@@ -128,12 +129,16 @@ import { LegalDialog, markWebWelcomed, OwnerGuard, SYNC_AFTER_LOGIN, WebCareBann
 import { applySettings, lastBackup, parseBackup, saveBackup, storageProtected } from "@/lib/web-care";
 import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
 import { WeekStory } from "@/components/week-story";
+import { WeekCompare } from "@/components/week-compare";
+import { DayPlanSheet } from "@/components/day-plan-sheet";
+import { weekReview } from "@/lib/week-review";
+import { myProgramIds, toggleFavIn } from "@/lib/favorites";
 import { DayLine, type DayPlanItem } from "@/components/day-line";
 import { MonthTeaser } from "@/components/month-teaser";
 import { markMonthSeen, openMonthStory, teaserMonth } from "@/lib/month-recap";
 import { APP_URL } from "@/lib/brand";
-import { suggestBreaks } from "@/lib/slots";
-import { dayKey, effectiveSlots, readLen, readMode, readOwn } from "@/lib/own-slots";
+import { notAfterLunch, suggestBreaks } from "@/lib/slots";
+import { dayKey, effectiveSlots, readLen, readMode, readOwn, writeMode, writeOwn } from "@/lib/own-slots";
 import { activityGrid, goalWeekStreak, milestones, weekStart, workdayStreak } from "@/lib/achievements";
 import { Eyebrow, Panel, RingTimer, Segmented, Stat, Toggle, ToggleGroupField } from "@/components/movelet-ui";
 import { cn } from "@/lib/utils";
@@ -607,9 +612,10 @@ function haptic(p: number | number[]) {
 const BUERO_PUSH = ["Noch zehn Sekunden – schön dranbleiben.", "Zehn Sekunden noch, ruhig weiteratmen.", "Fast geschafft – noch zehn Sekunden.", "Gleich vorbei. Spür, wie es locker wird."];
 
 function Player({
-  routine, input, posMode, onFinish, onBlock,
+  routine, input, posMode, onFinish, onBlock, favorites, onFav,
 }: {
   routine: Routine; input: GenInput; posMode: PosMode;
+  /** Welle 14: Herz für die aktuelle Übung */ favorites?: string[]; onFav?: (id: string) => void;
   onFinish: (r: Routine, completed: boolean, complaint?: { symptom: Symptom; ex: Exercise }) => void;
   onBlock: (id: string) => void;
 }) {
@@ -1092,9 +1098,14 @@ function Player({
               <Button variant="outline" size="icon-lg" className="size-12 rounded-full" onClick={() => goto(idx + 1)} aria-label={tr("Überspringen")} aria-keyshortcuts="ArrowRight"><SkipForward aria-hidden="true" /></Button>
             </div>
             <div className="hidden md:block">{intensity(false)}</div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={cn("grid gap-2", onFav ? "grid-cols-[1fr_1fr_auto]" : "grid-cols-2")}>
               <Button variant="outline" className="h-11" onClick={() => replace(false)} aria-keyshortcuts="T"><Shuffle aria-hidden="true" />{tr("Tauschen")}</Button>
               <Button variant="outline" onClick={openFb} aria-keyshortcuts="F" className="h-11"><MessageSquarePlus aria-hidden="true" />{tr("Rückmeldung")}</Button>
+              {onFav && (() => { const fav = !!favorites?.includes(item.ex.id); return (
+                <Button variant="outline" size="icon" className={cn("size-11", fav && "border-[var(--mv-accent2)] text-[var(--mv-accent2)]")} aria-pressed={fav} onClick={() => onFav(item.ex.id)}
+                  aria-label={fav ? tr("{name}: Lieblingsübung – entfernen", { name: exName(item.ex) }) : tr("{name} als Lieblingsübung merken", { name: exName(item.ex) })} title={fav ? tr("Lieblingsübung") : tr("Als Lieblingsübung merken")}>
+                  <Heart className={cn(fav && "fill-current")} aria-hidden="true" />
+                </Button>); })()}
             </div>
             <div className="mv-bp-opt mv-bp-opt-m grid grid-cols-[1fr_auto] items-end gap-2">
               <Segmented label={tr("Tempo der Animation")} hideLabel value={speed} onChange={setSpeed} options={[{ value: 1, label: "1×" }, { value: 0.75, label: "0,75×" }, { value: 0.5, label: "0,5×" }]} />
@@ -1367,10 +1378,11 @@ function sourcesFor(ex: Exercise): string[] {
   return [...new Set(out)];
 }
 
-function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel, favorites, onToggleFav, builder, draft, savedCount, onStartDraft, onAdd, onRemove }: {
+function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel, favorites, onToggleFav, builder, draft, savedCount, onStartDraft, onAdd, onRemove, onStartFavs, onDraftFavs }: {
   input: GenInput; posMode: PosMode; onUnblock: (id: string) => void; initialRegion?: Region | "alle"; initialSel?: string;
   favorites: string[]; onToggleFav: (id: string) => void; builder: ReactNode; draft: string[]; savedCount: number; onStartDraft: () => void; onAdd: (id: string) => void;
   /** Plus im Bild: Übung aus der eigenen Pause nehmen (alle Vorkommen) */ onRemove: (id: string) => void;
+  /** Welle 14: „Mein Programm“ aus Lieblingsübungen starten bzw. im Baukasten anpassen */ onStartFavs?: (ids: string[]) => void; onDraftFavs?: (ids: string[]) => void;
 }) {
   /* Gleiches Muster wie die Studio-Bibliothek: Suche + eine wischbare Zeile Körperbereiche + Filter-Blatt,
      Karten mit Bild (12 auf einmal), Details als großes Fenster. Eigene Pause wie ein Korb unten am Rand. */
@@ -1412,12 +1424,27 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
   const draftSecs = draft.length ? buildCustomRoutine(draft, posMode).totalSecs : 0;
   const pill = (on: boolean) => cn("mv-press mv-hit flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
     on ? "border-primary bg-primary/15 text-foreground" : "border-line bg-sunken text-foreground/85 hover:border-primary/50");
+  /* Welle 14: Lieblingsübungen als eigenes Programm (die zuletzt gemerkten zuerst, höchstens 8) */
+  /* Nur was sicher passt (Hilfsmittel, Ausschlüsse, Position) – Tagesenergie und Stufe blenden eigene Lieblingsübungen nicht aus */
+  const favEx = myProgramIds(favorites, (id) => { const e = EXERCISES.find((x) => x.id === id); const why = e ? hardExclusion(e, input) : "fehlt"; return !why || why === "Intensität" || why === "Schwierigkeit"; }, "EX-");
+  const favMin = favEx.length ? Math.max(1, Math.round(buildCustomRoutine(favEx, posMode).totalSecs / 60)) : 0;
   return (
     <section aria-labelledby="lib-h" className="mx-auto max-w-6xl space-y-3">
       <div>
         <h1 id="lib-h" className="mv-page-title">{tr("Übungen")}</h1>
         <p className="mt-1 text-sm text-foreground/75">{tr("{n} Bewegungen fürs Büro – mit Anleitung, Atmung und typischen Fehlern.", { n: EXERCISES.length })}</p>
       </div>
+      {favEx.length >= 2 && onStartFavs && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-[var(--mv-accent2)]/8 px-3 py-2.5" data-tour="lib-mine">
+          <Heart className="size-4 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">{tr("Mein Programm")}</span> · {tn(favEx.length, "{n} Lieblingsübung", "{n} Lieblingsübungen")} · {tr("~{m} Min", { m: favMin })}</p>
+          <div className="flex gap-2">
+            {onDraftFavs && <Button variant="outline" className="h-10 rounded-xl" onClick={() => { onDraftFavs(favEx); setBuilderOpen(true); }}>{tr("Anpassen")}</Button>}
+            <Button className="h-10 rounded-xl" onClick={() => onStartFavs(favEx)}><Play aria-hidden="true" />{tr("Starten")}</Button>
+          </div>
+        </div>
+      )}
+      {favEx.length === 1 && <p className="flex items-center gap-2 text-xs text-foreground/75"><Heart className="size-3.5 text-[var(--mv-accent2)]" aria-hidden="true" />{tr("Noch eine Lieblingsübung mit dem Herz merken – dann entsteht daraus „Mein Programm“.")}</p>}
       {/* Werkzeugleiste bleibt beim Scrollen oben */}
       <div className="mv-lib-bar sticky top-0 z-20 -mx-4 space-y-2 border-b border-line/60 bg-background/85 px-4 py-2.5 backdrop-blur-xl md:mx-0 md:rounded-2xl md:border">
         <div className="flex gap-2">
@@ -1847,6 +1874,8 @@ export function HomePage() {
   const openKb = (tab: "sammlung" | "quiz" = "sammlung") => { setKbTab(tab); setKbOpen(true); };
   const checkins = useCheckins();
   const [ciOpen, setCiOpen] = useState<{ context: CheckinContext; progId?: string; then?: ProgramRun } | null>(null);
+  /** Welle 14: „Plane meinen Tag“ */
+  const [dayPlanOpen, setDayPlanOpen] = useState<false | "heute" | "morgen">(false);
   const [progStory, setProgStory] = useState<ProgramRun | null>(null);
   const [pendingStory, setPendingStory] = useState<ProgramRun | null>(null);
   const [monthSeenV, setMonthSeenV] = useState(0);
@@ -1955,8 +1984,9 @@ export function HomePage() {
     if (!calOn || !store.workdays.includes(todayNoon.getDay())) return [];
     void ownVersion;
     const at = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); const d = new Date(todayNoon); d.setHours(h, m, 0, 0); return d.getTime(); };
-    const busy = store.lunch.on ? [...calToday.busy, { start: at(store.lunch.from), end: at(store.lunch.to) }] : calToday.busy;
-    const auto = suggestBreaks(busy, todayNoon, { from: store.reminders.from, to: store.reminders.to, max: store.reminders.max, now: minuteTick - 4 * 60_000, len: readLen() });
+    const lunchB = store.lunch.on ? { start: at(store.lunch.from), end: at(store.lunch.to) } : null;
+    const busy = lunchB ? [...calToday.busy, lunchB] : calToday.busy;
+    const auto = notAfterLunch(suggestBreaks(busy, todayNoon, { from: store.reminders.from, to: store.reminders.to, max: store.reminders.max, now: minuteTick - 4 * 60_000, len: readLen() }), lunchB);
     return effectiveSlots(auto, readOwn()[dayKey(todayNoon)] ?? [], readMode()).filter((sl) => sl.end > minuteTick - 4 * 60_000);
   }, [calOn, calToday.busy, todayNoon, store.reminders.from, store.reminders.to, store.reminders.max, store.workdays, store.lunch, minuteTick, ownVersion]);
   /* Bereichswechsel: Navigation reagiert sofort (navTab), der Inhalt folgt als Übergang (tab).
@@ -2378,6 +2408,35 @@ export function HomePage() {
     window.setTimeout(() => { if (fresh) setProgStory(run); else setCiOpen({ context: "end", progId: run.id, then: run }); }, 500);
   }, [pendingStory, view.kind, checkins]);
 
+  /* Welle 14: Woche gegen Vorwoche (Befindens-Radar mit fünf Achsen und einem erklärenden Satz) */
+  /* bewusst ohne Zwischenspeicher: wenige Hundert Einträge, und der Satz folgt so sofort der gewählten Sprache */
+  const review = weekReview({ history: store.history, checkins, gym: store.gym?.sessions ?? [], form: store.gym?.formLog ?? [], regionsOf: (id) => byId(id)?.regions ?? [] });
+  /** Welle 14: Tagesplan ohne Outlook übernehmen – mit Kalender als eigene Pausen des Tages, ohne Kalender als Erinnerungszeiten */
+  const keepDayPlan = (day: Date, slots: { start: number; end: number }[]) => {
+    const hhmm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    if (calOn) {
+      const own = readOwn();
+      own[dayKey(day)] = slots.map((sl) => ({ start: sl.start, len: Math.max(2, Math.round((sl.end - sl.start) / 60_000)) }));
+      writeOwn(own); if (readMode() === "auto") writeMode("beides");
+      setOwnVersion((v) => v + 1);
+      toast.success(tn(slots.length, "{n} Pause in Kineo geplant – Kineo erinnert dich.", "{n} Pausen in Kineo geplant – Kineo erinnert dich."));
+    } else {
+      setStore((s) => ({ ...s, reminders: { ...s.reminders, on: true, mode: "zeiten", times: slots.map((sl) => hhmm(sl.start)), max: Math.max(s.reminders.max, slots.length) } }));
+      toast.success(tr("Erinnerungen um {list} – an jedem Arbeitstag.", { list: slots.map((sl) => hhmm(sl.start)).join(", ") }));
+    }
+  };
+  /** Welle 14: Herz an jeder Übung (Büro und Studio) – eine Liste, Geräte-Sync wie bisher */
+  const toggleFav = (id: string) => {
+    const on = !store.favorites.includes(id);
+    setStore((s) => ({ ...s, favorites: toggleFavIn(s.favorites, id) }));
+    toast(on ? tr("Als Lieblingsübung gemerkt – sie kommt in „Mein Programm“.") : tr("Aus den Lieblingsübungen genommen"), { duration: 1800 });
+  };
+  const runReviewCta = () => {
+    const c = review.cta;
+    if (!c || c.kind === "befinden") { setCiOpen({ context: "week" }); return; }
+    if (c.kind === "region") { setMinutes(c.minutes); setFocus(c.region); } else { setMinutes(2); setFocus("ganzkoerper"); }
+    setView({ kind: "player" });
+  };
   if (!store.onboarded) {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="mv-grid flex-1 outline-none">
@@ -2394,7 +2453,7 @@ export function HomePage() {
     return (
       <div id="arbeitsbereich" tabIndex={-1} className="outline-none">
         {companion.portal}
-        <Player routine={view.custom ?? routine} input={input} posMode={posMode}
+        <Player routine={view.custom ?? routine} input={input} posMode={posMode} favorites={store.favorites} onFav={toggleFav}
           onBlock={(id) => setStore((s) => ({ ...s, blocked: s.blocked.includes(id) ? s.blocked : [...s.blocked, id] }))}
           onFinish={(r, completed, complaint) => {
             const pid = view.programId;
@@ -2552,6 +2611,8 @@ export function HomePage() {
     ...(storyData.missing.length ? [tr("Nächste Woche drin: {list}", { list: storyData.missing.join(", ") })] : []),
     tn(storyData.streak, "{n} Arbeitstag in Folge", "{n} Arbeitstage in Folge"),
     ...(storyData.gym.count ? [tr("Training: {n} Workouts, {m} Minuten, {s} Arbeitssätze", { n: storyData.gym.count, m: storyData.gym.minutes, s: storyData.gym.sets })] : []),
+    /* Welle 14: Woche gegen Vorwoche in einem Satz */
+    review.sentence,
   ];
   const sendStoryMail = async () => {
     const to = me.data?.mail;
@@ -2668,6 +2729,17 @@ export function HomePage() {
       if (ids.length) setStore((st) => ({ ...st, blocked: p.unblock || p.forget ? st.blocked.filter((x) => !ids.includes(x)) : [...new Set([...st.blocked, ...ids])] }));
       return;
     }
+    if (a.run === "readiness") {
+      /* Welle 14: Tagesform aus dem Gespräch – nur die genannten Teile ändern, Muskelkater-Bereiche ergänzen */
+      const rp = a.payload as ReadinessPayload;
+      setStore((s) => {
+        const g = { ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } };
+        const cur = readinessToday(g.readiness) ?? { day: todayKey(), sleep: 3 as const, muscles: 5 as const, mind: 3 as const, energy: 3 as const };
+        const sore = rp.muscles && rp.muscles < 5 ? [...new Set([...(cur.sore ?? []), ...(rp.sore ?? [])])] : cur.sore;
+        return { ...s, gym: withReadiness(g, { ...cur, day: todayKey(), ...(rp.sleep ? { sleep: rp.sleep } : {}), ...(rp.muscles ? { muscles: rp.muscles } : {}), ...(sore ? { sore } : {}) }) };
+      });
+      return;
+    }
     setAssistOpen(false);
     if ((a.run === "startPlan" || a.run === "startLast") && p.routine) setView({ kind: "player", custom: p.routine });
     else if ((a.run === "startPlan" || a.run === "startLast") && p.workout) { go("tr-start"); requestStudio({ kind: "workout", workout: p.workout }); }
@@ -2679,6 +2751,9 @@ export function HomePage() {
     else if (a.run === "openPanel" && p.panel === "quiz") openKb("quiz");
     else if (a.run === "openPanel" && p.panel === "feedback") { const fp = a.payload as { text?: string }; openFeedback({ text: fp?.text || undefined, cat: fp?.text ? guessCategory(fp.text) : undefined, context: { screen: "Frag Kineo" } }); }
     else if (a.run === "openPanel" && p.panel === "befinden") setCiOpen({ context: "week", progId: store.activeProgram?.id });
+    else if (a.run === "openPanel" && p.panel === "tagesplan") { setDayPlanOpen((a.payload as { tomorrow?: boolean })?.tomorrow ? "morgen" : "heute"); }
+    else if (a.run === "openPanel" && p.panel === "erholung") { go("tr-start"); requestStudio({ kind: "recovery" }); }
+    else if (a.run === "openPanel" && p.panel === "studiofavs") { go("tr-uebungen"); requestStudio({ kind: "favs" }); }
     else if (a.run === "openPanel" && p.panel === "programmstory") { const run = (store.programRuns ?? []).slice(-1)[0]; if (run) setProgStory(run); else { go("fortschritt"); openChapter("fs", "erfolge"); } }
     else if (a.run === "openPanel" && p.panel === "programme") {
       if (mode === "studio") switchMode("buero");
@@ -2698,6 +2773,7 @@ export function HomePage() {
     { id: "month-story", group: tr("Aktionen"), label: tr("Monatsrückblick ansehen"), icon: <Images className="size-4" />, run: () => openMonthStory() },
     { id: "wissensbox", group: tr("Aktionen"), label: tr("Wissensbox öffnen"), icon: <Lightbulb className="size-4" />, run: () => openKb() },
     { id: "quiz", group: tr("Aktionen"), label: tr("Quiz „Stimmt das?“ starten"), keywords: "quiz wissen test stimmt", icon: <Sparkles className="size-4" />, run: () => openKb("quiz") },
+    { id: "tagesplan", group: tr("Aktionen"), label: tr("Plane meinen Tag"), keywords: "tag planen tagesplan kalender pausen verteilen day plan schedule", icon: <CalendarClock className="size-4" />, run: () => setDayPlanOpen("heute") },
     { id: "feedback", group: tr("Aktionen"), label: tr("Rückmeldung geben"), keywords: "feedback rückmeldung fehler bild seite idee problem beschwerde", icon: <MessageSquarePlus className="size-4" />, run: () => openFeedback() },
     { id: "feedback-mine", group: tr("Aktionen"), label: tr("Meine Rückmeldungen ansehen"), keywords: "feedback status umgesetzt", icon: <MessageSquarePlus className="size-4" />, run: () => { setProfOpen((o) => (o.includes("prof-feedback") ? o : [...o, "prof-feedback"])); go("profil"); } },
     { id: "befinden", group: tr("Aktionen"), label: tr("Befinden eintragen (10 Sekunden)"), keywords: "befinden check-in checkin nacken ruecken augen energie wellbeing", icon: <Activity className="size-4" />, run: () => setCiOpen({ context: "week", progId: store.activeProgram?.id }) },
@@ -2750,6 +2826,8 @@ export function HomePage() {
         active={activeProg && activeProg.id === progSheet ? { week: programWeek(store.activeProgram!) } : null}
         replaces={activeProg && activeProg.id !== progSheet ? activeProg.title : null} onStart={startProgram} />
       <KnowledgeBox open={kbOpen} onOpenChange={setKbOpen} tab={kbTab} />
+      <DayPlanSheet open={!!dayPlanOpen} tomorrow={dayPlanOpen === "morgen"} onOpenChange={(v) => setDayPlanOpen(v ? "heute" : false)} calOn={calOn} web={IS_WEB} from={store.reminders.from} to={store.reminders.to} lunch={store.lunch}
+        workdays={store.workdays} defaultCount={Math.min(5, Math.max(3, store.reminders.max))} len={readLen()} planBreak={planBreak} onConnect={() => setCalOn(true)} onKeep={keepDayPlan} />
       <CheckinSheet open={!!ciOpen} list={checkins} context={ciOpen?.context} progId={ciOpen?.progId ?? store.activeProgram?.id}
         progTitle={(() => { const id = ciOpen?.progId ?? store.activeProgram?.id; const pg = id ? PROGRAMS.find((x) => x.id === id) : undefined; return pg ? tr(pg.title) : undefined; })()}
         onOpenChange={(v) => { if (!v) { const then = ciOpen?.then; setCiOpen(null); if (then) window.setTimeout(() => setProgStory(then), 350); } }} />
@@ -3278,7 +3356,8 @@ export function HomePage() {
 
         {seen.includes("uebungen") && <KeepAlive mode={tab === "uebungen" ? "visible" : "hidden"}><Library key={`${libRegion}-${libSel}-${libNonce}`} initialRegion={libRegion} initialSel={libSel} input={input}
           draft={draft} savedCount={store.customRoutines.length} onStartDraft={() => { if (draft.length) setView({ kind: "player", custom: buildCustomRoutine(draft, posMode) }); }}
-          favorites={store.favorites} onToggleFav={(id) => setStore((s) => ({ ...s, favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id] }))}
+          favorites={store.favorites} onToggleFav={toggleFav}
+          onStartFavs={(ids) => setView({ kind: "player", custom: buildCustomRoutine(ids, posMode) })} onDraftFavs={(ids) => setDraft(ids)}
           onAdd={(id) => { setDraft((d) => [...d, id]); toast(tr("Zur Pause hinzugefügt"), { duration: 1600 }); }}
           onRemove={(id) => { setDraft((d) => d.filter((x) => x !== id)); toast(tr("Aus der Pause genommen"), { duration: 1600 }); }}
           builder={<RoutineBuilder draft={draft} setDraft={setDraft} saved={store.customRoutines} posMode={posMode}
@@ -3290,7 +3369,10 @@ export function HomePage() {
         {seen.includes("planen") && (
           <KeepAlive mode={tab === "planen" ? "visible" : "hidden"}>
           <section aria-labelledby="pl-h" className="mx-auto max-w-5xl space-y-5">
-            <h1 id="pl-h" className="mv-page-title">{tr("Planen")}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 id="pl-h" className="mv-page-title">{tr("Planen")}</h1>
+              <Button className="mv-cta h-11 rounded-xl" onClick={() => setDayPlanOpen("heute")} data-tour="pl-day"><span className="mv-shine" aria-hidden="true" /><CalendarClock aria-hidden="true" />{tr("Plane meinen Tag")}</Button>
+            </div>
             {/* Vier Kapitel statt einer langen Seite: Tageslinie · Wochenplaner · Erinnerungen · Wege zu dir */}
             <ChapterTabs name="bp" label={tr("Kapitel in Planen")} value={bpCh} onChange={setBpCh}
               items={[{ id: "heute", label: tr("Heute"), icon: Clock }, { id: "woche", label: tr("Woche"), icon: CalendarDays }, { id: "erinnern", label: tr("Erinnern"), icon: BellRing }, { id: "wege", label: tr("Wege"), icon: Send }]} />
@@ -3455,7 +3537,7 @@ export function HomePage() {
                 <Button variant="outline" className="h-11 px-3" onClick={() => openMonthStory()} data-tour="fs-month"><Images aria-hidden="true" />{tr("Monatsrückblick")}</Button>
               </div>
             </div>
-            <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={storyData} onSendTeams={() => void sendStoryToTeams()} onSendMail={() => void sendStoryMail()} onShare={canShare ? shareStory : undefined} sending={storySending} />
+            <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={{ ...storyData, review: { now: review.cur.vals, prev: review.prev.vals, sentence: review.sentence } }} onSendTeams={() => void sendStoryToTeams()} onSendMail={() => void sendStoryMail()} onShare={canShare ? shareStory : undefined} sending={storySending} />
             <ChapterTabs name="fs" label={tr("Kapitel im Fortschritt")} value={fsCh} onChange={setFsCh}
               items={[{ id: "woche", label: tr("Woche"), icon: CalendarDays }, { id: "jahr", label: tr("Jahr"), icon: Mountain }, { id: "erfolge", label: tr("Erfolge"), icon: Award }, { id: "verlauf", label: tr("Verlauf"), icon: History }]} />
             {fsCh === "woche" && (
@@ -3470,6 +3552,8 @@ export function HomePage() {
                 </div>
                 {insight.cta && <Button className="mv-cta" onClick={insight.cta.run}><span className="mv-shine" aria-hidden="true" /><Play aria-hidden="true" />{insight.cta.label}</Button>}
               </div>
+              {/* Welle 14: Woche gegen Vorwoche – Satz sofort, Radar auf Wunsch */}
+              <WeekCompare review={review} onCta={runReviewCta} />
             </Panel>
             <CheckinPanel list={checkins} onOpen={() => setCiOpen({ context: "week" })}
               program={activeProg && store.activeProgram ? { start: store.activeProgram.start, title: tr(activeProg.title) } : null} />
@@ -3681,7 +3765,7 @@ export function HomePage() {
             setGym={(fn) => setStore((s) => ({ ...s, gym: fn({ ...GYM_DEFAULT, ...s.gym, prefs: { ...GYM_DEFAULT.prefs, ...s.gym?.prefs } }) }))}
             exclusions={store.profile.exclusions} experience={store.profile.experience} onTour={startSectionTour}
             sync={{ on: sync.on, status: sync.state.status, at: sync.state.at, onEnable: () => { sync.setOn(true); toast.success(tr("Geräte-Sync ist an – deine Trainings landen in deiner OneDrive (Apps/Kineo).")); }, onSync: () => void sync.syncNow() }}
-            sub={trainSub} onSub={(x) => go(`tr-${x}`)} />
+            sub={trainSub} onSub={(x) => go(`tr-${x}`)} favorites={store.favorites} onToggleFav={toggleFav} />
           </Suspense>
         </KeepAlive>
         )}

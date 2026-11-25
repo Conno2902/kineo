@@ -12,6 +12,7 @@ import { GCTX_LABEL, GYM_EFFECT_BASIS, MOB_REGION_NAME, gymEffect } from "../src
 import { GYM } from "../src/data/gym";
 import { SUGGEST_BUERO, SUGGEST_STUDIO } from "../src/lib/assistant-suggest";
 import { FB_CATEGORIES, FB_STATUS_LABEL } from "../src/lib/feedback";
+import { W_AXIS_LABEL } from "../src/lib/week-review";
 const files = ["src/pages/home.tsx", "src/components/training/workout-builder.tsx", "src/components/training/abs-options.tsx", "src/lib/gym-games.ts", "src/components/mannequin/mannequin-3d.tsx", "src/components/app-shell.tsx", "src/components/calendar-planner.tsx", "src/components/effects.tsx", "src/components/command-palette.tsx", "src/components/routine-builder.tsx", "src/components/onboarding-tour.tsx", "src/components/week-story.tsx", "src/components/training/training-tab.tsx", "src/lib/gym-gen.ts", "src/components/training/exercise-visual.tsx", "src/components/training/gym-extras.tsx", "src/components/day-rings.tsx", "src/components/spotlight-tour.tsx", "src/components/training/plan-panels.tsx", "src/lib/gym-plan.ts", "src/components/training/gym-scheduler.tsx", "src/components/training/training-status.tsx", "src/components/week-story.tsx", "src/components/appearance-settings.tsx", "src/lib/appearance.ts", "src/components/splash.tsx", "src/components/training/training-shared.ts", "src/components/training/focus-player.tsx", "src/components/training/studio-profile.tsx", "src/components/training/sixpack-panel.tsx", "src/components/training/analysis-panel.tsx", "src/lib/gym-analysis.ts", "src/components/training/assessment.tsx", "src/lib/gym-tests.ts", "src/lib/gym-coach.ts", "src/components/training/coach-panel.tsx", "src/components/training/studio-settings.tsx", "src/components/training/abs-options.tsx", "src/components/hscroll.tsx", "src/components/week-board.tsx", "src/components/audio-toggles.tsx", "src/lib/gym-why.ts", "src/components/training/deck-wizard.tsx", "src/components/training/bench-picker.tsx", "src/components/training/task-player.tsx", "src/components/training/games-hub.tsx", "src/components/training/equipment-sheet.tsx", "src/components/training/game-setup.tsx", "src/components/training/game-visuals.tsx", "src/components/training/game-wizard.tsx", "src/components/training/deathby.tsx", "src/components/training/play-card.tsx", "src/lib/gym-deck.ts", "src/lib/gym-play.ts", "src/components/training/rpe-scale.tsx", "src/components/confirm-dialog.tsx", "src/lib/gym-bench.ts", "src/components/splash.tsx", "src/components/training/music-voice-settings.tsx", "src/components/speech-caption.tsx", "src/components/training/voice-settings.tsx"];
 files.push("src/lib/assistant.ts", "src/components/assistant-panel.tsx", "src/components/web-edition.tsx", "src/components/sound-settings.tsx", "src/lib/assistant-brain.ts", "src/lib/assistant-kb.ts");
 files.push("src/components/year-landscape.tsx", "src/lib/year-days.ts");
@@ -24,6 +25,8 @@ files.push("src/components/knowledge-box.tsx", "src/components/program-sheet.tsx
 files.push("src/components/flow-hud.tsx", "src/components/feedback-sheet.tsx");
 /* Welle 13: Satz-Takt, Wochenblick */
 files.push("src/components/training/set-pacer.tsx", "src/lib/feedback.ts");
+/* Welle 14: Tagesform im Studio, Woche gegen Vorwoche, Tag planen, Lieblingsübungen */
+files.push("src/components/training/felt-detail.tsx", "src/components/week-compare.tsx", "src/components/day-plan-sheet.tsx", "src/lib/week-review.ts");
 files.push("src/components/checkin.tsx", "src/components/knowledge-quiz.tsx", "src/components/program-story.tsx", "src/components/kineo-core.tsx", "src/lib/assistant-suggest.ts", "src/data/gym-effects.ts");
 const keys = new Set<string>();
 for (const f of files) {
@@ -32,6 +35,9 @@ for (const f of files) {
   for (const m of s.matchAll(/\btn\([^,]+,\s*"([^"]*)",\s*"([^"]*)"/g)) { keys.add(m[1]); keys.add(m[2]); }
 }
 for (const p of PROGRAMS) for (const k of [p.title, p.desc, p.basis, p.expect, ...p.phases.map((x) => x.note)]) keys.add(k);
+/* Welle 14: Achsen des Wochen-Radars und Stufen der Tagesform */
+for (const v of Object.values(W_AXIS_LABEL)) keys.add(v);
+for (const v of ["schlecht", "okay", "gut", "stark", "leicht", "keiner"]) keys.add(v);
 /* Welle 10: Wirkung, Alltagssituationen, Wissenshappen, Evidenz-Bezeichnungen */
 for (const m of Object.values(MECH)) { keys.add(m.label); keys.add(m.text); }
 for (const v of Object.values(CTX_LABEL)) keys.add(v);

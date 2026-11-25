@@ -7,12 +7,19 @@ import { useMemo } from "react";
 import { t, getLang, locale } from "@/i18n";
 import { gById, MUSCLE_LABEL, type Muscle } from "@/data/gym";
 import type { GFocus, GymSession } from "@/lib/gym-gen";
+import type { Readiness } from "@/lib/gym-plan";
 
 export type RecLevel = "frisch" | "fast" | "muede";
-export interface MuscleRec { m: Muscle; pct: number; level: RecLevel; hoursLeft: number; lastAt: number | null; daysSince: number | null }
+export interface MuscleRec { m: Muscle; pct: number; level: RecLevel; hoursLeft: number; lastAt: number | null; daysSince: number | null; /** Welle 14: Muskelkater selbst angegeben */ felt?: boolean }
 export type RecArea = "beine" | "brust" | "ruecken" | "schultern" | "arme" | "rumpf";
-export interface AreaRec { id: RecArea; muscles: Muscle[]; pct: number; level: RecLevel; hoursLeft: number; daysSince: number | null }
-export interface Recovery { muscles: Record<Muscle, MuscleRec>; areas: AreaRec[]; trained: boolean; focus: GFocus; reason: string; easy: boolean }
+export interface AreaRec { id: RecArea; muscles: Muscle[]; pct: number; level: RecLevel; hoursLeft: number; daysSince: number | null; /** Welle 14: Muskelkater selbst angegeben */ felt?: boolean }
+export interface Recovery { muscles: Record<Muscle, MuscleRec>; areas: AreaRec[]; trained: boolean; focus: GFocus; reason: string; easy: boolean; /** Welle 14: Tagesform floss ein (Muskelkater-Bereiche, Schlaf) */ felt?: { sore: RecArea[]; strong: boolean; sleepBad: boolean } }
+/** Welle 14: Tagesform aus dem Studio-Start – Muskelkater (1 = stark, 3 = leicht, 5 = keiner), wo, und Schlaf (1 = schlecht). */
+export interface Felt { muscles?: 1 | 3 | 5; sore?: string[]; sleep?: 1 | 3 | 5 }
+export const REC_AREA_IDS: RecArea[] = ["beine", "brust", "ruecken", "schultern", "arme", "rumpf"];
+/** Muskelkater deckelt die Erholung: stark → höchstens 45 % (rot), leicht → höchstens 75 % (gelb). Mindest-Reststunden wie typischer Muskelkater (24–72 h). */
+const FELT_CAP = { strong: 45, light: 75 } as const;
+const FELT_HOURS = { strong: 36, light: 18 } as const;
 
 export const REC_MUSCLES: Muscle[] = ["brust", "ruecken", "schultern", "bizeps", "trizeps", "rumpf", "quadrizeps", "beinbeuger", "gesaess", "waden"];
 /** Abklingzeit (h) bei einer vollen Dosis von 6 harten Sätzen */
@@ -86,7 +93,7 @@ function fatigueAt(m: Muscle, list: Dose[], t0: number): number {
 }
 
 /** Erholung je Muskel (0–100 %), Ampel, Stunden bis „frisch“ (≥ 90 %), letzte Belastung. */
-export function recoveryOf(sessions: GymSession[], now = Date.now()): Recovery {
+export function recoveryOf(sessions: GymSession[], now = Date.now(), felt?: Felt): Recovery {
   const list = doses(sessions, now);
   const lastAll: Partial<Record<Muscle, number>> = {};
   for (const s of sessions) {
@@ -105,15 +112,29 @@ export function recoveryOf(sessions: GymSession[], now = Date.now()): Recovery {
     const lastAt = lastAll[m] ?? null;
     muscles[m] = { m, pct, level: levelOf(pct), hoursLeft, lastAt, daysSince: lastAt == null ? null : Math.floor((now - lastAt) / (24 * H)) };
   }
+  /* Welle 14: selbst angegebener Muskelkater – das Körpergefühl hat Vorrang vor der Rechnung */
+  const sore = felt && felt.muscles && felt.muscles < 5 ? REC_AREA_IDS.filter((a) => felt.sore?.includes(a)) : [];
+  const strong = felt?.muscles === 1;
+  for (const a of sore) {
+    for (const m of AREAS.find((x) => x.id === a)!.muscles) {
+      const r = muscles[m];
+      const pct = Math.min(r.pct, strong ? FELT_CAP.strong : FELT_CAP.light);
+      muscles[m] = { ...r, pct, level: levelOf(pct), hoursLeft: Math.max(r.hoursLeft, strong ? FELT_HOURS.strong : FELT_HOURS.light), felt: true };
+    }
+  }
   const areas: AreaRec[] = AREAS.map((a) => {
     const rs = a.muscles.map((m) => muscles[m]);
     const pct = Math.min(...rs.map((r) => r.pct));
     const ds = rs.map((r) => r.daysSince).filter((x): x is number => x != null);
-    return { id: a.id, muscles: a.muscles, pct, level: levelOf(pct), hoursLeft: Math.max(...rs.map((r) => r.hoursLeft)), daysSince: ds.length ? Math.min(...ds) : null };
+    return { id: a.id, muscles: a.muscles, pct, level: levelOf(pct), hoursLeft: Math.max(...rs.map((r) => r.hoursLeft)), daysSince: ds.length ? Math.min(...ds) : null, ...(sore.includes(a.id) ? { felt: true } : {}) };
   });
-  const trained = list.length > 0;
-  const { focus, reason, easy } = pickFocus(muscles, areas);
-  return { muscles, areas, trained, focus, reason, easy };
+  const trained = list.length > 0 || sore.length > 0;
+  const sleepBad = felt?.sleep === 1;
+  const pf = pickFocus(muscles, areas);
+  let { reason } = pf;
+  if (sore.length) reason = `${t("Muskelkater: {a}.", { a: sore.map(areaLabel).join(", ") })} ${reason}`;
+  if (sleepBad) reason = `${reason} ${t("Schlecht geschlafen – heute weniger Sätze und mehr Reserve.")}`;
+  return { muscles, areas, trained, focus: pf.focus, reason, easy: pf.easy, ...(sore.length || sleepBad ? { felt: { sore, strong, sleepBad } } : {}) };
 }
 
 const keyPct = (f: GFocus, ms: Record<Muscle, MuscleRec>) => Math.min(...FOCUS_KEY[f].map((m) => ms[m].pct));
@@ -174,11 +195,11 @@ export function hoursText(h: number): string {
 
 /** Ein Satz für die Startseite, z. B. „Brust erholt sich (~20 h) · Rest frisch“ – Müdes zuerst, höchstens drei Teile. */
 export function recoverySentence(rec: Recovery): string {
-  if (!rec.trained) return t("Alles frisch – in den letzten Tagen kein Krafttraining.");
+  if (!rec.trained) return rec.felt?.sleepBad ? t("Alles frisch – aber schlecht geschlafen: heute etwas lockerer.") : t("Alles frisch – in den letzten Tagen kein Krafttraining.");
   const tired = rec.areas.filter((a) => a.level !== "frisch").sort((a, b) => a.pct - b.pct);
   const fresh = rec.areas.filter((a) => a.level === "frisch");
   if (!tired.length) return t("Alles frisch – volle Auswahl.");
-  const parts = tired.slice(0, 2).map((a) => `${areaPhrase(a.id, a.level)}${a.level === "muede" && a.hoursLeft ? ` (${hoursText(a.hoursLeft)})` : ""}`);
+  const parts = tired.slice(0, 2).map((a) => (a.felt ? t("{a}: Muskelkater", { a: areaLabel(a.id) }) : `${areaPhrase(a.id, a.level)}${a.level === "muede" && a.hoursLeft ? ` (${hoursText(a.hoursLeft)})` : ""}`));
   if (fresh.length) parts.push(fresh.length >= 3 || tired.length > 2 ? t("Rest frisch") : t("{a} frisch", { a: fresh.map((x) => areaLabel(x.id)).join(" & ") }));
   return parts.join(" · ");
 }
@@ -187,7 +208,21 @@ export function recoverySentence(rec: Recovery): string {
 export const REC_COLOR: Record<RecLevel, string> = { frisch: "var(--mv-rec-ok)", fast: "var(--mv-rec-mid)", muede: "var(--mv-rec-low)" };
 
 /** Ampel aus den Studio-Einheiten – minütlich neu genügt, die Werte ändern sich in Stunden. */
-export function useRecovery(sessions: GymSession[]): Recovery {
+export function useRecovery(sessions: GymSession[], felt?: Felt): Recovery {
   const minute = Math.floor(Date.now() / 60_000);
-  return useMemo(() => recoveryOf(sessions, minute * 60_000), [sessions, minute]);
+  /* Nur der Inhalt der Tagesform zählt – ein neues Objekt mit gleichem Inhalt rechnet nicht neu */
+  const fm = felt?.muscles, fs = felt?.sleep, so = (felt?.sore ?? []).join(",");
+  return useMemo(() => recoveryOf(sessions, minute * 60_000, fm || fs || so ? { muscles: fm, sleep: fs, sore: so ? so.split(",") : [] } : undefined), [sessions, minute, fm, fs, so]);
 }
+
+/** Welle 14: Kurzfassung der Tagesform, z. B. „Schlaf schlecht · Muskelkater: Beine“ */
+export function feltSummary(r?: Readiness): string {
+  if (!r) return "";
+  const parts: string[] = [];
+  if (r.sleep === 1) parts.push(t("Schlaf schlecht"));
+  const sore = REC_AREA_IDS.filter((a) => r.sore?.includes(a));
+  if (r.muscles < 5 && sore.length) parts.push(t("Muskelkater: {a}", { a: sore.map(areaLabel).join(", ") }));
+  return parts.join(" · ");
+}
+/** Welle 14: Tagesform → Eingabe für die Erholungs-Ampel */
+export const feltOf = (r?: Readiness): Felt | undefined => (r ? { muscles: r.muscles, sleep: r.sleep, sore: r.sore ?? [] } : undefined);

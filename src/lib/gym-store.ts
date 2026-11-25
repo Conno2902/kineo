@@ -19,6 +19,8 @@ export const EQUIP_V3: GEquip[] = ["band", "miniband", "pezziball", "rolle"];
 export interface GymStore {
   sessions: GymSession[]; prefs: GymPrefs; health?: { at: string; flags: boolean; cleared: boolean };
   readiness?: Readiness; block?: Block; saved?: SavedWorkout[]; last?: Workout;
+  /** Welle 14: Tagesform je Tag (Schlaf, Kopf, Energie, Muskelkater) für den Wochenvergleich */
+  formLog?: Readiness[];
   /** Eingetragene Studio-Termine: Start (ms) → Outlook-Termin-ID */
   events?: Record<string, string>;
   /** Vorhandene Gewichte im eigenen Studio */

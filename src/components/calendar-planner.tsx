@@ -10,7 +10,7 @@ import { Panel, Segmented, Eyebrow } from "@/components/movelet-ui";
 import { addBreakToOutlook, readEvents, removeBreakFromOutlook, useBusyRange, writeEvents } from "@/lib/outlook-calendar";
 import { pauseLink } from "@/lib/nudge";
 import { inviteHtml, inviteLocation, inviteSubject, type InvitePlan } from "@/lib/break-invite";
-import { freeGaps, suggestBreaks, type Busy } from "@/lib/slots";
+import { freeGaps, notAfterLunch, suggestBreaks, type Busy } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn, writeLen, writeMode, writeOwn, type OwnSlot, type SlotMode } from "@/lib/own-slots";
 import { t, locale } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -84,7 +84,7 @@ export function CalendarPlanner({ enabled, onEnable, from, to, max, smart, onSma
     const all = lunchBlock ? [...meetings, lunchBlock] : meetings;
     const { gaps, busy: merged } = freeGaps(all, new Date(d0 + 12 * 36e5), from, to, 0);
     const { busy: mergedMeetings } = freeGaps(meetings, new Date(d0 + 12 * 36e5), from, to, 0);
-    const auto = suggestBreaks(all, new Date(d0 + 12 * 36e5), { from, to, max, now: d0 === today ? Date.now() : 0, len });
+    const auto = notAfterLunch(suggestBreaks(all, new Date(d0 + 12 * 36e5), { from, to, max, now: d0 === today ? Date.now() : 0, len }), lunchBlock);
     const slots = effectiveSlots(auto, own[dayKey(d0)] ?? [], mode);
     const busyMin = merged.reduce((a, b) => a + (Math.min(b.end, w1) - Math.max(b.start, w0)) / 60000, 0);
     return { d0, w0, w1, busy: mergedMeetings as Busy[], lunch: lunchBlock, gaps, slots, busyMin, spanMin: (w1 - w0) / 60000, past: d0 < today };

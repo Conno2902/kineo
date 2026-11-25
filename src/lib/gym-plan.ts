@@ -9,7 +9,11 @@ import { suggestKg, type GGoal, type GIntensity, type GymSession, type Workout, 
 
 /* ───────── Tagesform ───────── */
 export type Level3 = 1 | 3 | 5;
-export interface Readiness { day: string; sleep: Level3; muscles: Level3; mind: Level3; energy: Level3 }
+export interface Readiness {
+  day: string; sleep: Level3; muscles: Level3; mind: Level3; energy: Level3;
+  /** Welle 14: Wo sitzt der Muskelkater? Bereiche der Erholungs-Ampel (beine, brust, ruecken, schultern, arme, rumpf) */
+  sore?: string[];
+}
 export const READINESS_Q: { key: "sleep" | "muscles" | "mind" | "energy"; label: string; opts: [string, string, string] }[] = [
   { key: "sleep", label: "Schlaf", opts: ["schlecht", "okay", "gut"] },
   { key: "muscles", label: "Muskeln", opts: ["Muskelkater", "etwas müde", "frisch"] },
@@ -18,11 +22,20 @@ export const READINESS_Q: { key: "sleep" | "muscles" | "mind" | "energy"; label:
 ];
 export const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const readinessToday = (r?: Readiness) => (r && r.day === todayKey() ? r : undefined);
+/** Welle 14: Tagesform setzen und im Verlauf merken (ein Eintrag je Tag, höchstens 70 Tage) – Grundlage für Schlaf/Stimmung im Wochenvergleich. */
+export function withReadiness<G extends { readiness?: Readiness; formLog?: Readiness[] }>(g: G, r: Readiness | undefined): G {
+  if (!r) return { ...g, readiness: undefined, formLog: (g.formLog ?? []).filter((x) => x.day !== todayKey()) };
+  const log = [...(g.formLog ?? []).filter((x) => x.day !== r.day), r].sort((a, b) => a.day.localeCompare(b.day)).slice(-70);
+  return { ...g, readiness: r, formLog: log };
+}
 
 export interface ReadinessEffect { score: number; level: "niedrig" | "mittel" | "gut"; volume: number; rirDelta: number; intensityDown: boolean; text: string }
 export function readinessEffect(r?: Readiness): ReadinessEffect | null {
   if (!r) return null;
   const score = (r.sleep + r.muscles + r.mind + r.energy) / 4;
+  /* Welle 14: Schlecht geschlafen wiegt mehr als der Durchschnitt – mindestens „mittel“ (weniger Umfang, mehr Reserve) */
+  if (r.sleep === 1 && score > 2.2) return { score, level: "mittel", volume: 0.85, rirDelta: 1, intensityDown: false,
+    text: t("Schlecht geschlafen: etwas weniger Umfang und eine Wiederholung mehr in Reserve – Technik vor Gewicht.") };
   if (score <= 2.2) return { score, level: "niedrig", volume: 0.7, rirDelta: 2, intensityDown: true,
     text: t("Tagesform niedrig: weniger Sätze, mehr Reserve, eine Stufe lockerer. Auch eine Bewegungspause oder ein Spaziergang ist heute eine gute Wahl.") };
   if (score <= 3.4) return { score, level: "mittel", volume: 0.85, rirDelta: 1, intensityDown: false,

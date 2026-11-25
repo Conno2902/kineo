@@ -6,7 +6,7 @@ import { OneDriveforBusinessService } from "../../generated";
 import { IS_WEB } from "@/lib/platform";
 import { graph } from "@/lib/web-account";
 
-export const APP_STAND = "Welle 13 · 25.11.2026";
+export const APP_STAND = "Welle 14 · 25.11.2026";
 export const FB_KEY = "kineo:feedback";
 export const FB_EVENT = "kineo:feedback-changed";
 export const FB_OPEN_EVENT = "kineo:feedback-open";

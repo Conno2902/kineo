@@ -85,6 +85,8 @@ export interface AssistantContext {
   /** Welle 11: laufendes Programm und abgeschlossene Programme (für „Wirkt mein Programm?“) */
   activeProgram?: { id: string; start: string; sessions: string[] } | null;
   programRuns?: { id: string; start: string; end: string; sessions: string[] }[];
+  /** Welle 14: Lieblingsübungen (Büro „EX-…“ und Studio „G-…“) */
+  favorites?: string[];
 }
 
 const DEFAULT_PROFILE: Profile = { posMode: "gemischt", equipment: ["tisch", "wand"], chairStable: false, experience: 1, exclusions: [], floorOk: false };
@@ -110,6 +112,7 @@ export function loadContext(): AssistantContext {
     gym: { ...GYM_DEFAULT, ...g, prefs: { ...GYM_DEFAULT.prefs, ...g.prefs }, sessions: Array.isArray(g.sessions) ? g.sessions : [] },
     activeProgram: raw.activeProgram && typeof raw.activeProgram === "object" ? (raw.activeProgram as AssistantContext["activeProgram"]) : null,
     programRuns: Array.isArray(raw.programRuns) ? (raw.programRuns as NonNullable<AssistantContext["programRuns"]>) : [],
+    favorites: Array.isArray(raw.favorites) ? (raw.favorites as unknown[]).filter((x): x is string => typeof x === "string") : [],
   };
 }
 

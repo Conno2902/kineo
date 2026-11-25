@@ -9,11 +9,13 @@ export const SUGGEST_BUERO = [
   "Wissensbox öffnen", "Was hilft gegen langes Sitzen?", "Was hilft bei müden Augen?", "Was hilft gegen Stress?", "Erkläre Kinn-Rückzug",
   "Stimme aus", "Stimme an", "Wochenziel 8", "Dunkles Design", "Wechsel ins Studio", "Öffne die Tageslinie", "Was kannst du?",
   "Ich mag keine Burpees", "Merk dir: ich habe meist 5 Minuten", "Was hast du dir gemerkt?",
+  /* Welle 14 */ "Plane meinen Tag", "Plane morgen meinen Tag", "Mein Programm aus Lieblingsübungen", "Ich habe schlecht geschlafen",
 ];
 export const SUGGEST_STUDIO = [
   "Was soll ich jetzt machen?", "Plane ein Studio-Workout", "Plane 45 Minuten Kraft", "Plane 30 Minuten Muskelaufbau", "Plane 45 Minuten Ausdauer",
   "Plane 30 Minuten Mobility", "Was fehlt mir?", "Wie war meine Woche?", "Meine Bestleistungen", "Wie viele Sätze diese Woche?", "Erkläre Kreuzheben",
   "Alternative zu Bankdrücken", "Ich bin müde", "Was ist ein Deload?", "Wechsel ins Büro", "Stimme aus", "Was kannst du?", "Starte das Quiz",
+  /* Welle 14 */ "Ich habe Muskelkater in den Beinen", "Ich habe schlecht geschlafen", "Meine Lieblingsübungen als Workout",
 ];
 
 export function suggestFor(q: string, list: string[]): string[] {
