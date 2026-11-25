@@ -3,10 +3,14 @@
 import { SEAT_Y, STAND_Y, mergePose, neutralPose, type Pose, type PoseKey } from "./pose";
 import { FLOOR_CLIPS } from "./clips-floor";
 import { OFFICE_CLIPS } from "./clips-office";
+import { STUDIO_CLIPS } from "./clips-studio";
 
 export type View = "front" | "side" | "three" | "high" | "close";
 export type Prop = "chair" | "chairBehind" | "chairFront" | "desk" | "deskLow" | "deskSide" | "doorSide" | "wall" | "wallBack" | "door" | "band" | "anchorBand" | "footBand" | "backBand" | "step" | "kettlebell" | "kettlebellL" | "pullbar" | "miniband" | "dumbbells" | "mat" | "roller"
-  | "rollerThigh" | "rollerCalf" | "rollerBack" | "rollerUnder" | "strapsHands" | "strapsBack" | "strapsFeet";
+  | "rollerThigh" | "rollerCalf" | "rollerBack" | "rollerUnder" | "strapsHands" | "strapsBack" | "strapsFeet"
+  // Welle 13 (Studio): weitere Schlingen-Anker, Band-Varianten, Einzelhantel, Pezziball, Bänke, Geräte
+  | "strapsFootR" | "strapsFeetFront" | "strapsFeetSide" | "strapHandL" | "anchorHigh" | "anchorHighL" | "pullBand" | "minibandAnkles" | "minibandFeet" | "bandFootL"
+  | "dumbbellL" | "ballArms" | "ballShins" | "ballBack" | "bench" | "benchSide" | "benchBack" | "benchFront" | "bike" | "crosstrainer" | "anchorSide" | "pullbarHigh";
 export type Base = "stand" | "sit" | "quad" | "longsit" | "floor";
 export interface Clip {
   base: Base; keys: PoseKey[]; dur: number | number[]; view: View; props?: Prop[];
@@ -482,7 +486,7 @@ export const CLIPS: Record<string, Clip> = {
   ] },
 };
 
-Object.assign(CLIPS, FLOOR_CLIPS, OFFICE_CLIPS);
+Object.assign(CLIPS, FLOOR_CLIPS, OFFICE_CLIPS, STUDIO_CLIPS);
 
 /** Jubel zum Abschluss (keine Übung): Anlauf mit leichtem Wippen, dann Arme in V-Form nach oben, kurz nachfedern. */
 export const CHEER_CLIP: Clip = { base: "stand", view: "front", dur: [0.45, 0.35, 0.35], ground: true, keys: [

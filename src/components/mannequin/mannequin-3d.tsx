@@ -243,6 +243,9 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
     let followers: (() => void)[] = [];
     let handProps: THREE.Object3D[] = [];
     const handPoint = (h: THREE.Group) => () => h.localToWorld(new THREE.Vector3(0, -0.06, 0));
+    /** Gespiegelte Pose (rechte Seite): Einhand-Requisiten wandern in die andere Hand bzw. an den anderen Fuß. */
+    let mirNow = false;
+    const workHand = () => (mirNow ? rig.handR : rig.handL);
 
     function buildProps(c: Clip) {
       for (const ch of [...propGroup.children]) { propGroup.remove(ch); const m = ch as THREE.Mesh; m.geometry?.dispose(); }
@@ -273,7 +276,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         propGroup.add(kb);
         const one = ps.has("kettlebellL");
         followers.push(() => {
-          const a = rig.handL.localToWorld(new THREE.Vector3(0, -0.07, 0));
+          const a = (one ? workHand() : rig.handL).localToWorld(new THREE.Vector3(0, -0.07, 0));
           if (one) kb.position.copy(a); else kb.position.copy(a.add(rig.handR.localToWorld(new THREE.Vector3(0, -0.07, 0))).multiplyScalar(0.5));
         });
       }
@@ -324,6 +327,55 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         const anchor = () => new THREE.Vector3(0, 1.3, 1.25);
         box(0.06, 0.06, 0.06, 0, 1.3, 1.25); box(0.9, 2.1, 0.05, 0, 1.05, 1.3, glassMat);
         band(handPoint(rig.handL), anchor); band(handPoint(rig.handR), anchor);
+      }
+      // Welle 13 (Studio): weitere Anker, Bänder, Bänke, Ball und Geräte
+      const ankleAt = (a: THREE.Object3D) => () => a.localToWorld(new THREE.Vector3(0, -0.03, 0.02));
+      if (ps.has("strapsFootR")) { const an = new THREE.Vector3(0, 2.3, -0.8); box(0.07, 0.07, 0.07, an.x, an.y, an.z); box(0.02, 0.4, 0.02, an.x, an.y + 0.22, an.z); band(() => an.clone(), () => ankleAt(mirNow ? rig.joints.lAnkle : rig.joints.rAnkle)()); }
+      if (ps.has("strapsFeetFront")) strap(new THREE.Vector3(0, 2.1, 1.0), ankleAt(rig.joints.lAnkle), ankleAt(rig.joints.rAnkle));
+      if (ps.has("strapsFeetSide")) strap(new THREE.Vector3(-1.35, 2.1, 0), ankleAt(rig.joints.lAnkle), ankleAt(rig.joints.rAnkle));
+      if (ps.has("strapHandL")) { const an = new THREE.Vector3(0, 2.35, 1.1); box(0.07, 0.07, 0.07, an.x, an.y, an.z); box(0.02, 0.4, 0.02, an.x, an.y + 0.22, an.z); band(() => an.clone(), () => handPoint(workHand())()); }
+      const hook = (x: number, y: number, z: number) => { box(0.06, 0.06, 0.06, x, y, z); return () => new THREE.Vector3(x, y, z); };
+      if (ps.has("anchorHigh")) { const a = hook(0, 2.2, 0.45); box(0.9, 0.05, 0.05, 0, 2.24, 0.45); band(handPoint(rig.handL), a); band(handPoint(rig.handR), a); }
+      if (ps.has("pullbarHigh")) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.0, 16), jointMat); bar.rotation.z = Math.PI / 2; bar.position.set(0, 2.29, 0.1); bar.castShadow = true; propGroup.add(bar);
+        box(0.06, 0.12, 0.06, 0.5, 2.29, 0.1); box(0.06, 0.12, 0.06, -0.5, 2.29, 0.1); box(0.05, 2.3, 0.05, 0.53, 1.15, 0.1); box(0.05, 2.3, 0.05, -0.53, 1.15, 0.1);
+      }
+      if (ps.has("anchorSide")) { const a = hook(0.9, 1.22, 0.1); box(0.05, 2.1, 0.05, 0.95, 1.05, 0.1); band(handPoint(rig.handL), a); band(handPoint(rig.handR), a); }
+      if (ps.has("anchorHighL")) { const a = hook(0.7, 2.1, 0.35); box(0.05, 2.1, 0.05, 0.75, 1.05, 0.35); band(handPoint(rig.handL), a); band(handPoint(rig.handR), a); }
+      if (ps.has("pullBand")) {
+        const knees = () => rig.joints.lKnee.localToWorld(new THREE.Vector3(0, 0, 0.05)).add(rig.joints.rKnee.localToWorld(new THREE.Vector3(0, 0, 0.05))).multiplyScalar(0.5);
+        band(() => new THREE.Vector3(-0.12, 2.29, 0.1), knees); band(() => new THREE.Vector3(0.12, 2.29, 0.1), knees);
+      }
+      if (ps.has("minibandAnkles")) band(() => rig.joints.lAnkle.localToWorld(new THREE.Vector3(0.03, 0.04, 0)), () => rig.joints.rAnkle.localToWorld(new THREE.Vector3(-0.03, 0.04, 0)));
+      if (ps.has("minibandFeet")) band(() => rig.joints.lAnkle.localToWorld(new THREE.Vector3(0, -0.04, 0.1)), () => rig.joints.rAnkle.localToWorld(new THREE.Vector3(0, -0.04, 0.1)));
+      if (ps.has("bandFootL")) { const f = () => (mirNow ? rig.joints.rAnkle : rig.joints.lAnkle).localToWorld(new THREE.Vector3(0, -0.06, 0.08)); band(handPoint(rig.handL), f); band(handPoint(rig.handR), f); }
+      if (ps.has("dumbbellL")) {
+        const d = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.2, 20), jointMat); d.castShadow = true; propGroup.add(d);
+        const q = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+        followers.push(() => { const h = workHand(); d.position.copy(h.localToWorld(new THREE.Vector3(0, -0.06, 0))); h.getWorldQuaternion(q); d.quaternion.copy(q).multiply(tilt); });
+      }
+      const BALL_R = 0.32;
+      const ballAt = (zOf: () => number) => {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 36, 24), bandMat); b.castShadow = true; propGroup.add(b);
+        followers.push(() => { b.position.set(0, BALL_R, zOf()); });
+      };
+      const wz = (j: THREE.Object3D) => j.localToWorld(new THREE.Vector3(0, 0, 0)).z;
+      if (ps.has("ballArms")) ballAt(() => (wz(rig.joints.lElbow) + wz(rig.joints.rElbow)) / 2);
+      if (ps.has("ballShins")) ballAt(() => (wz(rig.joints.lAnkle) + wz(rig.joints.lKnee)) / 2);
+      if (ps.has("ballBack")) ballAt(() => rig.root.localToWorld(new THREE.Vector3(0, 0, 0)).z - 0.05);
+      const bench = (w: number, h: number, d: number, x: number, z: number) => { box(w, 0.06, d, x, h - 0.03, z); box(Math.min(w, 0.12), h - 0.06, Math.min(d, 0.12), x, (h - 0.06) / 2, z); };
+      if (ps.has("bench")) { bench(0.32, 0.45, 1.2, 0, -0.1); box(0.3, 0.39, 0.06, 0, 0.195, -0.62); box(0.3, 0.39, 0.06, 0, 0.195, 0.42); }
+      if (ps.has("benchSide")) bench(0.4, 0.45, 0.5, -0.85, 0);
+      if (ps.has("benchBack")) bench(1.2, 0.42, 0.35, 0, -0.55);
+      if (ps.has("benchFront")) bench(1.2, 0.45, 0.35, 0, 0.72);
+      if (ps.has("bike")) {
+        box(0.1, 0.05, 0.28, 0, 0.9, -0.02); box(0.04, 0.55, 0.04, 0, 0.6, 0.05); box(0.5, 0.03, 0.03, 0, 1.12, 0.5); box(0.04, 0.8, 0.04, 0, 0.72, 0.62);
+        const fw = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 36), jointMat); fw.rotation.z = Math.PI / 2; fw.position.set(0, 0.3, 0.5); fw.castShadow = true; propGroup.add(fw);
+        box(0.5, 0.04, 1.1, 0, 0.02, 0.2);
+      }
+      if (ps.has("crosstrainer")) {
+        box(0.5, 0.06, 1.2, 0, 0.03, 0); box(0.08, 1.25, 0.08, 0, 0.62, 0.6); box(0.3, 0.2, 0.08, 0, 1.25, 0.6);
+        band(handPoint(rig.handL), () => new THREE.Vector3(0.18, 0.2, 0.55)); band(handPoint(rig.handR), () => new THREE.Vector3(-0.18, 0.2, 0.55));
       }
     }
     const up = new THREE.Vector3(0, 1, 0);
@@ -458,6 +510,7 @@ export function Mannequin3D({ exerciseId, regions, seated, view, speed = 1, play
         let pose: Pose;
         /* Seite: vom Player vorgegeben (links = wie im Clip) oder – ohne Vorgabe – automatischer Wechsel bei gespiegelten Clips */
         const mirrored = L.side ? L.side === "r" : !!clip.mirror && cycle % 2 === 1;
+        mirNow = still || keys.length === 1 ? L.side === "r" : mirrored;
         if (still || keys.length === 1) pose = L.side === "r" ? mirrorPose(peak ?? keys[0]) : peak ?? keys[0];
         else {
           if (L.playing && L.sync && L.sync.rep > 0) {

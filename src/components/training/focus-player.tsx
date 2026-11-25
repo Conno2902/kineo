@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Music, WifiOff, EyeOff, Hourglass, Check, ChevronLeft, ChevronRight, Info, List, Mic, MicOff, Minus, Pause, Play, Plus, RotateCcw, SkipForward, Trophy, X, Repeat, Trash2, Clock, Pencil, History, Sparkles,
   HeartPulse, Flame, Wind, Route, Dumbbell, Lightbulb,
-  Sun, Ghost, TrendingUp, TrendingDown, Equal,
+  Sun, Ghost, TrendingUp, TrendingDown, Equal, MessageSquarePlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -34,6 +34,11 @@ import { autoAdjust, fitReps, perHand, rankAlternatives, roundLoad, stepLoad, lo
 import { estItem, lastPerf, suggestKg, type GymSession, type GymSet, type SetsItem, type Workout, type WItem } from "@/lib/gym-gen";
 import { useWakeLock } from "@/lib/wake-lock";
 import { useTempoClock } from "@/lib/tempo";
+import { useSetPacer } from "@/lib/set-pacer";
+import { GYM_PHASES, gymRepSecs, gymSideText, gymTempo, gymTempoText } from "@/data/gym-flow";
+import { SetPacerView } from "@/components/training/set-pacer";
+import { FeedbackSheet } from "@/components/feedback-sheet";
+import { setFeedbackContext } from "@/lib/feedback";
 import { WakeChip } from "@/components/wake-chip";
 import { coachOn, setPref, setSoundOn, gCue, gName, itemDetail, itemDone, itemEx, itemLabel, mmss, say, sound, soundOn, talkLevel, vibrate, type Active } from "@/components/training/training-shared";
 import { VoiceSettings } from "@/components/training/voice-settings";
@@ -94,8 +99,9 @@ function useOnline() {
 /** Sprechbare Zahl für Gewichte („62,5“ statt „62.5“). */
 const kgText = (kg: number | null | undefined) => (kg == null ? "" : String(kg).replace(".", ","));
 
-function PlayerKeys({ onMain, onNext, onPrev }: { onMain: () => void; onNext: () => void; onPrev: () => void }) {
+function PlayerKeys({ onMain, onNext, onPrev, onFeedback }: { onMain: () => void; onNext: () => void; onPrev: () => void; onFeedback: () => void }) {
   const scope = useShortcutScope("gymplayer");
+  useAppShortcut("f", onFeedback, { scope, description: t("Rückmeldung geben") });
   useAppShortcut("space", onMain, { scope, description: t("Hauptaktion (Satz geschafft / Start / Pause)") });
   useAppShortcut("arrowright", onNext, { scope, description: t("Nächste Übung") });
   useAppShortcut("arrowleft", onPrev, { scope, description: t("Vorige Übung") });
@@ -153,10 +159,14 @@ function BigStepper({ label, value, step, unit, onChange, ghost, stepFn, min = 0
 }
 
 /** Seiten-Anzeige für einseitige Übungen: groß, farbig, auch aus zwei Metern lesbar. */
-function SideBadge({ side, className }: { side: 1 | 2; className?: string }) {
+function SideBadge({ side, className, warn, progress }: { side: 1 | 2; className?: string; warn?: boolean; progress?: number }) {
   return (
-    <span key={side} className={cn("mv-count-pop inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold uppercase tracking-[0.14em] shadow-lg", side === 1 ? "bg-primary text-primary-foreground" : "bg-white text-black", className)} aria-live="polite">
-      {side === 1 ? <ArrowLeft className="size-4" aria-hidden="true" /> : null}{side === 1 ? t("Links") : t("Rechts")}{side === 2 ? <ArrowRight className="size-4" aria-hidden="true" /> : null}
+    <span className={cn("flex flex-col items-start gap-1", className)}>
+      <span key={side} className={cn("mv-count-pop inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold uppercase tracking-[0.14em] shadow-lg", side === 1 ? "bg-primary text-primary-foreground" : "bg-white text-black")} aria-live="polite">
+        {side === 1 ? <ArrowLeft className="size-4" aria-hidden="true" /> : null}{side === 1 ? t("Links") : t("Rechts")}{side === 2 ? <ArrowRight className="size-4" aria-hidden="true" /> : null}
+      </span>
+      {progress != null && <span className="block h-1 w-24 overflow-hidden rounded-full bg-black/45" aria-hidden="true"><span className="block h-full rounded-full bg-white" style={{ width: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` }} /></span>}
+      {warn && <span className="mv-sidebadge-pulse rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground" role="status">{t("Gleich Seitenwechsel")}</span>}
     </span>
   );
 }
@@ -360,6 +370,17 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     if (el > push + 30) setSetClock(null);
   }, [now, setClock, sets, idx, curSi, cur, rest, ex]);
 
+  /* Welle 13 – Satz-Takt: Tempo je Übung, zählt im Takt; ab dem ersten Antippen zählst du selbst (dann wird die Zahl übernommen) */
+  const tempo = useMemo(() => (ex ? gymTempo(ex) : null), [ex]);
+  const pacerTempo = sets && cur && !cur.warm && !rest && tempo?.kind === "reps" && (ex?.unit === "kg" || ex?.unit === "bw") ? tempo : null;
+  const pacerAuto = setClock && setClock.i === idx && setClock.si === curSi && !rest ? Math.max(setClock.at, Date.now() - 600000) : null;
+  const pacer = useSetPacer(pacerTempo, `${idx}-${curSi}-${sideR ? "r" : "l"}`, pacerAuto, (b) => {
+    if (b.kind === "seg" && soundOn()) sound(b.word && /halt|hold|oben|unten/i.test(b.word) ? 660 : 520, 40);
+    if (b.kind === "rep" && talkLevel() !== "knapp" && tempo && gymRepSecs(tempo) >= 3) say(String(b.rep), "ifIdle");
+  });
+  /* Rückmeldung direkt aus dem Training: Kontext (Übung, Satz, Seite, Wiederholung) kommt automatisch mit */
+  const [fbOpen, setFbOpen] = useState(false);
+
   /* Satzpause: Lob → Ausblick/Tipp → „noch zehn Sekunden“ → „Los“. So weiß man ohne Blick aufs Handy, was kommt. */
   const restLeft = rest ? Math.ceil((rest.until - now) / 1000) : 0;
   const lastTick = useRef(0);
@@ -434,6 +455,9 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     const multi = timed.exIds.length > 1 && timed.rounds > 1;
     /* Einseitige Übung in einem Intervall: zur Hälfte Seitenwechsel – mit Doppelton, Vibration und Ansage */
     const splitSide = sideOfK(tm.k) === 0 && sideMode(curEx?.id) === "side";
+    if (tm.phase === "work" && splitSide && timed.workSec >= 16 && tmLeft === Math.ceil(timed.workSec / 2) + 3 && lastTick.current !== -2000 - tm.k) {
+      lastTick.current = -2000 - tm.k; vibrate(30); say(t("Gleich Seitenwechsel."), "ifIdle");
+    }
     if (tm.phase === "work" && splitSide && tmLeft === Math.ceil(timed.workSec / 2) && lastTick.current !== -1000 - tm.k) {
       lastTick.current = -1000 - tm.k; sound(880, 110); window.setTimeout(() => sound(1175, 160), 160); vibrate([80, 50, 80]);
       say(t("Seitenwechsel! Jetzt rechts."));
@@ -530,6 +554,8 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     }
     setSideR(false);
     const s0 = sets.sets[curSi];
+    /* Selbst gezählt (Antippen im Takt) und noch nichts eingetragen → gezählte Wiederholungen übernehmen */
+    if (!over && pacer.tapped && pacer.done > 0 && s0.reps == null) over = { reps: pacer.done };
     const s = { ...s0, ...(over?.kg != null ? { kg: over.kg } : {}), ...(over?.reps != null ? { reps: over.reps } : {}), ...(over?.rir != null ? { rir: over.rir } : {}) };
     const reps = s.reps ?? repsGhost ?? sets.hi;
     let list = sets.sets.map((x, j) => (j === curSi ? { ...s, reps, done: true } : j > curSi && !x.done && x.kg == null && !x.warm ? { ...x, kg: s.kg } : x));
@@ -778,7 +804,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
     : it.kind === "timed" ? (!tm ? (blockDone ? "done" : "ready") : tm.left != null ? "paused" : tm.phase === "work" ? "work" : "rest")
     : seg ? "work" : it.done ? "done" : "ready";
   /* Takt-Musik / Vibration im Takt (beides optional): Zeitblöcke 88 Schläge/min, Sätze ruhiges Hebetempo ≈ 3 s je Wiederholung */
-  useTempoClock(phase === "work" || phase === "set", phase === "set" ? 3 : 1.36);
+  useTempoClock(phase === "work" || phase === "set", phase === "set" ? (pacer.on ? pacer.repSecs : 3) : 1.36);
   /* Phasenwelle: kurzer Vollbild-Farbschwung mit einem Wort, sobald sich die Phase ändert – unmissverständlich, auch aus 2 m */
   const phaseKey = `${phase}:${idx}:${tm?.k ?? ""}:${rest?.then ?? ""}`;
   const [wave, setWave] = useState<{ k: string; word: string; ph: PlayerPhase } | null>(null);
@@ -829,6 +855,20 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
   const side: 0 | 1 | 2 = timed && ex
     ? (sideOfK(kShow) || (exSide === "side" ? (tm && tm.phase === "work" && tmLeft <= half ? 2 : 1) : 0))
     : sets && cur && exSide === "side" ? (sideR ? 2 : 1) : 0;
+  const splitNow = !!timed && !!ex && sideOfK(kShow) === 0 && exSide === "side" && tm?.phase === "work" && tm.left == null;
+  const sideWarn = splitNow && timed!.workSec >= 16 && tmLeft > Math.ceil(half) && tmLeft <= Math.ceil(half) + 3;
+  const sideProg = splitNow ? (side === 1 ? (timed!.workSec - tmLeft) / half : (half - tmLeft) / half) : sets && cur && exSide === "side" && pacer.running ? Math.min(1, pacer.done / Math.max(1, sets.lo)) : undefined;
+  /* Komplexer Ablauf im Takt: aktuelle Phase aus dem Anteil der laufenden Wiederholung */
+  const phases = ex ? GYM_PHASES[ex.id] : undefined;
+  const phaseNow = phases && pacer.running ? (() => { let acc = 0; for (let k = 0; k < phases.length; k++) { acc += phases[k].share; if (pacer.frac < acc) return k; } return phases.length - 1; })() : -1;
+  const fbCtx = {
+    screen: t("Studio › Training"), exId: ex?.id, exName: ex ? gName(ex) : undefined,
+    phase: sets ? (cur ? phaseLabel : t("Geschafft")) + (phaseNow >= 0 && phases ? ` · ${phaseNow + 1}/${phases.length}` : "") : timed ? t("Runde {r}", { r: Math.floor(kShow / nSt) + 1 }) : undefined,
+    side: side === 1 ? t("links") : side === 2 ? t("rechts") : undefined,
+    rep: pacer.running || pacer.tapped ? t("{a} von {b}", { a: pacer.rep, b: sets ? `${sets.lo}–${sets.hi}` : "–" }) : cur?.kg != null ? `${kgText(cur.kg)} kg` : undefined,
+    time: timed && tm ? t("{s} s übrig", { s: tmLeft }) : undefined,
+  };
+  useEffect(() => { setFeedbackContext({ screen: fbCtx.screen, exId: fbCtx.exId, exName: fbCtx.exName }, true); }, [fbCtx.screen, fbCtx.exId, fbCtx.exName]);
   const groupSize = sets?.group ? w.items.filter((x) => x.kind === "sets" && x.group?.[0] === sets.group?.[0]).length : 0;
   const stageKicker = sets?.group ? t(groupSize >= 4 ? "Riesensatz {g}" : groupSize === 3 ? "Tri-Satz {g}" : "Supersatz {g}", { g: sets.group })
     : timed ? (tm?.phase === "rest" ? `${t("Gleich")} · ${t("Übung {a}/{b}", { a: (kShow % nSt) + 1, b: nSt })}` : timed.exIds.length <= 1 ? timed.title : `${timed.title} · ${t("Übung {a}/{b}", { a: (kShow % nSt) + 1, b: nSt })}`) : "";
@@ -866,7 +906,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
 
   return createPortal(
     <section data-phase={phase} className={cn("mv-train mv-player fixed inset-0 z-[60] flex h-[100dvh] flex-col bg-background text-foreground", working && tm?.phase === "work" && "mv-player-work", working && tm?.phase === "rest" && "mv-player-rest")} aria-label={t("Workout läuft")}>
-      <PlayerKeys onMain={mainAction} onNext={() => step(1)} onPrev={() => step(-1)} />
+      <PlayerKeys onMain={mainAction} onNext={() => step(1)} onPrev={() => step(-1)} onFeedback={() => setFbOpen(true)} />
       {/* Kopfzeile: nur Beenden, Stand, Ton und Ablauf */}
       <header className="relative z-10 shrink-0 px-3 pt-[calc(0.5rem+env(safe-area-inset-top))]" data-tour="tr-progress">
         {/* Blöcke anteilig zur geschätzten Dauer: Je länger ein Block, desto länger sein Balken */}
@@ -934,9 +974,11 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
           {/* Bühne: große Übungsdarstellung */}
           {ex ? (
             <div className="mv-pl-stage relative w-full" data-tour="tr-photo">
-              <ExercisePhoto ex={ex} compact motion className="size-full rounded-3xl" />
+              <ExercisePhoto ex={ex} compact motion className="size-full rounded-3xl" side={side} sync={pacer.running ? { frac: pacer.frac, rep: pacer.repSecs } : undefined} />
               <span className="mv-pl-tint" aria-hidden="true" />
-              {side > 0 && <SideBadge side={side as 1 | 2} className="absolute left-3 top-3" />}
+              {side > 0 && <SideBadge side={side as 1 | 2} className="absolute left-3 top-3" warn={sideWarn} progress={sideProg} />}
+              {phases && phaseNow >= 0 && <span className="absolute inset-x-3 top-14 mx-auto w-fit max-w-[90%] truncate rounded-full bg-black/65 px-3 py-1 text-sm font-semibold text-white backdrop-blur" role="status">{phaseNow + 1}/{phases.length} · {getLang() === "en" ? phases[phaseNow].en : phases[phaseNow].de}</span>}
+              <Button variant="ghost" size="icon" className="absolute right-2 top-14 size-11 rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 hover:text-white" onClick={() => setFbOpen(true)} aria-label={t("Rückmeldung geben (F)")}><MessageSquarePlus aria-hidden="true" /></Button>
               {zone && <span className="absolute right-16 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-sm font-semibold text-white backdrop-blur" aria-label={t("Ziel-Puls {a} bis {b} Schläge pro Minute", { a: zone.lo, b: zone.hi })}><HeartPulse className="size-4 text-[#ff7a3d]" aria-hidden="true" />{zone.lo}–{zone.hi}</span>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-3xl bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 pb-3 pt-12 text-white">
                 {stageKicker && <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/85">{stageKicker}</p>}
@@ -972,6 +1014,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
                 <BigStepper compact label={unit === "sek" ? t("Sekunden") : unit === "m" ? t("Meter") : t("Wdh.")} unit={`${unit === "sek" ? "s" : unit === "m" ? "m" : ""}${exSide === "side" ? ` ${t("je Seite")}` : ""}`}
                   value={cur.reps} ghost={repsGhost} step={unit === "m" ? 10 : unit === "sek" ? 5 : 1} onChange={(v) => updSet(curSi, { reps: v })} />
               </div>
+              {pacer.on && tempo && <SetPacerView p={pacer} tempo={tempo} lo={sets.lo} hi={sets.hi} side={exSide === "side" ? (sideR ? 2 : 1) : 0} />}
               {(delta || prNeed != null) && (
                 <div className="flex flex-wrap items-center gap-1.5" data-noswipe>
                   {delta && <span className="mv-ghost-pill" data-dir={delta.dir}>
@@ -1340,6 +1383,18 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
           <div className="space-y-4">
             <ExercisePhoto ex={ex} motion className="aspect-[16/10] w-full rounded-2xl" />
             <p className="text-sm text-foreground/85">{gCue(ex)}</p>
+            {(tempo?.kind === "reps" || gymSideText(ex)) && (
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {tempo?.kind === "reps" && <span className="rounded-full border border-line px-2 py-0.5">{t("Takt")}: {gymTempoText(tempo, getLang() === "en")}</span>}
+                {gymSideText(ex) && <span className="rounded-full border border-line px-2 py-0.5">{t(gymSideText(ex))}</span>}
+              </div>
+            )}
+            {GYM_PHASES[ex.id] && (
+              <div>
+                <p className="mb-1 text-sm font-semibold">{t("So läuft die Übung")}</p>
+                <ol className="space-y-1 text-sm">{GYM_PHASES[ex.id].map((ph, k) => <li key={k} className="flex gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">{k + 1}</span>{getLang() === "en" ? ph.en : ph.de}</li>)}</ol>
+              </div>
+            )}
             <StepGraphic ex={ex} />
             <MuscleMap muscles={ex.muscles} showLegend className="mx-auto max-w-[260px]" />
             {sets && <PlateCalc kg={curKg} ex={ex} />}
@@ -1351,6 +1406,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
               </div>
             )}
             {timed && tm && <Button variant="ghost" onClick={() => { setTm(null); setSheet(null); }}><RotateCcw aria-hidden="true" />{t("Block neu starten")}</Button>}
+            <Button variant="outline" className="w-full" onClick={() => { setSheet(null); setFbOpen(true); }}><MessageSquarePlus aria-hidden="true" />{t("Rückmeldung zu dieser Übung")}</Button>
           </div>
         )}
       </Sheet>
@@ -1372,6 +1428,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
           </div>
         </div>
       )}
+      <FeedbackSheet open={fbOpen} onOpenChange={setFbOpen} context={fbCtx} />
       {trailer && <WorkoutTrailer w={w} onDone={endTrailer} />}
       <Celebration3D open={!!cheer} variant="studio" title={t("Workout geschafft!")} subtitle={t("Stark – gleich siehst du deine Auswertung.")}
         onDone={() => { const wk = cheer; setCheer(null); if (wk) finishWorkout(wk); }} />

@@ -1,7 +1,9 @@
 // Welle 12 – Rückmeldung in unter 10 Sekunden: 1 Tipp Kategorie → optional Detail → optional ein Satz → Senden.
 // Der Kontext (Bildschirm, Übung, Phase, Seite, Wiederholung, Zeit, App-Stand, Gerät, Sprache) wird automatisch mitgeschickt.
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Check, Clock, HeartPulse, Image as ImageIcon, Lightbulb, ListOrdered, MessageSquarePlus, Mic, MoreHorizontal, MousePointerClick, Send, Type, WifiOff } from "lucide-react";
+import { ArrowLeftRight, Check, Clock, HeartPulse, Image as ImageIcon, Lightbulb, ListOrdered, Mail, MessageSquarePlus, Mic, MoreHorizontal, MousePointerClick, Send, Type, WifiOff } from "lucide-react";
+import { sendMailToSelf } from "@/lib/m365";
+import { IS_WEB } from "@/lib/platform";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -9,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { t, getLang, locale } from "@/i18n";
 import {
-  addFeedback, FB_CATEGORIES, FB_OPEN_EVENT, FB_STATUS_LABEL, feedbackContext, readFeedback, syncFeedback,
+  addFeedback, FB_CATEGORIES, FB_OPEN_EVENT, FB_STATUS_LABEL, feedbackContext, readFeedback, syncFeedback, weekLines, weekSummary,
   type FbCategory, type FbContext, type FbEntry,
 } from "@/lib/feedback";
 
@@ -136,8 +138,18 @@ export function FeedbackHost() {
 const STATUS_STYLE: Record<FbEntry["status"], string> = { neu: "bg-sunken text-foreground/85", geplant: "bg-primary/15 text-primary", umgesetzt: "bg-primary text-primary-foreground", abgelehnt: "bg-sunken text-foreground/70" };
 
 /** Meine Rückmeldungen mit Status (neu · geplant · umgesetzt). */
-export function MyFeedbackList() {
+export function MyFeedbackList({ mail }: { mail?: string }) {
   const [list, setList] = useState<FbEntry[]>(readFeedback);
+  const [sending, setSending] = useState(false);
+  const week = weekSummary(list);
+  const lines = weekLines(week, t);
+  const subject = t("Kineo – Rückmeldungen der Woche");
+  const sendWeek = async () => {
+    if (IS_WEB || !mail) { window.open(`mailto:${mail ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener"); return; }
+    setSending(true);
+    try { await sendMailToSelf(mail, subject, lines); toast.success(t("Wochenblick an {mail} gesendet.", { mail })); }
+    catch { toast.error(t("E-Mail konnte nicht gesendet werden. Bitte Verbindung prüfen.")); } finally { setSending(false); }
+  };
   const [state, setState] = useState<"" | "ok" | "offline" | "error">("");
   useEffect(() => {
     const h = () => setList(readFeedback());
@@ -153,6 +165,20 @@ export function MyFeedbackList() {
         <p className="text-sm text-foreground/85">{list.length ? t("{n} Rückmeldungen · {o} noch nicht übertragen", { n: list.length, o: open }) : t("Noch keine Rückmeldungen. Im Player, an jeder Übung und in Frag Kineo kannst du in wenigen Sekunden etwas melden.")}</p>
         <Button variant="outline" className="h-10" onClick={() => { const ev = new CustomEvent(FB_OPEN_EVENT, { detail: {} }); window.dispatchEvent(ev); }}><MessageSquarePlus aria-hidden="true" />{t("Rückmeldung geben")}</Button>
       </div>
+      {list.length > 0 && (
+        <section className="rounded-2xl border border-line bg-sunken/50 p-3" aria-labelledby="fb-week">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="fb-week" className="text-sm font-semibold">{t("Diese Woche")}</h3>
+            <Button variant="ghost" className="h-10" disabled={sending} onClick={() => void sendWeek()}><Mail aria-hidden="true" />{t("Als Mail an mich")}</Button>
+          </div>
+          <dl className="mt-1 grid grid-cols-3 gap-2 text-center">
+            {([[t("gemeldet"), week.total], [t("neu"), week.neu], [t("umgesetzt (30 Tage)"), week.umgesetzt]] as [string, number][]).map(([l, n]) => (
+              <div key={l} className="rounded-xl bg-background/60 px-2 py-1.5"><dt className="text-[11px] text-foreground/75">{l}</dt><dd className="text-lg font-semibold tabular-nums">{n}</dd></div>
+            ))}
+          </dl>
+          {lines.slice(2, -1).map((l) => <p key={l} className="mt-1.5 text-xs text-foreground/85">{l}</p>)}
+        </section>
+      )}
       {state === "offline" && <p className="flex items-center gap-1.5 text-xs text-foreground/75" role="status"><WifiOff className="size-3.5" aria-hidden="true" />{t("Offline – wird später übertragen.")}</p>}
       {state === "error" && open > 0 && <p className="text-xs text-foreground/75" role="status">{t("Übertragung gerade nicht möglich – Kineo versucht es später erneut.")}</p>}
       <ul className="space-y-2">

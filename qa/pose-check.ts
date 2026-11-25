@@ -9,6 +9,8 @@ const rig = buildRig(m);
 scene.add(rig.root);
 const w = (o: THREE.Object3D, local = new THREE.Vector3()) => o.localToWorld(local.clone());
 const issues: string[] = [];
+/** Clips mit Flugphase (Sprünge): schwebende Füße sind dort gewollt. */
+const AIRBORNE = new Set(["SX-15", "SX-56", "SX-57", "SX-58", "SX-60"]);
 const report: string[] = [];
 
 for (const [id, clip0] of Object.entries(CLIPS)) {
@@ -29,8 +31,12 @@ for (const [id, clip0] of Object.entries(CLIPS)) {
       const props = r.clip.props ?? [];
       // Stufe: Fußballen auf der Kante (Fersen dürfen darunter absinken); Füße auf dem Stuhl (Liegestütz erhöht) bzw. Hängen an der Stange
       const onStep = props.includes("step") && minY > 0.08 && minY < 0.2;
-      const supported = props.includes("chairBehind") && r.clip.ground !== true || props.includes("pullbar") && minY < 0.6;
-      if (r.clip.base === "stand" && !seated && minY > 0.03 && !onStep && !supported) issues.push(`${tag}: Füße schweben (${minY.toFixed(2)})`);
+      const supported = props.includes("chairBehind") && r.clip.ground !== true || (props.includes("pullbar") && minY < 0.6 || props.includes("pullbarHigh") && minY < 0.8);
+      // Welle 13: Sprünge (Flugphase), Füße auf Box/Stufe, Geräte (Rad, Crosstrainer), Handstand an der Wand, Sitzen am Boden (L-Sitz)
+      const onBox = props.includes("step") && minY < 0.37;
+      const device = props.some((q) => q === "bike" || q === "crosstrainer" || q === "wall" || q === "ballBack");
+      const air = AIRBORNE.has(id) || id === "SX-71";
+      if (r.clip.base === "stand" && !seated && minY > 0.03 && !onStep && !supported && !onBox && !device && !air) issues.push(`${tag}: Füße schweben (${minY.toFixed(2)})`);
       for (const [n, h] of [["linke Hand", handL], ["rechte Hand", handR]] as const) {
         const d = new THREE.Vector2(h.x - chest.x, h.z - chest.z).length();
         if (Math.abs(h.y - chest.y) < 0.12 && d < 0.1) issues.push(`${tag}: ${n} im Brustkorb`);

@@ -22,6 +22,8 @@ files.push("src/components/knowledge-box.tsx", "src/components/program-sheet.tsx
 /* Welle 11: Befinden, Quiz, Programm-Story, Frag Kineo 2.0, Studio-Wirkung */
 /* Welle 12: Übungsablauf im Player, Feedback */
 files.push("src/components/flow-hud.tsx", "src/components/feedback-sheet.tsx");
+/* Welle 13: Satz-Takt, Wochenblick */
+files.push("src/components/training/set-pacer.tsx", "src/lib/feedback.ts");
 files.push("src/components/checkin.tsx", "src/components/knowledge-quiz.tsx", "src/components/program-story.tsx", "src/components/kineo-core.tsx", "src/lib/assistant-suggest.ts", "src/data/gym-effects.ts");
 const keys = new Set<string>();
 for (const f of files) {

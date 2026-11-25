@@ -2,7 +2,7 @@
 import { HScroll } from "@/components/hscroll";
 import type React from "react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowDown, ArrowLeft, ArrowUp, FlaskConical, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw, Sparkles } from "lucide-react";
+import { Activity, ArrowDown, ArrowLeft, ArrowUp, FlaskConical, Wind, Gauge, Search, Pause, Play, Plus, SlidersHorizontal, RotateCcw, Sparkles, MessageSquarePlus } from "lucide-react";
 import { TechniqueCard } from "@/components/training/technique-card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -15,6 +15,8 @@ import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, P
 import type { Region } from "@/data/movelet";
 import { GCTX_LABEL, GCTX_ORDER, GYM_EFFECT_BASIS, gymEffect, gymEffectText, gymGoodFor, type GCtx } from "@/data/gym-effects";
 import { figLook } from "@/lib/figure";
+import { GYM_PHASES, gymSideText, gymTempo, gymTempoText } from "@/data/gym-flow";
+import { openFeedback } from "@/lib/feedback";
 import { useFigLook } from "@/lib/use-fig-look";
 
 /** 3D-Bewegungsmuster als Ersatz, solange es für eine Übung noch kein Foto gibt (nur für Übungen im Stand). */
@@ -131,7 +133,8 @@ export function StepGraphic({ ex }: { ex: GymEx }) {
         })}
       </ol>
       <p className="flex flex-wrap gap-1.5 text-[11px]">
-        {ex.unit === "kg" || ex.unit === "bw" ? <span className="rounded-full border border-line px-2 py-0.5">{t("Tempo: 2 s ablassen · kurz halten · zügig zurück")}</span> : null}
+        {gymTempo(ex).kind === "reps" ? <span className="rounded-full border border-line px-2 py-0.5">{t("Takt")}: {gymTempoText(gymTempo(ex), getLang() === "en")}</span> : null}
+        {gymSideText(ex) ? <span className="rounded-full border border-line px-2 py-0.5">{t(gymSideText(ex))}</span> : null}
         <span className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5"><Wind className="size-3" aria-hidden="true" />{pushPull || ex.pattern === "knie" || ex.pattern === "huefte" ? t("Ausatmen bei der Anstrengung") : t("Gleichmäßig atmen")}</span>
         <span className="rounded-full border border-line px-2 py-0.5">{PATTERN_LABEL[ex.pattern][L()]}</span>
         {ex.equip.filter((q) => q !== "koerper").map((q) => <span key={q} className="rounded-full border border-line px-2 py-0.5">{GEQUIP_LABEL[q][L()]}</span>)}
@@ -141,7 +144,9 @@ export function StepGraphic({ ex }: { ex: GymEx }) {
 }
 
 /** Fotorealistische Bewegungsdarstellung: Start- und Endposition blenden weich ineinander über. */
-export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; className?: string; compact?: boolean; motion?: boolean }) {
+export function ExercisePhoto({ ex, className, compact, motion, side, sync }: { ex: GymEx; className?: string; compact?: boolean; motion?: boolean;
+  /** Welle 13: Seite der einseitigen Übung (2 = rechts → Bild gespiegelt, 3D-Figur auf der rechten Seite) */ side?: 0 | 1 | 2;
+  /** Welle 13: 3D-Figur folgt dem Satz-Takt (Anteil der laufenden Wiederholung, Sekunden je Wiederholung) */ sync?: { frac: number; rep: number } }) {
   useFigLook(); // Standbilder wechseln sofort mit der Einstellung „3D-Figur“
   const real = !!photo(ex.id);
   const a = still(ex.id), b = still(ex.id, true);
@@ -158,9 +163,10 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
     return (
       <div className={cn("mv-stage dark relative overflow-hidden rounded-3xl border border-line bg-black", className)}>
         <Suspense fallback={<div className="absolute inset-0 grid place-items-center p-4"><MuscleMap muscles={ex.muscles} className="w-full max-w-[200px]" /></div>}>
-          <Mannequin3D exerciseId={visualClip(ex)} regions={regions} seated={false} label={t("Bewegungsmuster: {name}", { name: gName(ex) })} className="absolute inset-0" />
+          <Mannequin3D exerciseId={visualClip(ex)} regions={regions} seated={false} label={t("Bewegungsmuster: {name}", { name: gName(ex) })} className="absolute inset-0"
+            side={side === 1 ? "l" : side === 2 ? "r" : undefined} sync={sync} />
         </Suspense>
-        <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white/85 backdrop-blur">{t("Bewegungsmuster in 3D")}</span>
+        {!side && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white/85 backdrop-blur">{t("Bewegungsmuster in 3D")}</span>}
       </div>
     );
   }
@@ -175,9 +181,9 @@ export function ExercisePhoto({ ex, className, compact, motion }: { ex: GymEx; c
   const labels = [t("Start"), t("Ende")];
   return (
     <figure className={cn("group relative overflow-hidden rounded-3xl border border-line bg-black", className)}>
-      <img src={a} alt={t("{name} – Ausgangsposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false}
+      <img src={a} alt={t("{name} – Ausgangsposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false} style={side === 2 ? { transform: "scaleX(-1)" } : undefined}
         className={cn("absolute inset-0 size-full object-cover transition-opacity duration-700 ease-in-out", b && phase === 1 ? "opacity-0" : "opacity-100")} />
-      {b && <img src={b} alt={t("{name} – Endposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false}
+      {b && <img src={b} alt={t("{name} – Endposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false} style={side === 2 ? { transform: "scaleX(-1)" } : undefined}
         className={cn("absolute inset-0 size-full object-cover transition-opacity duration-700 ease-in-out", phase === 1 ? "opacity-100" : "opacity-0")} />}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/70 to-transparent" aria-hidden="true" />
       {b && !compact && (
@@ -270,6 +276,13 @@ export function ExerciseDetail({ ex, open, onOpenChange, action, renderAction, e
             </div>
             <GymEffectBlock ex={shown} />
             <StepGraphic ex={shown} />
+            {GYM_PHASES[shown.id] && (
+              <div className="rounded-2xl border border-line bg-sunken p-3">
+                <p className="mb-1.5 text-sm font-semibold">{t("So läuft die Übung")}</p>
+                <ol className="space-y-1 text-sm">{GYM_PHASES[shown.id].map((ph, k) => <li key={k} className="flex gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">{k + 1}</span>{getLang() === "en" ? ph.en : ph.de}</li>)}</ol>
+              </div>
+            )}
+            <Button variant="ghost" className="h-11 self-start rounded-xl" onClick={() => openFeedback({ context: { screen: t("Studio › Übungen"), exId: shown.id, exName: gName(shown) } })}><MessageSquarePlus aria-hidden="true" />{t("Rückmeldung")}</Button>
             <TechniqueCard key={`tc-${shown.id}`} ex={shown} equipment={equipment} onPick={(g) => setAlt(g.id === ex?.id ? null : g)} />
           </>
         )}

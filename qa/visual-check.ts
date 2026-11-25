@@ -1,11 +1,10 @@
 // Welle 12 – Findet falsche Zuordnungen zwischen Übung und Darstellung: Foto, 3D-Bewegung, Name, Schritte, Hinweise.
-// Prüft je Büro-Übung (alle 138) und Studio-Übung (alle 310, Studio nur als Bericht):
+// Prüft je Büro-Übung (alle 138); Studio siehe qa/studio-check.ts:
 //   Position (Sitzen/Stehen/Boden), Hilfsmittel (verlangt ↔ gezeigt), Seiten (einseitig ↔ Seitenangabe ↔ gespiegelte Animation),
 //   geliehene Bewegungen, Foto-Fehler, Tempo/Wiederholungen plausibel, Phasen vollständig.
 // Aufruf: bun qa/visual-check.ts [--list]   (Exit-Code 1 bei Fehlern im Büro-Teil)
 import { existsSync, readdirSync } from "node:fs";
 import { EXERCISES, type Equip } from "../src/data/movelet";
-import { GYM, type GEquip } from "../src/data/gym";
 import { CLIPS, CLIP_ALIAS, SEATED_OK, clipFor, type Prop } from "../src/components/mannequin/clips";
 import { PHOTO_META, photoFits } from "../src/data/visual-meta";
 import { FLOW, ONE_SIDED_HINT, flowOf, planFlow, repSecs } from "../src/data/exercise-flow";
@@ -102,24 +101,9 @@ for (const ex of EXERCISES) {
   rows.push(`${ex.id} | ${ex.de} | ${shown}${alias ? ` (Bewegung von ${alias})` : own ? "" : ""} | ${ex.pos.join("/")}${ex.req.length ? " · " + ex.req.join(", ") : ""} | ${flow.side}${flow.kind === "reps" ? ` · ${plan.reps}× ${repSecs(flow)} s` : ` · ${flow.kind}`}`);
 }
 
-// Studio: Bericht (Hilfsmittel ↔ Requisiten der geliehenen Bewegung, Position)
-const GE_PROPS: Partial<Record<GEquip, Prop[]>> = { kettlebell: ["kettlebell", "kettlebellL"], klimmzug: ["pullbar"], schlinge: ["strapsHands", "strapsBack", "strapsFeet"], band: ["band", "anchorBand", "footBand", "backBand"], miniband: ["miniband"], rolle: ["roller", "rollerThigh", "rollerCalf", "rollerBack", "rollerUnder"], box: ["step"], kurzhantel: ["dumbbells", "kettlebell", "kettlebellL"] };
-const gymPhoto = new Set(readdirSync("src/assets/gym").map((f) => f.replace(/\.webp$/, "")));
-const gymIssues: string[] = [];
-let gymWithPhoto = 0;
-for (const g of GYM) {
-  const photo = gymPhoto.has(g.id.toLowerCase()) && gymPhoto.has(`${g.id.toLowerCase()}-b`);
-  if (photo) { gymWithPhoto++; continue; }
-  const r = g.clip ? clipFor(g.clip, false) : null;
-  if (!r) { gymIssues.push(`${g.id} ${g.de}: keine Bewegung`); continue; }
-  const props = r.clip.props ?? [];
-  for (const q of g.equip) { const need = GE_PROPS[q]; if (need && !need.some((p) => props.includes(p))) gymIssues.push(`${g.id} ${g.de}: 3D (von ${g.clip}) zeigt „${q}“ nicht`); }
-  if (/Burpee|Snatch|Reißen|Man Maker|Jack|Thruster|Clean|Umsetzen/i.test(g.de) && !/EX-110|EX-116|EX-121|EX-088/.test(g.clip ?? "")) gymIssues.push(`${g.id} ${g.de}: Ablauf mit mehreren Phasen, 3D zeigt nur ${g.clip}`);
-}
-
 console.log(`Büro: ${EXERCISES.length} Übungen · gezeigt Foto ${photoShown} / 3D ${threeShown} · Fotos mit Bildfehler (→ 3D) ${photoOff} · geliehene 3D-Bewegungen ${aliasCount} · Übungen mit Foto, die sitzend und stehend vorkommen ${photoPosSwap}`);
-console.log(`Studio (Bericht): ${GYM.length} Übungen, ${gymWithPhoto} mit Foto, ${GYM.length - gymWithPhoto} mit 3D · Auffälligkeiten ${gymIssues.length}`);
-if (LIST) { console.log("\nÜbersicht Büro:"); rows.forEach((r) => console.log(r)); console.log("\nStudio-Auffälligkeiten:"); gymIssues.forEach((r) => console.log(r)); }
+console.log("Studio: eigene Prüfung qa/studio-check.ts (seit Welle 13 als Fehler)");
+if (LIST) { console.log("\nÜbersicht Büro:"); rows.forEach((r) => console.log(r)); }
 for (const n of notes) console.log("Hinweis:", n);
 console.log(fails.length ? `\nFEHLER (${fails.length}):\n${fails.join("\n")}` : `\nOK – ${ok} Prüfungen, 0 Fehler`);
 process.exit(fails.length ? 1 : 0);

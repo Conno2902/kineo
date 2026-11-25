@@ -6,7 +6,7 @@ import { OneDriveforBusinessService } from "../../generated";
 import { IS_WEB } from "@/lib/platform";
 import { graph } from "@/lib/web-account";
 
-export const APP_STAND = "Welle 12 · 24.11.2026";
+export const APP_STAND = "Welle 13 · 25.11.2026";
 export const FB_KEY = "kineo:feedback";
 export const FB_EVENT = "kineo:feedback-changed";
 export const FB_OPEN_EVENT = "kineo:feedback-open";
@@ -203,4 +203,28 @@ export const pendingFeedback = () => readFeedback().filter((e) => !e.synced).len
 /** Öffnet das Feedback-Fenster von überall (z. B. Befehlspalette, Übungsdetail, Frag Kineo). */
 export function openFeedback(o: { cat?: FbCategory; text?: string; context?: Partial<FbContext> } = {}) {
   window.dispatchEvent(new CustomEvent(FB_OPEN_EVENT, { detail: o }));
+}
+
+/** Welle 13 – Wochenblick: was in den letzten 7 Tagen gemeldet wurde (Status, häufigste Kategorien und Übungen). */
+export interface FbWeek { total: number; neu: number; geplant: number; umgesetzt: number; cats: [FbCategory, number][]; exercises: [string, number][]; from: Date; to: Date }
+export function weekSummary(list: FbEntry[], now = new Date()): FbWeek {
+  const from = new Date(now.getTime() - 7 * 864e5);
+  const recent = list.filter((e) => new Date(e.at) >= from && new Date(e.at) <= now);
+  const count = <K extends string>(keys: K[]) => { const m = new Map<K, number>(); for (const k of keys) m.set(k, (m.get(k) ?? 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3); };
+  return {
+    total: recent.length, neu: recent.filter((e) => e.status === "neu").length, geplant: recent.filter((e) => e.status === "geplant").length,
+    umgesetzt: list.filter((e) => e.status === "umgesetzt" && new Date(e.at) >= new Date(now.getTime() - 30 * 864e5)).length,
+    cats: count(recent.map((e) => e.cat)), exercises: count(recent.map((e) => e.exName).filter((x): x is string => !!x)), from, to: now,
+  };
+}
+/** Zeilen für die Wochen-Mail (menschenlesbar, ohne Technik). */
+export function weekLines(w: FbWeek, tr: (s: string, v?: Record<string, string | number>) => string): string[] {
+  const label = (c: FbCategory) => tr(FB_CATEGORIES.find((x) => x.id === c)?.de ?? "Sonstiges");
+  return [
+    tr("{n} Rückmeldungen in den letzten 7 Tagen – {a} neu, {b} geplant.", { n: w.total, a: w.neu, b: w.geplant }),
+    tr("{n} Rückmeldungen in den letzten 30 Tagen umgesetzt.", { n: w.umgesetzt }),
+    ...(w.cats.length ? [tr("Häufigste Themen: {list}", { list: w.cats.map(([c, n]) => `${label(c)} (${n})`).join(", ") })] : []),
+    ...(w.exercises.length ? [tr("Meiste Meldungen: {list}", { list: w.exercises.map(([e, n]) => `${e} (${n})`).join(", ") })] : []),
+    tr("Alle Einträge: OneDrive › Apps › Kineo › Kineo-Feedback.csv (öffnet in Excel, Filter „Status = neu“)."),
+  ];
 }

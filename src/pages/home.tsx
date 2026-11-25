@@ -3825,7 +3825,7 @@ export function HomePage() {
               </Panel>
             </ProfSection>
             <ProfSection id="prof-feedback" title={tr("Meine Rückmeldungen")} sub={tr("Was du gemeldet hast und was daraus geworden ist – neu, geplant, umgesetzt")} scope="both" icon={MessageSquarePlus} status={undefined} open={profOpen.includes("prof-feedback")} onToggle={toggleProf}>
-              <Panel className="p-5">{profOpen.includes("prof-feedback") && <MyFeedbackList />}</Panel>
+              <Panel className="p-5">{profOpen.includes("prof-feedback") && <MyFeedbackList mail={me.data?.mail ?? undefined} />}</Panel>
             </ProfSection>
             <ProfSection id="prof-data" title={tr("Daten & Datenschutz")} sub={tr("Was gespeichert wird, Export, Sicherung und Löschen")} scope="both" icon={ShieldCheck} status={dataStatus} open={profOpen.includes("prof-data")} onToggle={toggleProf}>
               <Panel className="space-y-4 p-5">
