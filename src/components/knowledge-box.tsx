@@ -65,11 +65,11 @@ export function KnowledgeBox({ open, onOpenChange, tab }: { open: boolean; onOpe
           <SheetDescription>{t("{n} von {total} Wissenshappen entdeckt – in den Übergängen deiner Pausen und im Quiz.", { n, total })}</SheetDescription>
         </SheetHeader>
         <div className="space-y-4 px-4">
-          <div role="tablist" aria-label={t("Wissensbox")} className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-sunken/70 p-1">
+          <div role="tablist" aria-label={t("Wissensbox")} className="mv-segbar grid grid-cols-2 gap-1 rounded-2xl border border-line bg-sunken/70 p-1">
             {([["sammlung", t("Sammlung"), BookOpen], ["quiz", t("Quiz"), Sparkles]] as const).map(([id, label, Icon]) => (
               <button key={id} type="button" role="tab" id={`kb-tab-${id}`} aria-selected={view === id} aria-controls={`kb-panel-${id}`} onClick={() => setView(id)}
                 className={cn("mv-press flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
-                  view === id ? "bg-primary text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" : "text-foreground/80 hover:bg-glass-strong")}>
+                  view === id ? "mv-seg-on" : "text-foreground/80 hover:bg-glass-strong")}>
                 <Icon className="size-4" aria-hidden="true" />{label}
               </button>
             ))}

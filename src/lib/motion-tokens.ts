@@ -27,7 +27,7 @@ export const T_SLOW = { duration: DUR_S.slow, ease: EASE_OUT } as const;
 export const cssTransition = (prop = "all", d: keyof typeof DUR = "base", curve: "out" | "spring" = "out") =>
   `${prop} ${DUR[d]}ms ${curve === "spring" ? SPRING_CSS : EASE_OUT_CSS}`;
 
-type VtDoc = Document & { startViewTransition?: (cb: () => void) => { finished?: Promise<unknown> } | undefined };
+type VtDoc = Document & { startViewTransition?: (cb: () => void) => { finished?: Promise<unknown>; skipTransition?: () => void } | undefined };
 
 /**
  * Führt eine Zustandsänderung als View-Transition aus (weicher Überblend-Wechsel), sofern der Browser das kann
@@ -35,7 +35,7 @@ type VtDoc = Document & { startViewTransition?: (cb: () => void) => { finished?:
  * Mit `from` (Bildschirmpunkt, z. B. Mitte des angetippten Knopfs) öffnet sich die neue Ansicht als wachsender Kreis
  * genau von dort – der Wechsel Büro ↔ Studio fühlt sich an wie ein Lichtschalter in eine andere Welt.
  */
-export function viewTransition(fn: () => void, from?: { x: number; y: number }): void {
+export function viewTransition(fn: () => void, from?: { x: number; y: number }, variant?: "start"): void {
   const doc = typeof document !== "undefined" ? (document as VtDoc) : null;
   let reduced = true;
   try { reduced = prefersReduced(); } catch { /* kein Fenster */ }
@@ -45,16 +45,39 @@ export function viewTransition(fn: () => void, from?: { x: number; y: number }):
     html.style.setProperty("--vt-x", `${Math.round(from.x)}px`);
     html.style.setProperty("--vt-y", `${Math.round(from.y)}px`);
     html.classList.add("mv-vt-reveal");
+    html.classList.toggle("mv-vt-start", variant === "start");
   }
   try {
     // flushSync: React schreibt das DOM sofort, damit der Browser den neuen Zustand erfasst
-    const vt = doc.startViewTransition.call(doc, () => { flushSync(fn); });
-    const done = () => html.classList.remove("mv-vt-reveal");
+    let ran = false;
+    const vt = doc.startViewTransition.call(doc, () => { ran = true; flushSync(fn); });
+    /* Langsames Gerät: Kommt der Wechsel nicht binnen 450 ms zustande, ohne Übergang weiter – die Bedienung hat Vorrang */
+    window.setTimeout(() => { if (!ran) { try { vt?.skipTransition?.(); } catch { /* egal */ } } }, 450);
+    const done = () => { html.classList.remove("mv-vt-reveal"); html.classList.remove("mv-vt-start"); };
     if (vt && vt.finished && typeof vt.finished.then === "function") vt.finished.then(done, done); else window.setTimeout(done, 900);
   } catch {
     html.classList.remove("mv-vt-reveal");
+    html.classList.remove("mv-vt-start");
     fn();
   }
+}
+
+/* Facelift (26.11.): Woher kam der letzte Tipp? Mitte des angetippten Knopfs – von dort öffnet sich z. B. der Pausen-Player. */
+let lastTap: { x: number; y: number; t: number } | null = null;
+if (typeof window !== "undefined") {
+  /* Erfassungsphase am Fenster: läuft vor den Klick-Handlern der App – auch bei Enter/Leertaste auf einem Knopf */
+  window.addEventListener("click", (e) => {
+    const el = (e.target instanceof Element ? e.target.closest("button, a, [role=button]") : null) as HTMLElement | null;
+    const r = el?.getBoundingClientRect();
+    lastTap = r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2, t: Date.now() } : { x: e.clientX, y: e.clientY, t: Date.now() };
+  }, { capture: true, passive: true });
+}
+/** Ausgangspunkt für eine Kreis-Öffnung: letzter Tipp (bis 1,5 s alt), sonst das fokussierte Element (Tastatur), sonst keiner. */
+export function tapPoint(): { x: number; y: number } | undefined {
+  if (lastTap && Date.now() - lastTap.t < 1500 && Date.now() >= lastTap.t) return { x: lastTap.x, y: lastTap.y };
+  const el = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+  if (el && el !== document.body) { const r = el.getBoundingClientRect(); if (r.width) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+  return undefined;
 }
 
 export type HapticKind = "tap" | "set" | "done";

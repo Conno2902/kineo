@@ -6,6 +6,7 @@ import { useChapter } from "@/lib/chapter";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type React from "react";
+import { tapPoint, viewTransition } from "@/lib/motion-tokens";
 import { toast } from "sonner";
 import {
   Activity, Cloud, CloudOff, BatteryFull, BatteryLow, BatteryMedium, CalendarRange, Check, ChevronDown, ChevronUp, Compass, Dumbbell, Flame, GripVertical, Info, LineChart, MoreHorizontal, PersonStanding, Play, Repeat, Shield, Shuffle, Settings2, SlidersHorizontal, Sparkles, Star, Timer, Trash2, Trophy, X, Zap,
@@ -259,7 +260,10 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
   const six = useMemo(() => sixpackStatus(gym.sessions), [gym.sessions]);
   const mobWeek = useMemo(() => { const cut = Date.now() - 7 * 864e5; return gym.sessions.filter((s) => s.goal === "mobil" && new Date(s.at).getTime() >= cut).length; }, [gym.sessions]);
   const start = (w: Workout) => {
-    setActive({ w: fitWorkout(w, studioOf(gym.studio)), idx: 0, startedAt: Date.now() }); setPreview(null); setGym((g) => ({ ...g, last: w }));
+    /* Facelift: das Workout öffnet sich als Kreis aus dem angetippten Knopf (sofort bei „Bewegung reduzieren“) */
+    const fit = fitWorkout(w, studioOf(gym.studio));
+    viewTransition(() => { setActive({ w: fit, idx: 0, startedAt: Date.now() }); setPreview(null); }, tapPoint(), "start");
+    setGym((g) => ({ ...g, last: w }));
     /* Eigenes Workout gestartet: Korb leeren – es bleibt unter „Letztes wiederholen“ und lässt sich als Favorit speichern */
     if (draftWid && w.id === draftWid) { setDraftWid(null); setDraft((d) => ({ ...d, ids: [] })); }
   };
@@ -398,7 +402,7 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
           {SUBS.map((s) => (
             <button key={s.id} type="button" onClick={() => { setSub(s.id); window.scrollTo({ top: 0 }); }} aria-current={sub === s.id || (s.id === "coach" && sub === "planen") ? "page" : undefined}
               className={cn("mv-press flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold sm:flex-row sm:gap-1.5 sm:text-sm focus-visible:outline-2 focus-visible:outline-ring",
-                (sub === s.id || (s.id === "coach" && sub === "planen")) ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]" : "text-foreground/75 hover:text-foreground")}>
+                (sub === s.id || (s.id === "coach" && sub === "planen")) ? "mv-seg-on" : "text-foreground/75 hover:text-foreground")}>
               <s.icon className="size-4" aria-hidden="true" />{t(s.label)}
             </button>
           ))}
@@ -556,8 +560,8 @@ export function TrainingTab({ gym, setGym, exclusions, experience, onTour, calen
             {favIds.length >= 2 && (
               <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-[var(--mv-accent2)]/8 px-3 py-2.5" data-tour="tr-mine">
                 <Heart className="size-4 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-hidden="true" />
-                <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">{t("Mein Programm")}</span> · {tn(favIds.length, "{n} Lieblingsübung", "{n} Lieblingsübungen")}</p>
-                <Button className="h-10 rounded-xl" onClick={openFavs}><Play aria-hidden="true" />{t("Als Workout öffnen")}</Button>
+                <p className="min-w-0 flex-1 basis-[11rem] text-sm"><span className="font-semibold">{t("Mein Programm")}</span> · {tn(favIds.length, "{n} Lieblingsübung", "{n} Lieblingsübungen")}</p>
+                <Button className="ml-auto h-10 rounded-xl" onClick={openFavs}><Play aria-hidden="true" />{t("Als Workout öffnen")}</Button>
               </div>
             )}
             {favIds.length === 1 && <p className="mb-3 flex items-center gap-2 text-xs text-foreground/75"><Heart className="size-3.5 text-[var(--mv-accent2)]" aria-hidden="true" />{t("Noch eine Lieblingsübung mit dem Herz merken – dann entsteht daraus „Mein Programm“.")}</p>}

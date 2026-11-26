@@ -54,7 +54,7 @@ import { PersonProfile } from "@/components/person-profile";
 import { rememberProfileSex } from "@/lib/figure";
 import gymBg from "@/assets/splash/gym-bg.webp";
 import { prefersReduced } from "@/lib/motion";
-import { viewTransition } from "@/lib/motion-tokens";
+import { tapPoint, viewTransition } from "@/lib/motion-tokens";
 import { Celebration3D } from "@/components/celebration-lazy";
 import { preloadCelebration } from "@/lib/celebration-preload";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
@@ -140,7 +140,7 @@ import { APP_URL } from "@/lib/brand";
 import { notAfterLunch, suggestBreaks } from "@/lib/slots";
 import { dayKey, effectiveSlots, readLen, readMode, readOwn, writeMode, writeOwn } from "@/lib/own-slots";
 import { activityGrid, goalWeekStreak, milestones, weekStart, workdayStreak } from "@/lib/achievements";
-import { Eyebrow, Panel, RingTimer, Segmented, Stat, Toggle, ToggleGroupField } from "@/components/movelet-ui";
+import { Eyebrow, Panel, RingTimer, Segmented, SitDial, Stat, Toggle, ToggleGroupField } from "@/components/movelet-ui";
 import { cn } from "@/lib/utils";
 import {
   AREA_GROUPS, EXERCISES, buildCustomRoutine, itemSecs, type Pos, REGION_LABEL, TAG_LABEL, alternative, shiftItem, fmt, generate, hardExclusion,
@@ -1025,7 +1025,7 @@ function Player({
           {phase === "work" && !intro && !pipWin && (
             <div className="absolute right-3 top-3 z-10 md:right-4 md:top-4"><SideBadge plan={plan} st={st} compact={mobile} /></div>
           )}
-          <div className={cn("pointer-events-none absolute left-4 top-3.5 max-w-[78%] transition-opacity md:top-4 md:max-w-[70%]", st.side && phase === "work" && "max-w-[calc(100%-8.5rem)] md:max-w-[calc(100%-13rem)]", phase === "transition" && "opacity-0")}>
+          <div className={cn("mv-stage-title pointer-events-none absolute left-4 top-3.5 max-w-[78%] transition-opacity md:top-4 md:max-w-[70%]", st.side && phase === "work" && "max-w-[calc(100%-8.5rem)] md:max-w-[calc(100%-13rem)]", phase === "transition" && "opacity-0")}>
             <Eyebrow>{tr("Übung {a} von {b}", { a: idx + 1, b: r.items.length })} · {tr(ROLE_LABEL[item.role])}</Eyebrow>
             <h1 className="mt-1 text-xl font-semibold tracking-tight drop-shadow md:text-3xl" aria-live="polite">{exName(item.ex)}</h1>
           </div>
@@ -1437,8 +1437,8 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
       {favEx.length >= 2 && onStartFavs && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--mv-accent2)]/40 bg-[var(--mv-accent2)]/8 px-3 py-2.5" data-tour="lib-mine">
           <Heart className="size-4 shrink-0 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" aria-hidden="true" />
-          <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">{tr("Mein Programm")}</span> · {tn(favEx.length, "{n} Lieblingsübung", "{n} Lieblingsübungen")} · {tr("~{m} Min", { m: favMin })}</p>
-          <div className="flex gap-2">
+          <p className="min-w-0 flex-1 basis-[13rem] text-sm"><span className="font-semibold">{tr("Mein Programm")}</span> · {tn(favEx.length, "{n} Lieblingsübung", "{n} Lieblingsübungen")} · {tr("~{m} Min", { m: favMin })}</p>
+          <div className="ml-auto flex gap-2">
             {onDraftFavs && <Button variant="outline" className="h-10 rounded-xl" onClick={() => { onDraftFavs(favEx); setBuilderOpen(true); }}>{tr("Anpassen")}</Button>}
             <Button className="h-10 rounded-xl" onClick={() => onStartFavs(favEx)}><Play aria-hidden="true" />{tr("Starten")}</Button>
           </div>
@@ -1806,7 +1806,7 @@ function ProfSection({ id, title, sub, scope, icon: Icon, status, open, onToggle
         <button type="button" aria-expanded={open} aria-controls={`${id}-c`} onClick={() => onToggle(id)}
           className={cn("mv-press group flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:px-4",
             open ? "border-line-strong bg-glass-strong" : "border-line bg-glass hover:border-primary/50")}>
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-[var(--mv-accent3)] text-primary-foreground shadow-[0_0_24px_-8px_var(--primary)]" aria-hidden="true"><Icon className="size-5" /></span>
+          <span className="mv-tile grid size-10 shrink-0 place-items-center rounded-xl" aria-hidden="true"><Icon className="size-5" /></span>
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight">{title}{scope !== "both" && <ScopeChip k={scope} />}</span>
             <span className="block text-sm font-normal text-foreground/70">{sub}</span>
@@ -2093,7 +2093,13 @@ export function HomePage() {
     const id = window.setTimeout(() => { setTourOffer("app"); try { localStorage.setItem("movelet:tour", "1"); } catch { /* voll */ } }, 1200);
     return () => window.clearTimeout(id);
   }, [store.onboarded, splash]);
-  const [view, setView] = useState<View>({ kind: "home" });
+  const [view, setViewRaw] = useState<View>({ kind: "home" });
+  /* Facelift: Eine Pause öffnet sich als Kreis genau aus dem angetippten Knopf (Ursache → Wirkung).
+     Bei „Bewegung reduzieren“ oder ohne Browser-Unterstützung wechselt die Ansicht sofort. */
+  const setView = useCallback((v: View) => {
+    if (v.kind === "player") { viewTransition(() => setViewRaw(v), tapPoint(), "start"); return; }
+    setViewRaw(v);
+  }, []);
   /** Kurze Feier nach einer vollständig erledigten Pause (vor dem Feedback). */
   const [pauseCheer, setPauseCheer] = useState(false);
   const navRef = useRef<HTMLElement>(null);
@@ -2869,7 +2875,7 @@ export function HomePage() {
         ))}
         <button type="button" onClick={() => setAssistOpen(true)} aria-keyshortcuts="Alt+J" aria-label={tr("Frag Kineo")} title={tr("Frag Kineo (Alt J)")}
           className="mt-2 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
-          <span className="mv-ask-btn grid size-10 place-items-center rounded-xl border border-primary/50 bg-[#07080f]"><KineoCore size={30} /></span>
+          <span className="mv-ask-btn grid size-10 place-items-center rounded-full border border-primary/50 bg-[#07080f]"><KineoCore size={30} /></span>
           {tr("Frag Kineo")}
         </button>
         <button type="button" data-tour="tour-btn" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
@@ -2890,9 +2896,9 @@ export function HomePage() {
           <div className="flex items-center gap-2">
             <ModeSwitch mode={mode} onChange={switchMode} />
             <button type="button" onClick={() => setAssistOpen(true)} aria-label={tr("Frag Kineo")}
-              className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/40 bg-[#07080f] focus-visible:outline-2 focus-visible:outline-ring"><KineoCore size={30} /></button>
+              className="mv-askorb grid size-11 shrink-0 place-items-center rounded-full border border-primary/40 bg-[#07080f] focus-visible:outline-2 focus-visible:outline-ring"><KineoCore size={30} /></button>
             <button type="button" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
-              className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
+              className="mv-chrome-btn grid size-11 shrink-0 place-items-center rounded-full border border-line bg-glass text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"><Compass className="size-4" aria-hidden="true" /></button>
           </div>
         </div>
         {/* Sicherungs-Hinweis (Web) nur auf den Startseiten und im Profil – nicht über jeder Seite */}
@@ -2912,11 +2918,11 @@ export function HomePage() {
           <div className="space-y-5">
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
-            <div data-tour="hero" className="mv-glow-card relative isolate col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6">
+            <div data-tour="hero" className="mv-glow-card mv-hero relative isolate col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:content-center lg:gap-x-9 lg:gap-y-4 lg:px-8">
               {/* Lebendiger Himmel: Farben der Tageszeit, langsam ziehend (ruhig auf Tablet/Handy) */}
               <span className="mv-hero-sky pointer-events-none absolute inset-0" data-part={dayPart(new Date(minuteTick).getHours())} aria-hidden="true"><i /><i /><i /></span>
               <span className={cn("pointer-events-none absolute -right-16 -top-20 size-64 rounded-full opacity-25 blur-3xl transition-colors duration-700", sitMin >= 60 && inWork ? "bg-danger-fg" : sitMin >= 45 && inWork ? "bg-[var(--mv-warn)]" : "bg-primary")} aria-hidden="true" />
-              <div>
+              <div className="lg:col-start-2 lg:row-start-1 lg:self-end">
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-foreground/70">{new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</p>
                 <h1 className="mt-0.5 text-2xl font-semibold tracking-tight md:text-3xl">{myName ? tr(`${greet}, {name}`, { name: myName }) : tr(greet)}</h1>
                 {auszeit.active ? (
@@ -2929,18 +2935,18 @@ export function HomePage() {
                   <p className="mt-2 flex items-center gap-2 text-sm text-foreground/85" role="status"><Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Schön, dass du wieder da bist – heute reicht eine kurze Pause.")}</p>
                 ) : null}
               </div>
-              <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-5">
+              <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-5 lg:contents">
                 <div className="flex items-center gap-4 sm:contents">
-                <div className={cn("shrink-0", sitMin >= 60 && inWork && "mv-sit-alert rounded-full")}>
-                  <RingTimer left={inWork ? Math.min(sitMin, 60) : 0} total={60} size={phone ? 112 : 140}>
+                <div className={cn("shrink-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:self-center", sitMin >= 60 && inWork && "mv-sit-alert rounded-full")}>
+                  <SitDial minutes={sitMin} active={inWork} size={phone ? 120 : 168}>
                     <Hourglass className="mx-auto size-3.5 text-foreground/70" aria-hidden="true" />
-                    <span className="block text-[26px] font-semibold leading-none tabular-nums">{inWork ? sitMin : "–"}</span>
+                    <span className="mv-dial-num block font-semibold leading-none tabular-nums">{inWork ? sitMin : "–"}</span>
                     <span className="mt-1 block text-[10px] leading-tight text-foreground/75">{tr("Min")}<br />{tr("ohne Bewegung")}</span>
-                  </RingTimer>
+                  </SitDial>
                 </div>
                 <p className="min-w-0 flex-1 text-[15px] leading-snug sm:hidden">{sitText}</p>
                 </div>
-                <div className="min-w-0 flex-1 space-y-3">
+                <div className="min-w-0 flex-1 space-y-3 lg:col-start-2 lg:row-start-2 lg:self-start">
                   <p className="hidden text-[15px] leading-snug sm:block" aria-live="polite">{sitText}</p>
                   {gymBridge && inWork && <p className="text-xs text-foreground/75">{gymBridge.text}</p>}
                   <div className="grid gap-2 sm:flex sm:flex-wrap">
@@ -3131,7 +3137,7 @@ export function HomePage() {
             </HScroll>
             </div>}
           </section>
-          <section aria-labelledby="own-h" className="rounded-3xl border border-line bg-glass">
+          <section aria-labelledby="own-h" className="mv-fold rounded-3xl border border-line bg-glass">
             <h2 id="own-h" className="m-0">
               <button type="button" aria-expanded={buildOpen} aria-controls="own-body" onClick={() => toggleHeute("own")}
                 className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
@@ -3265,7 +3271,7 @@ export function HomePage() {
             </div>}
           </section>
           {!activeProg && (
-            <section aria-labelledby="pr-h" className="rounded-3xl border border-line bg-glass">
+            <section aria-labelledby="pr-h" className="mv-fold rounded-3xl border border-line bg-glass">
               <h2 id="pr-h" className="m-0">
                 <button type="button" aria-expanded={progOpen} aria-controls="pr-body" onClick={() => toggleHeute("pr")}
                   className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
@@ -3330,7 +3336,7 @@ export function HomePage() {
             const wk = gymWeek(gs.sessions);
             const tsOpen = heuteOpen === "ts";
             return (
-              <section aria-labelledby="ts-h" data-tour="gym-status" className="rounded-3xl border border-line bg-glass">
+              <section aria-labelledby="ts-h" data-tour="gym-status" className="mv-fold rounded-3xl border border-line bg-glass">
                 <h2 id="ts-h" className="m-0">
                   <button type="button" aria-expanded={tsOpen} aria-controls="ts-body" onClick={() => toggleHeute("ts")}
                     className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">

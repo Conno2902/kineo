@@ -55,13 +55,15 @@ export function ChapterTabs<T extends string>({ name, items, label, value, onCha
     <>
       <div ref={anchor} aria-hidden="true" />
       <div className={cn("mv-chapters sticky top-0 z-20 -mx-4 bg-background/85 px-4 py-2 backdrop-blur-xl md:mx-0 md:rounded-2xl md:px-0", className)}>
-        <div role="group" aria-label={label} className="grid gap-1 rounded-2xl border border-line bg-sunken p-1" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+        <div role="group" aria-label={label} className="mv-segbar relative grid gap-1 rounded-2xl border border-line bg-sunken p-1" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+          {/* Facelift: die Markierung gleitet zum gewählten Kapitel (Ursache → Wirkung), statt hart umzuspringen */}
+          <span aria-hidden="true" className="mv-seg-thumb" style={{ "--i": Math.max(0, items.findIndex((x) => x.id === value)), "--n": items.length } as React.CSSProperties} />
           {items.map((it) => {
             const on = it.id === value;
             return (
               <button key={it.id} type="button" aria-pressed={on} aria-controls={`${name}-panel`} onClick={() => pick(it.id)} title={it.hint}
-                className={cn("mv-press flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                  on ? "bg-primary text-primary-foreground shadow-[0_6px_18px_-8px_var(--primary)]" : "text-foreground/80 hover:text-foreground")}>
+                className={cn("mv-press relative z-[1] flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  on ? "mv-seg-on-text" : "text-foreground/80 hover:text-foreground")}>
                 {it.icon && <it.icon className="hidden size-4 shrink-0 min-[420px]:block" aria-hidden="true" />}<span className="truncate">{it.label}</span>
               </button>
             );

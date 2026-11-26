@@ -1795,3 +1795,175 @@ html[data-fx="ruhig"] .mv-ask-bg::after { display: none; }
 .mv-repc[data-done] { opacity: 0.85; }
 @media (prefers-reduced-motion: reduce) { .mv-sidebadge-pulse { animation: none; } }
 .mv-reduce .mv-sidebadge-pulse { animation: none; }
+
+/* ═════════════════ Facelift „Ruhige Energie“ (26.11.2026) ═════════════════
+   Ein Material-System statt vieler Einzeleffekte:
+   · Glas nur für schwebende Bedienelemente (Dock, Seitenleiste, Player-Leiste) – Inhalte liegen auf ruhigen, von oben
+     beleuchteten Flächen (Lichtkante + gestaffelter Schatten).
+   · Eine Bewegungssprache: Was einen neuen Raum öffnet, wächst aus dem angetippten Punkt; Markierungen gleiten federnd;
+     alles andere blendet kurz ein. Keine Daueranimation ohne Aufgabe.
+   · Farbe für Handlung, Tinte für Auswahl: die Hauptaktion bleibt die einzige kräftige Fläche einer Ansicht. */
+:root {
+  --mv-ease: cubic-bezier(.22, 1, .36, 1);
+  --mv-d-press: 100ms; --mv-d-hover: 160ms; --mv-d-pop: 220ms; --mv-d-sheet: 280ms; --mv-d-page: 320ms;
+  --mv-hair: oklch(0.3 0.03 255 / .085);
+  --mv-hl: inset 0 1px 0 oklch(1 0 0 / .85);
+  --mv-e1: 0 1px 1px oklch(0.3 0.03 255 / .035), 0 2px 5px -2px oklch(0.3 0.03 255 / .06), 0 12px 28px -16px oklch(0.3 0.05 255 / .18);
+  --mv-e2: 0 1px 2px oklch(0.3 0.03 255 / .05), 0 8px 18px -8px oklch(0.3 0.04 255 / .09), 0 28px 60px -28px oklch(0.3 0.06 255 / .32);
+  --mv-e3: 0 2px 6px oklch(0.25 0.03 255 / .08), 0 16px 40px -14px oklch(0.25 0.05 255 / .24), 0 40px 80px -40px oklch(0.25 0.06 255 / .3);
+  --mv-calm: oklch(0.56 0.1 205);
+}
+.dark {
+  --mv-hair: rgb(255 255 255 / .08);
+  --mv-hl: inset 0 1px 0 rgb(255 255 255 / .07);
+  --mv-e1: 0 1px 2px rgb(0 0 0 / .32), 0 14px 30px -18px rgb(0 0 0 / .75);
+  --mv-e2: 0 1px 2px rgb(0 0 0 / .4), 0 30px 64px -30px rgb(0 0 0 / .9);
+  --mv-e3: 0 2px 8px rgb(0 0 0 / .45), 0 30px 70px -24px rgb(0 0 0 / .85);
+  --mv-calm: oklch(0.8 0.1 200);
+}
+/* Dunkel im Büro: Graphit mit einem Hauch Blau statt neutralem Grau – Tiefe über Helligkeit, nicht über Linien */
+html.dark:not(.mv-studio):not([data-oled="1"]) {
+  --background: oklch(0.158 0.009 262); --card: oklch(0.205 0.011 262); --popover: oklch(0.205 0.011 262);
+  --secondary: oklch(0.255 0.012 262); --muted: oklch(0.255 0.012 262); --accent: oklch(0.255 0.012 262);
+  --muted-foreground: oklch(0.74 0.014 262); --sidebar: oklch(0.19 0.01 262);
+}
+
+/* ── Typografie: ruhigere Kleinüberschriften, präzisere Seitentitel ── */
+.tracking-\[0\.14em\], .tracking-\[0\.16em\], .tracking-\[0\.18em\] { letter-spacing: .1em; }
+.mv-page-title { font-size: 1.75rem; line-height: 1.1; font-weight: 680; letter-spacing: -0.028em; }
+@media (min-width: 768px) { .mv-page-title { font-size: 2rem; } }
+.mv-section-title { letter-spacing: -0.015em; }
+
+/* ── Flächen: Inhalt auf beleuchteten Karten (Lichtkante oben + gestaffelter Schatten) ── */
+html:not(.dark):not([data-style="kontrast"]) .bg-glass:not(.dark *):is([class*="rounded-2xl"], [class*="rounded-3xl"]) { border-color: var(--mv-hair); box-shadow: var(--mv-hl), var(--mv-e1); }
+html.dark:not([data-style="kontrast"]) .bg-glass:is([class*="rounded-2xl"], [class*="rounded-3xl"]) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / .035), rgb(255 255 255 / 0) 46%);
+  box-shadow: var(--mv-hl), var(--mv-e1);
+}
+/* Heldenfläche eine Stufe höher */
+:root .mv-hero.mv-hero { box-shadow: var(--mv-hl), var(--mv-e2); }
+/* Aufklappbare Zeilen auf „Heute“ als eine gruppierte Fläche (statt drei gleich schwerer Karten) */
+.mv-fold:has(+ .mv-fold) { margin-block-end: 0; border-end-start-radius: 0; border-end-end-radius: 0; border-bottom-width: 0; box-shadow: var(--mv-hl) !important; }
+.mv-fold + .mv-fold { border-start-start-radius: 0; border-start-end-radius: 0; }
+.mv-fold:has(+ .mv-fold) > h2 > button { border-end-start-radius: 0; border-end-end-radius: 0; }
+.mv-fold + .mv-fold > h2 > button { border-start-start-radius: 0; border-start-end-radius: 0; }
+/* Symbol-Kacheln: getönt statt Verlauf – Farbe bleibt Bedeutung (Büro/Studio), nicht Dekoration */
+.mv-tile { color: var(--primary); background: color-mix(in oklch, var(--primary) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 24%, transparent); }
+html:not(.dark) .mv-tile { color: color-mix(in oklch, var(--primary) 86%, black); }
+
+/* ── Hauptaktion „Energie-Knopf“: ruhige, leuchtende Fläche statt umlaufender Regenbogenkante ── */
+:root .mv-cta.mv-cta {
+  background: linear-gradient(180deg, color-mix(in oklch, var(--primary) 84%, white) 0%, var(--primary) 56%, color-mix(in oklch, var(--primary) 90%, black) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), inset 0 -1px 0 rgb(0 0 0 / .14), 0 1px 2px color-mix(in oklch, var(--primary) 30%, transparent), 0 10px 26px -12px color-mix(in oklch, var(--primary) 80%, transparent);
+  transition: transform var(--mv-d-pop) var(--mv-spring), box-shadow var(--mv-d-hover) var(--mv-ease), filter var(--mv-d-hover) var(--mv-ease);
+}
+.mv-cta::before, .mv-cta::after { content: none; }
+@media (hover: hover) { :root .mv-cta.mv-cta:hover:not(:disabled) { filter: brightness(1.04) saturate(1.06); box-shadow: inset 0 1px 0 rgb(255 255 255 / .34), inset 0 -1px 0 rgb(0 0 0 / .14), 0 1px 2px color-mix(in oklch, var(--primary) 34%, transparent), 0 16px 34px -12px color-mix(in oklch, var(--primary) 90%, transparent); } }
+:root .mv-cta.mv-cta:active:not(:disabled) { transform: scale(.97); transition-duration: var(--mv-d-press); }
+/* Glanz: einmal beim Erscheinen (lenkt den Blick auf die Hauptaktion), danach nur beim Überfahren */
+.mv-cta .mv-shine { animation: mv-sweep 1.15s var(--mv-ease) .8s 1 both; }
+@media (hover: hover) { .mv-cta:hover .mv-shine { animation: mv-sweep-b .85s var(--mv-ease) 0s 1 both; } }
+@keyframes mv-sweep { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
+@keyframes mv-sweep-b { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
+html[data-style="klar"] .mv-cta.mv-cta { background: var(--primary); }
+
+/* ── Auswahl in Leisten: Tinte statt Akzentfarbe, die Markierung gleitet federnd ── */
+.mv-seg-thumb { position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px; pointer-events: none;
+  width: calc((100% - 8px - (var(--n) - 1) * 4px) / var(--n)); transform: translateX(calc(var(--i) * (100% + 4px)));
+  border-radius: calc(var(--radius) * 1.4); background: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .14), 0 8px 18px -10px rgb(0 0 0 / .45);
+  transition: transform 380ms var(--mv-spring); }
+.mv-seg-on-text { color: var(--background); }
+:root .mv-seg-on { background: var(--foreground); color: var(--background); box-shadow: 0 1px 2px rgb(0 0 0 / .14), 0 8px 18px -10px rgb(0 0 0 / .45); }
+.mv-segbar { border-color: var(--mv-hair); }
+
+/* ── Navigation: schwebendes Dock (Handy) und schwebende Seitenleiste (Rechner) ── */
+@media (max-width: 767px) {
+  :root .mv-mainnav.mv-mainnav {
+    left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom)); padding: 3px 4px;
+    border: 1px solid var(--mv-hair) !important; border-radius: 26px;
+    background: color-mix(in oklch, var(--background) 76%, transparent) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+    box-shadow: var(--mv-hl), var(--mv-e3) !important;
+  }
+  :root .mv-mainnav > button { padding-top: 6px; padding-bottom: 5px; }
+  :root .mv-mainnav .mv-nav-icon { width: 3.25rem; height: 2rem; border-radius: 999px; }
+  :root.mv-studio .mv-mainnav.mv-mainnav { background: oklch(.14 .014 var(--st-h) / .8) !important; border-color: oklch(.76 .15 var(--st-h) / .22) !important;
+    box-shadow: inset 0 1px 0 oklch(.9 .08 var(--st-h2) / .08), 0 18px 44px -14px rgb(0 0 0 / .85), 0 0 0 1px rgb(0 0 0 / .4) !important; }
+}
+@media (min-width: 768px) {
+  :root .mv-mainnav.mv-mainnav { top: 12px; height: calc(100svh - 24px); margin: 12px 0 12px 12px; border: 1px solid var(--mv-hair) !important; border-radius: 26px; box-shadow: var(--mv-hl), var(--mv-e2) !important; }
+}
+:root .mv-mainnav .mv-nav-ind { border-width: 0; border-radius: 999px; background: color-mix(in oklch, var(--primary) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 26%, transparent); }
+@media (min-width: 768px) { :root .mv-mainnav .mv-nav-ind { border-radius: 14px; } }
+/* Kopf: runde Bedienknöpfe, Modus als Kapsel */
+.mv-chrome-btn { box-shadow: var(--mv-hl), var(--mv-e1); }
+.mv-askorb { box-shadow: 0 6px 16px -8px rgb(0 0 0 / .55); }
+[data-tour="mode"].grid-cols-2, [data-tour="mode"].grid-cols-2 > button { border-radius: 999px; }
+[data-tour="mode"].grid-cols-2 { border-color: var(--mv-hair); box-shadow: var(--mv-hl); }
+
+/* ── Sitzuhr: Bogen färbt sich mit der Sitzdauer, 12 Striche wie ein Zifferblatt, leuchtender Zeiger-Punkt ── */
+.mv-dial { --dial: var(--mv-calm); }
+.mv-dial[data-tone="due"] { --dial: var(--primary); }
+.mv-dial[data-tone="warn"] { --dial: var(--mv-warn); }
+.mv-dial[data-tone="alarm"] { --dial: color-mix(in oklch, var(--mv-danger-fg) 78%, var(--primary)); }
+.mv-dial[data-tone="idle"] { --dial: var(--mv-line-bold); }
+.mv-dial-face { fill: color-mix(in oklch, var(--dial) 7%, transparent); stroke: none; }
+.mv-dial-tick { stroke: var(--mv-line-bold); opacity: .5; transition: stroke .6s var(--mv-ease), opacity .6s var(--mv-ease); }
+.mv-dial-tick-on { stroke: var(--dial); opacity: .95; }
+.mv-dial-track { stroke: var(--mv-track); }
+.mv-dial-arc { stroke: var(--dial); filter: drop-shadow(0 0 3px color-mix(in oklch, var(--dial) 55%, transparent)); transition: stroke-dashoffset 1s var(--mv-ease), stroke .6s var(--mv-ease); }
+.mv-dial-head { fill: var(--background); stroke: var(--dial); stroke-width: 2.2; filter: drop-shadow(0 0 4px var(--dial)); }
+.mv-dial-num { font-size: 1.95rem; letter-spacing: -0.045em; }
+@media (min-width: 640px) { .mv-dial-num { font-size: 2.6rem; } }
+
+/* ── Weniger Dauerbewegung: nur Hintergrundlicht, Himmel im Heldenbereich und Kineo-Kern bewegen sich ständig ── */
+.mv-wordmark, .mv-gradient-text { animation: none; background-position: 30% 0; }
+.mv-orbit { animation: none; }
+.mv-world-buero::after { animation: none; }
+.mv-world-studio::before { animation: none; background-position: 50% 0; }
+.mv-world-studio img { animation: none; transform: scale(1.04); }
+
+/* ── Übergänge: Seitenwechsel ohne Weichzeichner (günstiger), Pausen-Start wächst aus dem Knopf, Hintergrund weicht zurück ── */
+.mv-enter { animation: mv-enter2 var(--mv-d-page) var(--mv-ease) backwards; }
+@keyframes mv-enter2 { from { opacity: 0; transform: translateY(8px); } }
+html.mv-vt-reveal.mv-vt-start::view-transition-new(root) { animation-duration: .56s; animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
+html.mv-vt-reveal.mv-vt-start::view-transition-group(root) { animation-duration: .56s; }
+html.mv-vt-reveal.mv-vt-start::view-transition-old(root) { animation: mv-vt-recede .56s cubic-bezier(.5, 0, .2, 1) both; }
+@keyframes mv-vt-recede { to { transform: scale(.965); opacity: .55; } }
+
+/* ── Sicherungs-Hinweis (Web): wichtig, aber nicht die Hauptaktion – getönt statt kräftig ── */
+.mv-care { border-color: color-mix(in oklch, var(--primary) 24%, transparent); background: color-mix(in oklch, var(--primary) 6%, var(--mv-glass)); }
+.mv-care [data-slot="button"][data-variant="default"] { background: color-mix(in oklch, var(--primary) 15%, transparent); color: var(--primary); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 38%, transparent); }
+html:not(.dark) .mv-care [data-slot="button"][data-variant="default"] { color: color-mix(in oklch, var(--primary) 78%, black); }
+
+/* ── Player: Bedienleiste schwebt als Glas über der Bühne ── */
+.mv-pl-foot { background: color-mix(in oklch, var(--background) 80%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border-top-color: var(--mv-hair); }
+
+/* ── Bewegung reduzieren und erzwungene Farben ── */
+@media (prefers-reduced-motion: reduce) {
+  .mv-seg-thumb, .mv-dial-arc, .mv-dial-tick { transition: none; }
+  .mv-cta .mv-shine, .mv-cta:hover .mv-shine { animation: none !important; }
+  .mv-enter { animation: none; }
+}
+html.mv-reduce .mv-seg-thumb, html.mv-reduce .mv-dial-arc { transition: none; }
+html.mv-reduce .mv-cta .mv-shine { animation: none !important; }
+@media (forced-colors: active) {
+  .mv-seg-thumb { background: Highlight; forced-color-adjust: none; }
+  .mv-seg-on-text, .mv-seg-on { color: HighlightText; forced-color-adjust: none; }
+  .mv-seg-on { background: Highlight; }
+  .mv-dial-arc, .mv-dial-tick-on { stroke: Highlight; }
+  .mv-dial-head { fill: Canvas; stroke: Highlight; }
+}
+.mv-segbar > button { transition: color 240ms var(--mv-ease) 60ms, transform var(--mv-d-pop) var(--mv-spring); }
+/* Heldenfläche am Rechner: große Sitzuhr links, Gruß und Handlung rechts – statt Uhr unten links und leerer Mitte */
+@media (min-width: 1024px) { .mv-hero .mv-dial { width: 192px !important; height: 192px !important; } .mv-hero .mv-dial-num { font-size: 2.9rem; } }
+/* Player: Titel bleibt auch auf hellen Fotos lesbar */
+.mv-stage-scrim { height: 46%; max-height: 11rem; background: linear-gradient(to bottom, rgb(0 0 0 / .56), rgb(0 0 0 / .24) 52%, transparent); }
+.mv-stage-title { text-shadow: 0 1px 2px rgb(0 0 0 / .35), 0 2px 14px rgb(0 0 0 / .35); }
+/* Kleine Handys (≤ 380 px): Nebenaktionen im Heldenbereich bleiben einzeilig */
+@media (max-width: 380px) { [data-tour="hero"] .grid-cols-2 > button { font-size: 13px; gap: .3rem; padding-inline: .4rem; } }
+/* Studio-Player: während der Takt läuft, ist der Haupt-Knopf bewusst in Tinte (bg-foreground) – das bleibt so */
+:root .mv-cta.mv-cta.bg-foreground { background: var(--foreground); color: var(--background); box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 10px 26px -12px rgb(0 0 0 / .6); }
+/* Geschichten (dunkle Folien): heller Knopf bleibt hell */
+:root .mv-cta.mv-cta.bg-white { background: linear-gradient(180deg, #fff, oklch(0.95 0.005 260)); box-shadow: inset 0 1px 0 #fff, 0 10px 26px -12px rgb(0 0 0 / .6); }
