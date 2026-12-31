@@ -67,3 +67,7 @@ ios/DerivedData/
 
 # SDD-Arbeitsbereich (lokal)
 .superpowers/
+
+# Versehentlich abgelegte Modelle (Stimm-/ML-Modelle gehören nie ins Repo)
+*.onnx
+!public/voice/**/*.onnx
