@@ -1,0 +1,71 @@
+name: Firmen-Ausgabe nach Power Platform spiegeln
+
+# GitHub ist die einzige Quelle. Die Firmen-Ausgabe (Microsoft-Player) wird von hier
+# aus in den Power-Platform-Git gespiegelt – nur auf Knopfdruck, nie automatisch.
+#
+# Nicht mitgespiegelt (gehört nicht in den Microsoft-Player):
+#   android/ ios/        native Hülle
+#   .github/             Workflows dieses Repos
+#   supabase/            Backend der Web-/Nativ-Ausgabe
+#   tools/voice/         Stimm-Werkzeugkette (Bauzeit)
+#
+# Voraussetzung: Repository-Secret POWERPLATFORM_GIT_URL in der Form
+#   https://<user>:<PAT>@<umgebung>.environment.api.powerplatform.com/appframework/git/repositories/<id>
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Commit-Nachricht im Spiegel
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firma-sync
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: quelle
+
+      - name: Spiegel klonen
+        env:
+          TARGET: ${{ secrets.POWERPLATFORM_GIT_URL }}
+        run: |
+          test -n "$TARGET" || { echo "Secret POWERPLATFORM_GIT_URL fehlt."; exit 1; }
+          git clone --depth 1 "$TARGET" spiegel
+
+      - name: Dateien übertragen
+        run: |
+          rsync -a --delete \
+            --exclude=.git/ \
+            --exclude=android/ \
+            --exclude=ios/ \
+            --exclude=.github/ \
+            --exclude=supabase/ \
+            --exclude=tools/voice/ \
+            --exclude=node_modules/ \
+            --exclude=dist/ \
+            quelle/ spiegel/
+
+      - name: Committen und pushen
+        working-directory: spiegel
+        env:
+          MSG: ${{ github.event.inputs.message }}
+        run: |
+          git config user.name "kineo-mirror"
+          git config user.email "kineo-mirror@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Spiegel ist aktuell – nichts zu übertragen."
+            exit 0
+          fi
+          git commit -m "${MSG:-Spiegel von GitHub ${GITHUB_SHA::7}}"
+          git push
