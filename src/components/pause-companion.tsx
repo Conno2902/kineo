@@ -108,7 +108,7 @@ function CompanionCard({ state, onStart, onSnooze, onClose }: { state: Companion
       <div className="flex items-center gap-3">
         <div className={cn("relative grid size-14 shrink-0 place-items-center rounded-full", state.due && "mv-sit-alert")}
           style={{ background: `conic-gradient(var(--mv-buero) ${pct}%, color-mix(in oklab, currentColor 12%, transparent) 0)` }} aria-hidden="true">
-          <span className="grid size-11 place-items-center rounded-full bg-background">{state.due ? <Play className="size-5 text-[var(--mv-buero)]" /> : <Clock className="size-5 opacity-70" />}</span>
+          <span className="grid size-11 place-items-center rounded-full bg-background">{state.due ? <Play className="size-5 text-[var(--mv-buero-ink)]" /> : <Clock className="size-5 opacity-70" />}</span>
         </div>
         <div className="min-w-0 flex-1" aria-live="polite">
           <p className="text-[10px] font-semibold uppercase tracking-wider opacity-70">{BRAND} · {t("Büro")}</p>
@@ -119,7 +119,7 @@ function CompanionCard({ state, onStart, onSnooze, onClose }: { state: Companion
       </div>
       <div className="mt-auto flex gap-2">
         <button type="button" onClick={onStart} disabled={state.busy}
-          className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--mv-buero)] text-sm font-semibold text-white disabled:opacity-50"><Play className="size-4" aria-hidden="true" />{t("Jetzt Pause")}</button>
+          className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--mv-buero-deep)] text-sm font-semibold text-white disabled:opacity-50"><Play className="size-4" aria-hidden="true" />{t("Jetzt Pause")}</button>
         <button type="button" onClick={() => onSnooze(15)} className="h-10 rounded-xl border border-foreground/20 px-3 text-sm font-medium">{t("15 Min später")}</button>
       </div>
     </div>

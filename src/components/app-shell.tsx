@@ -3,10 +3,13 @@ import { Outlet } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsDark } from "@/lib/theme";
 import { t } from "@/i18n";
+import { useUiEnLoaded } from "@/i18n/use-ui-en";
 import { SpeechCaption } from "@/components/speech-caption";
 
 export function AppShell() {
   const dark = useIsDark();
+  /* Die englische Tabelle kommt per dynamic import – ankommen = neu rendern */
+  useUiEnLoaded();
   // Lichtpunkt der Karten folgt dem Mauszeiger (rein dekorativ)
   const onHover = (e: React.MouseEvent<HTMLDivElement>) => {
     if (document.documentElement.dataset.input === "touch") return;

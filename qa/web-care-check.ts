@@ -56,16 +56,32 @@ ok(m.get("movelet:voice") === "0" && m.get("movelet:slotLen") === "10", "Einstel
 ok(!m.has("fremd:evil"), "fremde Schlüssel ignoriert");
 ok(n === 2, `2 Einstellungen geändert (ist ${n})`);
 
-// 4) Hosting: Sicherheitsregeln nur im Web-Paket, nicht im Firmen-Build
+// 4) Hosting: die verbindlichen strengen Regeln liegen in web-hosting/ und werden nur
+//    in den Web-Build kopiert (tools/postbuild-web.ts). Der Firmen-Build läuft im
+//    Microsoft-Player eingebettet und darf kein frame-ancestors bekommen.
 const hdr = readFileSync("web-hosting/_headers", "utf8");
 for (const need of ["script-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "X-Frame-Options: DENY", "X-Content-Type-Options: nosniff", "Strict-Transport-Security"]) ok(hdr.includes(need), `_headers enthält ${need}`);
-ok(!/unsafe-eval/.test(hdr), "_headers ohne unsafe-eval");
+ok(!/'unsafe-eval'/.test(hdr), "_headers ohne unsafe-eval (JS-Strings werden nicht ausgeführt)");
+// WebAssembly braucht die eigene, eng begrenzte Freigabe – ohne sie bleibt die Sprach-Engine stumm.
+ok(hdr.includes("'wasm-unsafe-eval'"), "_headers erlaubt WebAssembly (wasm-unsafe-eval) für die Sprach-Engine in public/voice");
 const swa = JSON.parse(readFileSync("web-hosting/staticwebapp.config.json", "utf8"));
 ok(String(swa.globalHeaders?.["Content-Security-Policy"]).includes("frame-ancestors 'none'"), "Azure-Regeln mit frame-ancestors");
-const pub = readFileSync("public/staticwebapp.config.json", "utf8");
-ok(!pub.includes("frame-ancestors"), "Firmen-Build bleibt einbettbar (Microsoft-Player)");
-let pubHeaders = false; try { readFileSync("public/_headers"); pubHeaders = true; } catch { /* gut */ }
-ok(!pubHeaders, "kein _headers im Firmen-Build");
+
+// Diese Datei wendet Azure im Firmen-Build an: sie muss einbettbar bleiben.
+const pub = JSON.parse(readFileSync("public/staticwebapp.config.json", "utf8"));
+ok(!JSON.stringify(pub).includes("frame-ancestors"), "Firmen-Build bleibt einbettbar (Microsoft-Player)");
+ok(!JSON.stringify(pub).includes("Content-Security-Policy"), "Firmen-Build setzt keine CSP (der Player liefert eigene Header)");
+
+// public/_headers wird ausschließlich von Netlify gelesen; der Microsoft-Player wertet
+// die Datei nicht aus. Sie darf deshalb streng sein, muss aber als Netlify-Datei
+// gekennzeichnet sein, damit niemand sie für die Firmen-Header hält.
+let pubHeaders = "";
+try { pubHeaders = readFileSync("public/_headers", "utf8"); } catch { /* nicht vorhanden: unkritisch */ }
+if (pubHeaders) ok(/Netlify/.test(pubHeaders), "public/_headers ist als Netlify-Datei gekennzeichnet");
+
+// Der Web-Build installiert die strengen Regeln aus web-hosting/.
+const pkg = readFileSync("package.json", "utf8");
+ok(pkg.includes("tools/postbuild-web.ts"), "build:web ruft postbuild-web auf (Header landen in dist/)");
 
 console.log(fails ? `${fails} Fehler` : "Web-Ausgabe: alle Prüfungen bestanden");
 process.exit(fails ? 1 : 0);

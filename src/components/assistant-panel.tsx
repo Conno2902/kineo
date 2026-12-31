@@ -29,6 +29,8 @@ export interface AssistantPanelProps {
   name?: string;
   /** Vorschaubild einer Büro-Übung (Studio-Bilder kennt das Panel selbst) */
   thumb?: (id: string) => string | undefined;
+  /** Einmalige Anfangsfrage (z. B. geteilter Inhalt über Web Share Target) */
+  seed?: string;
 }
 
 type GuideNeed = "nacken" | "ruecken" | "haende" | "augen" | "energie" | "ruhe";
@@ -121,7 +123,7 @@ function helloMsg(id: number, name?: string): Msg {
   return { id, role: "bot", text: g.text, res: g };
 }
 
-export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name, thumb }: AssistantPanelProps) {
+export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name, thumb, seed }: AssistantPanelProps) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
@@ -171,6 +173,16 @@ export function AssistantPanel({ open, onOpenChange, onAction, speakAnswer, name
     try { setStudio(localStorage.getItem("kineo:mode") === "studio"); } catch { /* kein Speicher */ }
   }, [open, name]);
   useEffect(() => () => recRef.current?.abort(), []);
+
+  /* Einmalige Anfangsfrage (geteilter Inhalt): genau einmal öffnen und fragen */
+  const seedDone = useRef(false);
+  useEffect(() => {
+    if (!open || !seed || seedDone.current) return;
+    seedDone.current = true;
+    ask(seed);
+    // ask ist bewusst nicht in den Abhängigkeiten: nur der Startwert löst einmal aus
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seed]);
 
   const push = (m: Omit<Msg, "id">) => { lastAt.current = Date.now(); setMsgs((list) => [...list.map((x) => (x.fresh ? { ...x, fresh: false } : x)), { ...m, id: nextId.current++ }]); };
   const exec = (a: BrainAction): boolean => {

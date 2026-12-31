@@ -1,35 +1,42 @@
 {
-  "name": "aether-app",
+  "name": "kineo",
   "private": true,
-  "version": "0.1.0",
+  "version": "15.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "check": "bun run --parallel typecheck build:check lint",
+    "dev:web": "vite --mode web",
+    "voice-assets": "node tools/voice-assets.mjs",
+    "build": "npm run voice-assets && vite build",
+    "build:web": "npm run voice-assets && tsc -p tsconfig.app.json --noEmit && vite build --mode web && node --experimental-strip-types tools/postbuild-web.ts",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "build:check": "VITE_CHECK_MODE=true vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "check": "npm run typecheck && npm run lint && npm run build:web",
+    "qa": "node --experimental-strip-types qa/run-all.ts",
+    "preview": "vite preview",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@dnd-kit/core": "^6.3.1",
-    "@dnd-kit/sortable": "^10.0.0",
-    "@dnd-kit/utilities": "^3.2.2",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@diffusionstudio/piper-wasm": "^1.0.0",
     "@fontsource-variable/geist": "^5.2.8",
     "@microsoft/managed-apps": "0.5.11",
     "@tanstack/react-query": "^5.87.1",
-    "@tanstack/react-table": "^8.21.3",
     "@zxing/library": "0.23.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "date-fns": "^4.1.0",
     "html2canvas-pro": "2.4.2",
     "jspdf": "4.2.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.14.0",
     "motion": "^12.38.0",
+    "onnxruntime-web": "^1.18.0",
     "radix-ui": "^1.6.0",
     "react": "^19.1.1",
     "react-day-picker": "^9.14.0",
@@ -48,6 +55,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.2.2",
     "@types/leaflet": "^1.9.22",
     "@types/node": "^24.3.0",
@@ -68,5 +76,9 @@
   "overrides": {
     "@typescript-eslint/types": "8.39.0",
     "@typescript-eslint/tsconfig-utils": "8.39.0"
+  },
+  "allowScripts": {
+    "esbuild@0.27.7": true,
+    "core-js@3.50.0": true
   }
 }

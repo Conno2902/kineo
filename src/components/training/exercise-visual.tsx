@@ -14,10 +14,8 @@ import { cn } from "@/lib/utils";
 import { dedicatedClip, GEQUIP_LABEL, GYM, matOk, MUSCLE_LABEL, PATTERN_LABEL, PATTERN_STEPS, visualClip, type GEquip, type GymEx, type Muscle, type Pattern } from "@/data/gym";
 import type { Region } from "@/data/movelet";
 import { GCTX_LABEL, GCTX_ORDER, GYM_EFFECT_BASIS, gymEffect, gymEffectText, gymGoodFor, type GCtx } from "@/data/gym-effects";
-import { figLook } from "@/lib/figure";
 import { GYM_PHASES, gymSideText, gymTempo, gymTempoText } from "@/data/gym-flow";
 import { openFeedback } from "@/lib/feedback";
-import { useFigLook } from "@/lib/use-fig-look";
 
 /** 3D-Bewegungsmuster als Ersatz, solange es für eine Übung noch kein Foto gibt (nur für Übungen im Stand). */
 const Mannequin3D = lazy(() => import("@/components/mannequin/mannequin-3d").then((m) => ({ default: m.Mannequin3D })));
@@ -29,23 +27,14 @@ const REGION_OF: Record<Muscle, Region> = { brust: "schultern", ruecken: "ruecke
 const standing = (ex: GymEx) => dedicatedClip(ex) || (!ex.contra.includes("kein_boden") && !ex.contra.includes("nicht_knien") && ex.pattern !== "mobil");
 import { prefersReduced } from "@/lib/motion";
 
-/** Fotos je Übung: <id>.webp = Phase A, <id>-b.webp = Phase B (sofern vorhanden). */
+/** Fotos je Übung: <id>.webp = Phase A, <id>-b.webp = Phase B (sofern vorhanden). Alle 310 Studio-Übungen haben ein Paar. */
 const PHOTOS = import.meta.glob("../../assets/gym/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const photo = (id: string, b = false) => PHOTOS[`../../assets/gym/${id.toLowerCase()}${b ? "-b" : ""}.webp`];
-/** Ohne Foto: Standbilder der 3D-Figur (Start = <id>.webp, Endposition = <id>-b.webp) – klar als 3D-Darstellung gekennzeichnet. */
-const RENDERS = import.meta.glob("../../assets/gym3d/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-/** Dieselben Standbilder mit der Premium-Figur (ohne Gesicht) – je nach Einstellung „3D-Figur“, sonst klassisch. */
-const RENDERS_P = import.meta.glob("../../assets/gym3d-p/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-const render = (id: string, b = false) => {
-  const f = `${id.toLowerCase()}${b ? "-b" : ""}.webp`;
-  return (figLook() === "premium" ? RENDERS_P[`../../assets/gym3d-p/${f}`] : undefined) ?? RENDERS[`../../assets/gym3d/${f}`];
-};
 export const hasPhoto = (ex: GymEx) => !!photo(ex.id);
-/** Bild je Phase: echtes Foto, sonst 3D-Standbild. */
-const still = (id: string, b = false) => (photo(id) ? photo(id, b) : render(id, b));
-/** Kleines Vorschaubild – Foto (Ausgangsposition) bzw. 3D-Standbild der Endposition (zeigt die Bewegung besser). */
-export const exThumb = (ex?: GymEx) => (ex ? photo(ex.id) ?? render(ex.id, true) ?? render(ex.id) : undefined);
-/** Lädt die Bilder eines Workouts vorab, damit sie im Studio auch bei schlechtem Empfang sofort da sind. */
+/** Bild je Phase: echtes Foto (kein 3D-Standbild mehr – die Standbilder sind entfernt). */
+const still = (id: string, b = false) => photo(id, b);
+/** Kleines Vorschaubild – Foto (Ausgangsposition). */
+export const exThumb = (ex?: GymEx) => (ex ? photo(ex.id) : undefined);
 export function prefetchPhotos(ids: string[]) {
   for (const id of new Set(ids)) for (const b of [false, true]) { const u = still(id, b); if (u) { const im = new Image(); im.decoding = "async"; im.src = u; } }
 }
@@ -147,7 +136,6 @@ export function StepGraphic({ ex }: { ex: GymEx }) {
 export function ExercisePhoto({ ex, className, compact, motion, side, sync }: { ex: GymEx; className?: string; compact?: boolean; motion?: boolean;
   /** Welle 13: Seite der einseitigen Übung (2 = rechts → Bild gespiegelt, 3D-Figur auf der rechten Seite) */ side?: 0 | 1 | 2;
   /** Welle 13: 3D-Figur folgt dem Satz-Takt (Anteil der laufenden Wiederholung, Sekunden je Wiederholung) */ sync?: { frac: number; rep: number } }) {
-  useFigLook(); // Standbilder wechseln sofort mit der Einstellung „3D-Figur“
   const real = !!photo(ex.id);
   const a = still(ex.id), b = still(ex.id, true);
   const regions = useMemo(() => [...new Set(ex.muscles.map((m) => REGION_OF[m]))], [ex.muscles]);
@@ -179,12 +167,22 @@ export function ExercisePhoto({ ex, className, compact, motion, side, sync }: { 
     );
   }
   const labels = [t("Start"), t("Ende")];
+  // Bewegung wirkt nur, wenn zwischen den Bildern etwas passiert: leichte Fahrt in
+  // Bewegungsrichtung + weichere Blende. Ohne Video, ohne zusätzliche Daten – dieselben
+  // zwei Fotos, aber als Ablauf lesbar statt als hartes Umschalten.
+  const ken = (dir: 1 | -1) => ({
+    transform: phase === 1 ? (dir > 0 ? "scale(1.045) translateX(1.2%)" : "scale(1.045) translateX(-1.2%)") : "scale(1)",
+    // Gegenläufig: das ausgehende Bild zieht zurück, das eingehende kommt nach vorn.
+    transition: `opacity 900ms cubic-bezier(.4,0,.2,1), transform 1900ms cubic-bezier(.4,0,.2,1)`,
+  });
   return (
     <figure className={cn("group relative overflow-hidden rounded-3xl border border-line bg-black", className)}>
-      <img src={a} alt={t("{name} – Ausgangsposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false} style={side === 2 ? { transform: "scaleX(-1)" } : undefined}
-        className={cn("absolute inset-0 size-full object-cover transition-opacity duration-700 ease-in-out", b && phase === 1 ? "opacity-0" : "opacity-100")} />
-      {b && <img src={b} alt={t("{name} – Endposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false} style={side === 2 ? { transform: "scaleX(-1)" } : undefined}
-        className={cn("absolute inset-0 size-full object-cover transition-opacity duration-700 ease-in-out", phase === 1 ? "opacity-100" : "opacity-0")} />}
+      <img src={a} alt={t("{name} – Ausgangsposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false}
+        style={{ ...(side === 2 ? { scaleX: -1 } : {}), ...(b ? ken(-1) : {}) }}
+        className={cn("absolute inset-0 size-full object-cover", b && phase === 1 ? "opacity-0" : "opacity-100")} />
+      {b && <img src={b} alt={t("{name} – Endposition", { name: gName(ex) })} loading="lazy" decoding="async" draggable={false}
+        style={{ ...(side === 2 ? { scaleX: -1 } : {}), ...ken(1) }}
+        className={cn("absolute inset-0 size-full object-cover", phase === 1 ? "opacity-100" : "opacity-0")} />}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/70 to-transparent" aria-hidden="true" />
       {b && !compact && (
         <>

@@ -1,0 +1,73 @@
+name: Deploy to Azure Static Web Apps
+
+# Baut die Web-Ausgabe und veröffentlicht sie.
+# Voraussetzung: Repository-Secret AZURE_STATIC_WEB_APPS_API_TOKEN
+#   (Azure-Portal › Static Web App › „Manage deployment token“).
+#
+# Zwei Ausgaben, ein Code:
+#   • dieser Workflow                    → Web-Ausgabe für Externe (npm run build:web)
+#   • Microsoft-Player / Power Platform  → Firmen-Ausgabe (npm run build)
+# Die Ausgabe wird zur Build-Zeit über .env.web gesetzt (VITE_KINEO_PLATFORM=web).
+#
+# staticwebapp.config.json liegt in public/ und landet dadurch automatisch in dist/.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    name: Build web edition and deploy
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build web edition
+        run: npm run build:web
+        env:
+          # Öffentliche Adresse für die Link-Vorschau (Open Graph). Ohne sie steht im Build
+          # der sichtbare Platzhalter https://kineo.invalid/.
+          KINEO_PUBLIC_URL: ${{ vars.KINEO_PUBLIC_URL }}
+
+      - name: Fachpruefungen (QA)
+        run: npm run qa
+
+      - name: Assert web build artefacts
+        run: |
+          test -f dist/index.html
+          test -f dist/staticwebapp.config.json
+          test -f dist/kineo-web.json
+          test -f dist/manifest.webmanifest
+
+      - name: Deploy
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: upload
+          app_location: dist
+          skip_app_build: true
+          skip_api_build: true

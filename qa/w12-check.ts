@@ -89,7 +89,7 @@ setFeedbackContext({ screen: "Pause", exId: "EX-010", exName: "Nacken-Seitneige-
 const e1 = addFeedback({ cat: "seite", detail: "Welche Seite zuerst?", text: 'Wechsel kam "zu früh"; sonst gut', lang: "de" }, new Date("2026-11-24T10:00:00Z"));
 const e2 = addFeedback({ cat: "idee", text: "Mehr Übungen für die Augen", context: { screen: "Frag Kineo", exId: undefined, exName: undefined, phase: undefined, side: undefined, rep: undefined, time: undefined } }, new Date("2026-11-24T11:00:00Z"));
 ok(readFeedback().length === 2, "zwei Einträge lokal");
-ok(e1.exId === "EX-010" && e1.side === "links" && e1.rep === "2 von 4" && /Welle 1[2-9]/.test(e1.stand) && e1.device.length > 3 && e1.status === "neu" && !e1.synced, "Kontext automatisch (Übung, Seite, Wiederholung, Stand, Gerät)");
+ok(e1.exId === "EX-010" && e1.side === "links" && e1.rep === "2 von 4" && /\d+\.\d+\.\d+/.test(e1.stand) && e1.device.length > 3 && e1.status === "neu" && !e1.synced, "Kontext automatisch (Übung, Seite, Wiederholung, Stand, Gerät)");
 ok(e2.screen === "Frag Kineo" && !e2.exId, "Kontext aus Frag Kineo ohne Übung");
 const csv = toCsv(readFeedback());
 ok(csv.startsWith("\uFEFF" + CSV_HEAD.join(";")), "Tabelle mit Kopfzeile (Excel, Semikolon)");

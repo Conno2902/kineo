@@ -21,6 +21,7 @@ import { SpotifyMini } from "@/components/speech-caption";
 import { PlateCalc, useVoiceCommands, type VoiceCmd, type VoiceValues } from "@/components/training/gym-extras";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { speak, speechSupported, stopSpeaking } from "@/lib/coach";
+import { getCoachStyle, styleLines } from "@/lib/coach-style";
 import { playSignal } from "@/lib/splash-sound";
 import { AudioToggles } from "@/components/audio-toggles";
 import { safeUrl } from "@/lib/safe-url";
@@ -47,7 +48,7 @@ import { techTip } from "@/lib/gym-technique";
 import { WorkoutTrailer } from "@/components/training/workout-trailer";
 import { trailerOn } from "@/lib/trailer-pref";
 import { ghostRace, prTarget, setDelta, type GhostRace } from "@/lib/ghost";
-import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCue, pushCue, restStart, restTip, tenSeconds } from "@/lib/gym-voice";
+import { describeItem, holdCue, intervalLast10, intervalMid, introText, midSetCue, pushCue, restStart, restTip, tenSeconds, pick } from "@/lib/gym-voice";
 
 /** done: der gerade beendete Arbeitssatz (Übung i, Satz si) – in der Pause noch korrigierbar; auto: Folgegewicht stammt vom Coach. */
 type Rest = { id?: number; until: number; total: number; then?: number; label: string; coach?: string; done?: { i: number; si: number; auto: boolean } };
@@ -497,7 +498,7 @@ export function FocusPlayer({ active, setActive, sessions, onFinish: finishWorko
       setTm({ k: tm.k + 1, phase: "work", until: Date.now() + timed.workSec * 1000 });
     } else {
       sound(990, 420); vibrate([150, 80, 150]); setTm(null); setBlockDone(true);
-      say(t("Block geschafft. Stark!"));
+      say(pick("blockDone", styleLines(getCoachStyle()).blockDone.map((x) => t(x))));
       const gap = timed.mob || timed.phase !== "main" ? 15 : 60;
       if (idx < w.items.length - 1) setRest({ id: Date.now(), until: Date.now() + gap * 1000, total: gap, then: idx + 1, label: "" });
     }

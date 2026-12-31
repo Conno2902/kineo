@@ -61,6 +61,9 @@ const COMPLEX = /Snatch|Reißen|Clean|Umsetzen|Burpee|Man Maker|Devil Press|Squa
 const photos = new Set(readdirSync("src/assets/gym").map((f) => f.replace(/\.webp$/, "")));
 const hasPhoto = (g: GymEx) => photos.has(g.id.toLowerCase()) && photos.has(`${g.id.toLowerCase()}-b`);
 const STILLS: Record<string, string> = existsSync("qa/gym-stills.json") ? JSON.parse(readFileSync("qa/gym-stills.json", "utf8")) : {};
+/** Bewegungsgate wie im Büro (tools/photo-motion-gym.py): stärkste Zelle des 8x6-Rasters. */
+const MOTION: Record<string, { mean: number; cell: number; moving: boolean }> =
+  existsSync("qa/photo-motion-gym.json") ? JSON.parse(readFileSync("qa/photo-motion-gym.json", "utf8")) : {};
 const rows: string[] = [];
 let shown3d = 0, shownPhoto = 0;
 for (const g of GYM) {
@@ -80,7 +83,11 @@ for (const g of GYM) {
     const ph = GYM_PHASES[g.id];
     check(!!ph && ph.length >= 2 && Math.abs(ph.reduce((a, x) => a + x.share, 0) - 1) < 0.011, `${g.id} ${g.de}: komplexer Ablauf ohne vollständige Phasen`);
   }
-  if (hasPhoto(g)) { shownPhoto++; rows.push(`${g.id} | ${g.de} | Foto`); continue; }
+  if (hasPhoto(g)) {
+    const mo = MOTION[g.id];
+    if (mo) check(mo.moving, `${g.id} ${g.de}: Bildpaar ohne sichtbare Bewegung (stärkste Zelle ${mo.cell})`);
+    shownPhoto++; rows.push(`${g.id} | ${g.de} | Foto`); continue;
+  }
   shown3d++;
   const cid = visualClip(g); const r = clipFor(cid, false);
   check(!!r, `${g.id} ${g.de}: keine 3D-Bewegung (${cid})`);
@@ -105,11 +112,12 @@ for (const g of GYM) {
     });
     check(!!r.clip.mirror || asym || !!(r.clip.props ?? []).some((p) => p.endsWith("L") || p.endsWith("R")), `${g.id} ${g.de}: einseitig, 3D-Bewegung ist beidseitig gleich (${cid})`);
   }
-  // Vorschaubild vorhanden und aus der aktuellen Bewegung gerendert
+  // Vorschaubild: die 3D-Standbilder sind entfernt (alle Studio-Übungen haben Fotos) – kein
+  // Studio-Vorschaubild mehr nötig. Die Herkunftsprüfung gilt nur noch, solange es Bilder gibt.
   const id = g.id.toLowerCase();
-  check(existsSync(`src/assets/gym3d-p/${id}.webp`) && existsSync(`src/assets/gym3d-p/${id}-b.webp`), `${g.id} ${g.de}: kein 3D-Vorschaubild`);
-  if (STILLS[g.id]) check(STILLS[g.id] === cid, `${g.id} ${g.de}: Vorschaubild zeigt ${STILLS[g.id]}, Bewegung ist ${cid} – neu rendern`);
-  else check(false, `${g.id} ${g.de}: Vorschaubild ohne Herkunft (qa/gym-stills.json)`);
+  if (existsSync(`src/assets/gym3d-p/${id}.webp`)) {
+    if (STILLS[g.id]) check(STILLS[g.id] === cid, `${g.id} ${g.de}: Vorschaubild zeigt ${STILLS[g.id]}, Bewegung ist ${cid} – neu rendern`);
+  }
   rows.push(`${g.id} | ${g.de} | 3D ${cid} (${pos0}) | ${props.join(",") || "–"}`);
 }
 console.log(`Studio: ${GYM.length} Übungen · Foto ${shownPhoto} · 3D ${shown3d}`);

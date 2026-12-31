@@ -36,3 +36,9 @@ Auftrag: alle offenen Punkte aus den Runden 35/36 umsetzen (E1, E2, E4–E7, E9 
 - Bildschirm-an hängt vom Browser ab (iPhone ab iOS 16.4, Android Chrome; nicht in jedem Firmen-Browser).
 - Vibration nur Android.
 - Studio-Standbilder: In einigen Schrägansichten leuchtet die Bodenscheibe unter der Figur hell (Licht der Bühne) – Feinschliff möglich.
+
+## Nachtrag 25.12.2026
+
+Die Foto-Lücke ist geschlossen: **alle 448 Übungen haben ein Fotopaar** (Studio 310/310,
+Büro 138/138). Die Aussagen zu Fotos oben („weiterhin kein Bildgenerator", „187 Übungen ohne
+Foto") sind historisch und gelten nicht mehr. Stand der Bildwelle: `docs/55_Video_und_Bildwelle.md`.

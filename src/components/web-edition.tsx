@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { Cloud, Download, HeartPulse, RefreshCw, Scale, Share, ShieldCheck, Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t as tr } from "@/i18n";
 import { IS_WEB, webConfig, type WebConfig } from "@/lib/platform";
 import { renewWebLogin, startWebLogin, webLoginAvailable } from "@/lib/web-account";
-import { backupReminderDue, canInstall, ensurePersistentStorage, isIos, isMobile, isStandalone, onInstallChange, promptInstall, snoozeBackup } from "@/lib/web-care";
+import { normalizePath, setStorageLocation, storageLocation, type StorageLocation } from "@/lib/storage-location";
+import { backupReminderDue, canInstall, ensurePersistentStorage, isIos, isStandalone, onInstallChange, promptInstall, snoozeBackup } from "@/lib/web-care";
 import { BRAND } from "@/lib/brand";
 
 const WELCOME = "kineo:webWelcome";
@@ -48,7 +50,7 @@ export function LegalDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               {who.length
                 ? <p className="whitespace-pre-line">{who.join("\n")}</p>
                 : <p className="text-foreground/70">{tr("Angaben zur Herausgeberin bzw. zum Herausgeber sind noch nicht hinterlegt (Datei kineo-web.json).")}</p>}
-              <p className="mt-1 text-foreground/75">{tr("Privates, nicht kommerzielles Angebot für Bekannte und Partner. Kostenlos und ohne Gewähr.")}</p>
+              <p className="mt-1 text-foreground/75">{cfg.licence?.publicKey ? tr("Kostenlose Grundfunktionen; Zusatzfunktionen mit Lizenzschlüssel. Ohne Gewähr.") : tr("Privates, nicht kommerzielles Angebot für Bekannte und Partner. Kostenlos und ohne Gewähr.")}</p>
             </section>
           )}
           <section aria-labelledby="lg-ds">
@@ -60,6 +62,7 @@ export function LegalDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                 <li>{tr("Geräte-Sync (freiwillig): Du meldest dich bei Microsoft an. Kineo legt dann eine Datei „kineo-sync.json“ in deiner eigenen OneDrive unter Apps/Kineo ab – mit Verlauf, Einstellungen, Profil und Körperdaten (z. B. Gewicht, Taille, Ruhepuls). Das sind Gesundheitsdaten; Rechtsgrundlage ist deine ausdrückliche Einwilligung (Art. 6 Abs. 1 a, Art. 9 Abs. 2 a DSGVO). Die Herausgeberin bzw. der Herausgeber hat keinen Zugriff auf deine OneDrive.")}</li>
                 <li>{tr("Für Anmeldung und Speicherung ist Microsoft eigenverantwortlich (Datenschutzerklärung von Microsoft). Kineo erhält nur Name, E-Mail und Zugriff auf seinen eigenen App-Ordner.")}</li>
                 <li>{tr("Widerruf jederzeit: Geräte-Sync ausschalten und „Alle Daten löschen“ entfernt die Datei. Den Zugriff der App kannst du zusätzlich in deinem Microsoft-Konto unter „Datenschutz › App-Zugriff“ entziehen.")}</li>
+                <li>{tr("Strava und Garmin Connect (freiwillig): Du meldest dich beim Anbieter an. Kineo holt dann deine Aktivitäten (z. B. Laufen, Radfahren) und speichert nur die Zugriffstoken und die Aktivitätsliste auf deinem Gerät. Kineo sendet keine Daten an einen eigenen Server. Rechtsgrundlage ist deine ausdrückliche Einwilligung (Art. 6 Abs. 1 a, Art. 9 Abs. 2 a DSGVO). Trennen löscht Token und Aktivitäten.")}</li>
                 <li>{tr("Beim Aufruf der Seite verarbeitet der Webspace-Anbieter technisch notwendige Zugriffsdaten (z. B. IP-Adresse, Zeitpunkt), um die Seite auszuliefern (Art. 6 Abs. 1 f DSGVO).")}</li>
                 <li>{tr("Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit (Export unter Profil › Daten & Datenschutz) und Beschwerde bei einer Datenschutzaufsichtsbehörde.")}</li>
                 <li>{tr("Nutzung ab 16 Jahren.")}</li>
@@ -85,12 +88,30 @@ export function WebConnectDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [ok, setOk] = useState(hasConsent());
   const [busy, setBusy] = useState(false);
   const [legal, setLegal] = useState(false);
+  /** Speicherort: App-Ordner (eng) oder eigener Ordner (braucht die Stufe „ordner“). */
+  const [wantCustom, setWantCustom] = useState(() => storageLocation().kind === "custom");
+  const [path, setPath] = useState(() => {
+    const l = storageLocation();
+    return l.kind === "custom" ? l.path : "/Kineo";
+  });
+  const [pathError, setPathError] = useState<string | null>(null);
+
   const go = async () => {
+    // Ordner prüfen, bevor zur Anmeldung umgeleitet wird – sonst ist die Eingabe weg.
+    let loc: StorageLocation = { kind: "appfolder" };
+    if (wantCustom) {
+      const p = normalizePath(path);
+      if (!p) { setPathError(tr("Bitte einen Ordnernamen angeben, z. B. /Kineo.")); return; }
+      loc = { kind: "custom", path: p };
+    }
+    setPathError(null);
     setBusy(true);
+    setStorageLocation(loc);
     try {
       localStorage.setItem(CONSENT, JSON.stringify({ v: 1, health: true, at: new Date().toISOString() }));
       localStorage.setItem(SYNC_AFTER_LOGIN, "1");
-      await startWebLogin();
+      // Gewünschte Stufen: Basis immer, Ordner nur wenn nötig. Kalender kommt bei Bedarf später.
+      await startWebLogin({ tiers: wantCustom ? ["basis", "ordner"] : ["basis"] });
     } catch { setBusy(false); }
   };
   return (
@@ -104,10 +125,37 @@ export function WebConnectDialog({ open, onOpenChange }: { open: boolean; onOpen
           {loginAvailable ? (
             <div className="space-y-3 text-sm">
               <ul className="space-y-2">
-                <li className="flex gap-2"><Cloud className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Gespeichert wird eine Datei in DEINER OneDrive (Apps/Kineo). Niemand sonst sieht sie.")}</li>
+                <li className="flex gap-2"><Cloud className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Gespeichert wird eine Datei in DEINER OneDrive. Niemand sonst sieht sie.")}</li>
                 <li className="flex gap-2"><Smartphone className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Du brauchst ein kostenloses Microsoft-Konto. Hast du keins, kannst du es bei der Anmeldung mit jeder E-Mail-Adresse anlegen.")}</li>
                 <li className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{tr("Jederzeit widerrufbar: Sync aus und „Alle Daten löschen“.")}</li>
               </ul>
+
+              {/* Speicherort */}
+              <fieldset className="space-y-2 rounded-xl border border-line bg-sunken p-3">
+                <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-foreground/70">{tr("Wo soll die Datei liegen?")}</legend>
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input type="radio" name="loc" checked={!wantCustom} onChange={() => { setWantCustom(false); setPathError(null); }} className="mt-1" />
+                  <span className="min-w-0">
+                    <span className="block font-medium">{tr("Kineo-Ordner (empfohlen)")}</span>
+                    <span className="block text-xs text-foreground/75">{tr("Eigener Ordner „Apps/Kineo“. Kineo darf nur diesen sehen – andere Dateien nicht.")}</span>
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input type="radio" name="loc" checked={wantCustom} onChange={() => setWantCustom(true)} className="mt-1" />
+                  <span className="min-w-0">
+                    <span className="block font-medium">{tr("Eigener Ordner")}</span>
+                    <span className="block text-xs text-foreground/75">{tr("Du wählst den Ordner. Dafür erlaubt Kineo den Zugriff auf deine OneDrive-Dateien – nur wählen, wenn du das willst.")}</span>
+                  </span>
+                </label>
+                {wantCustom && (
+                  <div className="pl-6">
+                    <Label htmlFor="loc-path" className="text-xs">{tr("Ordner in deiner OneDrive")}</Label>
+                    <Input id="loc-path" value={path} onChange={(e) => { setPath(e.target.value); setPathError(null); }} placeholder="/Kineo" className="mt-1 h-10 bg-background" aria-invalid={!!pathError} aria-describedby={pathError ? "loc-path-err" : undefined} />
+                    {pathError ? <p id="loc-path-err" className="mt-1 text-xs text-danger-fg">{pathError}</p> : <p className="mt-1 text-xs text-foreground/65">{tr("Zum Beispiel /Kineo. Wird beim ersten Abgleich angelegt, falls er fehlt.")}</p>}
+                  </div>
+                )}
+              </fieldset>
+
               <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken p-3">
                 <Checkbox id="wc-consent" checked={ok} onCheckedChange={(v) => setOk(v === true)} className="mt-0.5" />
                 <Label htmlFor="wc-consent" className="text-sm font-normal leading-snug">{tr("Ich willige ausdrücklich ein, dass meine Trainings-, Profil- und Körperdaten (z. B. Gewicht, Taille, Ruhepuls – Gesundheitsdaten) in meiner OneDrive gespeichert und zwischen meinen Geräten abgeglichen werden.")}</Label>
@@ -239,7 +287,7 @@ export function WebCareBanner({ syncOn, needLogin, items, onBackup, onConnect }:
   if (needLogin) kind = "login";
   else if (backupReminderDue(syncOn, items)) kind = "backup";
   else if (!a2hsDone && isIos() && !isStandalone()) kind = "ios";
-  else if (!a2hsDone && canInstall() && isMobile() && !isStandalone()) kind = "install";
+  else if (!a2hsDone && canInstall() && !isStandalone()) kind = "install";
   if (!kind) return null;
 
   const Icon = kind === "login" ? RefreshCw : kind === "backup" ? ShieldCheck : Smartphone;

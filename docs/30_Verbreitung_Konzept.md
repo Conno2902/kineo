@@ -1,5 +1,12 @@
 # Kineo für alle – Konzept Verbreitung, externe Nutzer, eigene Konten
-Stand 17.11.2026 · Status: Entwurf zur Entscheidung · nichts davon ist umgesetzt oder veröffentlicht
+Stand 17.11.2026 · Status: **Spur B ist seit 05.12.2026 im Aufbau** – siehe `50_Hosting_eigenstaendig.md`
+für den aktuellen Stand (eigenes Repo, Azure Static Web Apps, `npm run build:web`).
+
+> **Was sich gegenüber diesem Entwurf geändert hat:** Die Projektgrenze aus § 2 („Build-Konfiguration gesperrt,
+> keine zweite Ausgabe in diesem Projekt möglich") gilt nicht mehr. Das Projekt liegt in einem eigenen
+> Git-Repository, `vite.config.ts` und `package.json` sind bearbeitbar. Beide Ausgaben werden aus derselben
+> Codebasis gebaut. Ein eigenes EU-Backend (§ 4, Spur B) ist **nicht** eingebaut – der Geräte-Sync läuft
+> weiterhin ausschließlich über die eigene OneDrive der nutzenden Person.
 
 ## 0 Kurzfassung
 - Kineo ist heute schon **mehrnutzerfähig im Unternehmen**: Anmeldung mit dem eigenen Firmenkonto, Daten je Person
@@ -41,8 +48,8 @@ Stand 17.11.2026 · Status: Entwurf zur Entscheidung · nichts davon ist umgeset
 - Keine fest eingebauten Personendaten; Deutsch + Englisch vorhanden; Bereich „Daten & Datenschutz“ mit Export,
   Sicherung, Löschen vorhanden.
 - Körperdaten: Geschlecht, Alter/Geburtsjahr, Größe, Gewicht, Taille, Ruhepuls, Zielgewicht → **Gesundheitsdaten**.
-- Projektgrenze: Build-Konfiguration (vite.config.ts, package.json) ist in der verwalteten App gesperrt → eine
-  zweite Ausgabe (öffentliche Web-App) kann **nicht in diesem Projekt** gebaut/gehostet werden, nur vorbereitet.
+- Projektgrenze: Build-Konfiguration war in der verwalteten App gesperrt. **Seit 05.12.2026 aufgehoben:**
+  eigenes Repository, `vite.config.ts` und `package.json` bearbeitbar, Web-Ausgabe über `npm run build:web`.
 
 ## 3 Optionen und iterative Bewertung
 ### Runde 1 – Optionen

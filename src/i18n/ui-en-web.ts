@@ -24,4 +24,10 @@ export const UI_EN_WEB: Record<string, string> = {
   "Jetzt erneuern": "Renew now",
   "Installieren": "Install",
   "Hinweis ausblenden": "Hide hint",
+  "Auf dem Smartphone nutzen": "Use on your phone",
+  "Schick dir den Link aufs Handy und lege ihn auf den Startbildschirm.": "Send the link to your phone and add it to the home screen.",
+  "Link kopiert": "Link copied",
+  "Kopieren nicht möglich": "Could not copy",
+  "iPhone: Link in Safari öffnen → Teilen → „Zum Home-Bildschirm“.": "iPhone: open the link in Safari → Share → “Add to Home Screen”.",
+  "Android: Link in Chrome öffnen → Menü ⋮ → „Zum Startbildschirm hinzufügen“.": "Android: open the link in Chrome → menu ⋮ → “Add to Home screen”.",
 };

@@ -2780,7 +2780,27 @@ const SHORTCUT_MESSAGE =
 const THREE_SUBPATH_MESSAGE =
   "Use the shared `@/components/model-viewer` control to show a model file; app code never imports three loaders or other `three/*` subpaths (core `three` is allowed for procedural scenes).";
 
+// Zwei Ausgaben, ein Code: der Microsoft-Connector-Client initialisiert beim
+// Modul-Laden und braucht einen Host – die Web-Ausgabe hat keinen. Deshalb
+// niemals als WERT importieren, sondern nur per `await import(...)` hinter
+// IS_FIRMA/IS_WEB (Vorbild: src/lib/m365.ts).
+const GENERATED_MESSAGE =
+  "Nur Firmen-Ausgabe: `generated/` und `@microsoft/managed-apps` per dynamic `await import(...)` hinter IS_FIRMA/IS_WEB laden, nie statisch (siehe src/lib/m365.ts).";
+
 const restrictedImportPatterns = [
+  {
+    // Auch `import type` gesperrt: die Typen des Connector-Pakets sollen die
+    // Web-Ausgabe nicht an Microsoft binden. Was gebraucht wird, steht lokal
+    // (z. B. CalendarEvent in lib/outlook-calendar.ts, MetricLike in
+    // lib/connector-policy-monitor.ts).
+    group: [
+      "../../generated",
+      "../../generated/*",
+      "@microsoft/managed-apps",
+      "@microsoft/managed-apps/*",
+    ],
+    message: GENERATED_MESSAGE,
+  },
   {
     group: ["framer-motion"],
     message:
@@ -2952,6 +2972,11 @@ export default tseslint.config(
       "generated",
       ".vite-cache",
       "*.timestamp-*.mjs",
+      // Mitgehostete Laufzeit der Sprach-Engine (Kopie aus node_modules, siehe tools/voice-assets.mjs)
+      "public/voice",
+      // Native Hülle (Capacitor): erzeugte Plattformordner, kein eigener Quelltext
+      "android",
+      "ios",
     ],
   },
   {
@@ -3199,6 +3224,24 @@ export default tseslint.config(
     rules: {
       "aether-app/no-raw-drawing-canvas": "off",
       "react-refresh/only-export-components": "off",
+    },
+  },
+  {
+    // Kineo: `src/lib/reminders.ts` spricht mit dem EIGENEN Service Worker über
+    // `postMessage` – das ist kein Eltern-Frame-Kanal. Die Sperre oben schützt
+    // davor, dass App-Code mit dem Cowork-Host spricht; ein Worker auf derselben
+    // Herkunft ist davon nicht betroffen. Nur `postMessage`, die window.parent/
+    // window.top-Sperre bleibt in Kraft.
+    files: ["src/lib/reminders.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.name='window'][property.name=/^(parent|top)$/]",
+          message:
+            "Parent-frame access is restricted to the locked console-capture and Cowork transport modules.",
+        },
+      ],
     },
   },
   {

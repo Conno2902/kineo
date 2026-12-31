@@ -1,12 +1,33 @@
-// Geräte-Sync über die eigene OneDrive: eine JSON-Datei, die Laptop und Smartphone teilen.
-import { OneDriveforBusinessService } from "../../generated";
+// Geräte-Sync: eine JSON-Datei, die Laptop und Smartphone teilen.
+//
+// Zwei Ausgaben, zwei Wege (nie vermischt):
+//   • Web-Ausgabe  → Microsoft Graph über die Anmeldung der Person (lib/graph-storage.ts),
+//                    Speicherort wählbar (App-Ordner oder eigener Ordner).
+//   • Firmen-Ausgabe → Managed-Apps-Connector (generated/), fest /Apps/Kineo.
+//
+// KONFLIKTSCHUTZ: In der Web-Ausgabe wird mit eTag geschrieben. Hat ein anderes Gerät
+// zwischenzeitlich geschrieben, kommt 412 zurück. `pushDoc` meldet das als `conflict`,
+// damit der Aufrufer neu liest, zusammenführt und erneut schreibt – statt zu überschreiben.
+// Das ist der Unterschied zwischen „Fortschritt geht manchmal verloren" und „nie".
 import { applyAppearance, readAppearance } from "@/lib/appearance";
+import { GraphError, deleteRemoteDoc, readRemoteDoc, writeRemoteDoc, type RemoteDoc } from "@/lib/graph-storage";
 import { IS_WEB } from "@/lib/platform";
-import { LoginRequired, webDeleteSync, webReadSync, webWriteSync } from "@/lib/web-account";
+import { LoginRequired } from "@/lib/web-account";
+import { activeProfileId, syncFileName } from "@/lib/profile-id";
+
+/** Firmen-Ausgabe: OneDrive-for-Business-Client nachladen (wirft in der Web-Ausgabe). */
+async function oneDrive() {
+  if (IS_WEB) throw new Error("web");
+  const { OneDriveforBusinessService } = await import("../../generated");
+  return OneDriveforBusinessService;
+}
 
 const FOLDER = "/Apps/Kineo";
-const NAME = "kineo-sync.json";
-const PATH = `${FOLDER}/${NAME}`;
+/** Dateiname der Sync-Datei – je Profil eigener Name (Standard behält kineo-sync.json). */
+function syncName(): string {
+  try { return syncFileName(activeProfileId(localStorage)); } catch { return "kineo-sync.json"; }
+}
+const syncPath = () => `${FOLDER}/${syncName()}`;
 const ID_KEY = "movelet:syncFileId";
 const META_KEY = "movelet:syncMeta";
 
@@ -107,58 +128,78 @@ function isNotFound(err: unknown): boolean {
   return e?.status === 404 || /\b404\b|not ?found|itemnotfound|does not exist|nicht gefunden/i.test(e?.message ?? "");
 }
 
-/** Liest die Sync-Datei. `null` nur, wenn sie sicher noch nicht existiert – jeder andere Fehler bricht ab. */
+/** Liest die Sync-Datei. `null` nur, wenn sie sicher noch nicht existiert – jeder andere Fehler bricht ab.
+ *  In der Web-Ausgabe wird zusätzlich der eTag mitgegeben, damit ein Schreibvorgang ihn prüfen kann. */
 export async function pullDoc<T>(): Promise<SyncDoc<T> | null> {
   if (IS_WEB) {
-    let txt: string | null;
-    try { txt = await webReadSync(); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "read"); }
-    if (txt == null) return null;
-    const doc = decode(txt) as SyncDoc<T> | null;
-    if (!doc || doc.app !== "kineo" || !doc.store) throw new Error("format");
-    return doc;
+    let doc: RemoteDoc | null;
+    try { doc = await readRemoteDoc(); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "read"); }
+    if (doc == null) { lastEtag = undefined; return null; }
+    lastEtag = doc.etag;
+    const parsed = decode(doc.text) as SyncDoc<T> | null;
+    if (!parsed || parsed.app !== "kineo" || !parsed.store) throw new Error("format");
+    return parsed;
   }
-  const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);
+  const svc = await oneDrive();
+  const meta = await svc.GetFileMetadataByPath(syncPath());
   if (!meta.success) { if (isNotFound(meta.error)) { localStorage.removeItem(ID_KEY); return null; } throw new Error("read-meta"); }
   if (!meta.data?.Id) throw new Error("read-meta");
   localStorage.setItem(ID_KEY, meta.data.Id);
-  const r = await OneDriveforBusinessService.GetFileContent(meta.data.Id, false);
+  const r = await svc.GetFileContent(meta.data.Id, false);
   if (!r.success) throw new Error("read");
   const doc = decode(r.data) as SyncDoc<T> | null;
   if (!doc || doc.app !== "kineo" || !doc.store) throw new Error("format");
   return doc;
 }
 
-export async function pushDoc<T>(store: T, meta: SyncMeta, settings?: SharedSettings): Promise<string> {
+/** eTag der zuletzt gelesenen Fassung (nur Web-Ausgabe). Konfliktschutz über mehrere Schritte. */
+let lastEtag: string | undefined;
+
+export interface PushResult { savedAt: string; conflict: boolean }
+
+/**
+ * Schreibt die Sync-Datei.
+ * `conflict: true` bedeutet: ein anderes Gerät hat zwischenzeitlich geschrieben. Der Aufrufer
+ * muss neu lesen (pullDoc), zusammenführen und erneut schreiben. Es wurde NICHTS überschrieben.
+ */
+export async function pushDoc<T>(store: T, meta: SyncMeta, settings?: SharedSettings): Promise<PushResult> {
   const doc: SyncDoc<T> = { app: "kineo", v: 2, savedAt: new Date().toISOString(), device: deviceLabel(), store, meta, settings };
   const body = JSON.stringify(doc);
   if (IS_WEB) {
-    try { await webWriteSync(body); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "write"); }
-    return doc.savedAt;
+    try {
+      lastEtag = await writeRemoteDoc(body, lastEtag);
+      return { savedAt: doc.savedAt, conflict: false };
+    } catch (e) {
+      if (e instanceof GraphError && e.status === 412) return { savedAt: doc.savedAt, conflict: true };
+      throw new Error(e instanceof LoginRequired ? "login" : "write");
+    }
   }
+  const svc = await oneDrive();
   const id = localStorage.getItem(ID_KEY);
   if (id) {
-    const u = await OneDriveforBusinessService.UpdateFile(id, body);
-    if (u.success) return doc.savedAt;
+    const u = await svc.UpdateFile(id, body);
+    if (u.success) return { savedAt: doc.savedAt, conflict: false };
     if (!isNotFound(u.error)) throw new Error("write");
     localStorage.removeItem(ID_KEY);
   }
-  const c = await OneDriveforBusinessService.CreateFile(FOLDER, NAME, body);
+  const c = await svc.CreateFile(FOLDER, syncName(), body);
   if (!c.success || !c.data?.Id) throw new Error("write");
   localStorage.setItem(ID_KEY, c.data.Id);
-  return doc.savedAt;
+  return { savedAt: doc.savedAt, conflict: false };
 }
 
 /** Entfernt die Sync-Datei (für „Alles löschen“). */
 export async function deleteRemote(): Promise<void> {
-  if (IS_WEB) { try { await webDeleteSync(); } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "delete"); } return; }
+  if (IS_WEB) { try { await deleteRemoteDoc(); lastEtag = undefined; } catch (e) { throw new Error(e instanceof LoginRequired ? "login" : "delete"); } return; }
+  const svc = await oneDrive();
   let id = localStorage.getItem(ID_KEY);
   if (!id) {
-    const meta = await OneDriveforBusinessService.GetFileMetadataByPath(PATH);
+    const meta = await svc.GetFileMetadataByPath(syncPath());
     if (!meta.success) { if (isNotFound(meta.error)) return; throw new Error("read-meta"); }
     id = meta.data?.Id ?? null;
   }
   if (!id) return;
-  const d = await OneDriveforBusinessService.DeleteFile(id);
+  const d = await svc.DeleteFile(id);
   if (!d.success && !isNotFound(d.error)) throw new Error("delete");
   localStorage.removeItem(ID_KEY);
 }

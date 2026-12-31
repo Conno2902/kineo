@@ -1,6 +1,17 @@
 {
   "clientId": "",
   "authority": "common",
+  "channel": "beta",
+  "licence": {
+    "publicKey": "",
+    "price": "",
+    "contact": ""
+  },
+  "providers": {
+    "clientId": "",
+    "proxy": "",
+    "garmin": { "enabled": false, "apiBase": "" }
+  },
   "publisher": {
     "name": "",
     "address": "",

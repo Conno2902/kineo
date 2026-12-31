@@ -1,0 +1,9 @@
+# Kineo ist eine App, keine Sammlung von Seiten: alles läuft unter der Wurzel.
+# Gesucht werden soll die Startseite, keine Unterseiten.
+User-agent: *
+Allow: /
+
+# Nichts, was nicht indexiert werden soll – es gibt keine privaten Pfade.
+# /kineo-web.json ist zwar öffentlich (Client-ID ist kein Geheimnis), muss aber
+# nicht im Suchindex stehen.
+Disallow: /kineo-web.json

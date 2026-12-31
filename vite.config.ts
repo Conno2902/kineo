@@ -92,6 +92,45 @@ function devWsMute(): Plugin {
   };
 }
 
+/**
+ * Web-Ausgabe: `generated/` (Microsoft-Connector-Client) vollständig ersetzen.
+ *
+ * Er wird nur dynamisch hinter IS_FIRMA geladen und nie ausgeführt – trotzdem
+ * legt Vite für die dynamic imports eigene Chunks ins Paket (~190 kB Client
+ * + 80 kB SDK). Die gehören nicht in eine öffentlich ausgelieferte Ausgabe.
+ *
+ * Warum ein Plugin statt `resolve.alias`: Vite vergleicht String-Aliasse gegen
+ * den SPECIFIER ("../../generated"), nicht gegen den aufgelösten Pfad. Der
+ * Hook `resolveId` bekommt dagegen den aufgelösten Pfad und trifft zuverlässig.
+ */
+function stubGeneratedForWeb(rootDir: string): Plugin {
+  const generatedDir = path.resolve(rootDir, "generated");
+  const stub = path.resolve(rootDir, "src/lib/generated-stub.ts");
+  return {
+    name: "kineo-stub-generated",
+    enforce: "pre",
+    resolveId(source, importer) {
+      // Das Telemetrie-SDK gehört zum Managed-Apps-Host. In der Web-Ausgabe
+      // gibt es keinen Host: `startConnectorPolicyMonitor` steigt vorher aus
+      // (IS_WEB) und lädt es nie. Der Chunk entstünde trotzdem, weil Vite das
+      // Ziel des dynamic import statisch analysiert – deshalb hier abfangen.
+      if (source === "@microsoft/managed-apps/telemetry" || source.startsWith("@microsoft/managed-apps")) {
+        return stub;
+      }
+      // Nur den Einstiegspunkt `generated` (= generated/index.ts) ersetzen.
+      // Unterpfade wie generated/models/* werden im Web-Build nicht gebraucht.
+      const isBareGenerated = /(^|\/)generated$/.test(source) && !source.includes("models/") && !source.includes("services/");
+      if (!isBareGenerated) {
+        // Direkt aufgelöster Pfad (z. B. wenn Vite bereits absolut auflöst).
+        if (path.resolve(path.dirname(importer ?? rootDir), source) === generatedDir) return stub;
+        return null;
+      }
+      const resolved = path.resolve(path.dirname(importer ?? rootDir), source);
+      return resolved === generatedDir ? stub : null;
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // Use process.cwd() not __dirname — ESM configs bundled by Vite can't rely on
   // __dirname, but `cd app && bun run dev` makes cwd === app/ reliably.
@@ -101,16 +140,32 @@ export default defineConfig(({ mode }) => {
   // (_provision_app_template in tool_hooks.py) with the session-scoped
   // tokenless dev-proxy path `/v1/dev/{session_id}/`. Every absolute asset
   // URL Vite emits (`/@vite/client`, `/src/...`, `/@fs/...`) is prefixed
-  // with this base, so the runtime proxy route matches. Fall back to "./"
-  // for non-session contexts (e.g., `bun run build` on a dev machine).
-  const base = env.VITE_BASE || "./";
+  // with this base, so the runtime proxy route matches.
+  //
+  // For standalone hosting, VITE_KINEO_BASE sets the public base: "/" at a
+  // domain root (Azure Static Web Apps, Netlify, Vercel) or "/kineo/" in a
+  // subfolder (GitHub Pages). An absolute base matters for a SPA: with "./"
+  // a deep-link refresh served through the host's navigation fallback would
+  // resolve assets relative to the wrong directory.
+  // When neither is set (a plain `bun run build` on a dev machine, or the
+  // Microsoft player bundle), "./" is kept.
+  const base = env.VITE_BASE || env.VITE_KINEO_BASE || "./";
+  // Web-Ausgabe? Steuert zwei Dinge: die Microsoft-Connector-Ersetzung unten
+  // und (indirekt) den Code-Split. `VITE_KINEO_PLATFORM=web` steht in .env.web.
+  const webBuild = env.VITE_KINEO_PLATFORM === "web";
   // Intentional: visible at dev-server startup so we can confirm which base Vite
   // is actually using when debugging proxy issues. Safe to leave in — only runs
   // once per `vite` invocation.
   console.log(`[vite.config] mode=${mode} envDir=${envDir} base=${base} reload=sse`);
 
   return {
-    plugins: [react(), tailwindcss(), devReloadSSE(), devWsMute()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      devReloadSSE(),
+      devWsMute(),
+      ...(webBuild ? [stubGeneratedForWeb(envDir)] : []),
+    ],
     base,
     // 3D model files are binary assets Vite does not know by default; without
     // this, `import url from "@/assets/model.glb"` fails in import-analysis.
@@ -149,8 +204,6 @@ export default defineConfig(({ mode }) => {
         // outputs. Vite dev can consume the shipped sources directly.
         "@tanstack/react-query": path.resolve(envDir, "node_modules/@tanstack/react-query/src/index.ts"),
         "@tanstack/query-core": path.resolve(envDir, "node_modules/@tanstack/query-core/src/index.ts"),
-        "@tanstack/react-table": path.resolve(envDir, "node_modules/@tanstack/react-table/src/index.tsx"),
-        "@tanstack/table-core": path.resolve(envDir, "node_modules/@tanstack/table-core/src/index.ts"),
       },
     },
     build: {
@@ -172,8 +225,13 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      port: 5173,
-      strictPort: true,
+      // Der Preview-Host der BeMind-Desktop-App reicht seinen Port über die
+      // Kommandozeile (`--port`) durch. `strictPort` würde dann mit „Port 5173
+      // is already in use" abbrechen und die Vorschau bliebe leer. Vite nimmt
+      // einen explizit übergebenen Port automatisch vor dieser Einstellung,
+      // deshalb hier nur als Rückfallwert.
+      port: Number(process.env.PORT) || 5173,
+      strictPort: false,
       // When the orchestrator relocates the dep cache OFF the project root
       // (`AETHER_VITE_CACHE_DIR`, the FUSE atomic-rename fix), Vite serves the
       // prebundled deps via `/@fs/<abs>` URLs. `server.fs.strict` defaults to
@@ -258,9 +316,7 @@ export default defineConfig(({ mode }) => {
       // `.js/.cjs/.mjs/.ts/.cts/.mts` — `.tsx`/`.jsx` are rejected — so esbuild
       // cannot prebundle it and listing it only emits `Cannot optimize
       // dependency: <pkg>, present in client 'optimizeDeps.include'` on every
-      // dev-server start (app-studio#1728). `@tanstack/react-table` is aliased
-      // to `src/index.tsx` and is therefore NOT pinned; its alias stays, and it
-      // is served on demand via the JSX transform. Do not re-add it here.
+      // dev-server start (app-studio#1728).
       //
       // `holdUntilCrawlEnd: true` reverts Vite 5.1+'s default partial-prebundle
       // behavior. Without it, Vite ships an initial prebundle while still
@@ -282,9 +338,6 @@ export default defineConfig(({ mode }) => {
         // code that newly imports a primitive, which would trigger a
         // re-prebundle and ship a second React hash.
         "radix-ui",
-        "@dnd-kit/core",
-        "@dnd-kit/sortable",
-        "@dnd-kit/utilities",
         // Managed Apps iframe SDK — only subpath exports exist, no bare
         // `.` entry in the package's `exports` field (verified against
         // node_modules/@microsoft/managed-apps/package.json — keys are
@@ -321,7 +374,6 @@ export default defineConfig(({ mode }) => {
         "class-variance-authority",
         "clsx",
         "cmdk",
-        "date-fns",
         "zustand",
         "lucide-react",
         "motion",
@@ -333,7 +385,6 @@ export default defineConfig(({ mode }) => {
         "sonner",
         "tailwind-merge",
         "unpdf",
-        "xlsx",
       ],
     },
   };

@@ -3,10 +3,13 @@
 import { t, getLang } from "@/i18n";
 import { gById, MUSCLE_LABEL, type GymEx, type Pattern } from "@/data/gym";
 import type { WItem } from "@/lib/gym-gen";
+import { getCoachStyle, styleLines } from "@/lib/coach-style";
 
+/** Stil-Sätze beim Sprechen übersetzen (deutscher Quelltext → aktuelle Sprache). */
+const stl = (list: string[]) => list.map((x) => t(x));
 const last: Record<string, number> = {};
 /** Zufällige Variante, aber nie zweimal hintereinander dieselbe. */
-function pick(key: string, opts: string[]) {
+export function pick(key: string, opts: string[]) {
   if (opts.length <= 1) return opts[0] ?? "";
   let k = Math.floor(Math.random() * opts.length);
   if (k === last[key]) k = (k + 1) % opts.length;
@@ -83,8 +86,8 @@ export function introText(it: WItem, idx: number, total: number, o: { first: boo
     parts.push(it.kind === "timed" ? t("Tippe auf Start, wenn du bereit bist.") : pick("go", [t("Los geht's."), t("Auf geht's."), t("Dann mal los.")]));
     return parts.join(" ");
   }
-  if (!o.first && idx === total - 1 && total >= 3) parts.push(pick("lastEx", [t("Letzte Übung. Nochmal alles geben."), t("Endspurt – die letzte Übung.")]));
-  else if (!o.first && total >= 5 && idx === Math.floor(total / 2)) parts.push(pick("half", [t("Halbzeit im Workout – läuft richtig gut."), t("Die Hälfte ist geschafft.")]));
+  if (!o.first && idx === total - 1 && total >= 3) parts.push(pick("lastEx", stl(styleLines(getCoachStyle()).lastEx)));
+  else if (!o.first && total >= 5 && idx === Math.floor(total / 2)) parts.push(pick("half", stl(styleLines(getCoachStyle()).halfTime)));
   parts.push((o.blocks ? t("Block {a} von {b}:", { a: idx + 1, b: total }) : t("Übung {a} von {b}:", { a: idx + 1, b: total })) + " " + describeItem(it, { note: o.note, withCue: o.talk !== "knapp" && !o.known }));
   if (it.kind === "timed") parts.push(t("Tippe auf Start, wenn du bereit bist."));
   return parts.join(" ");
@@ -97,19 +100,21 @@ export function midSetCue(ex: GymEx | undefined) {
 }
 /** Gegen Ende des Satzes – da, wo es wehtut. */
 export function pushCue(lastSet: boolean) {
-  if (lastSet) return pick("pushLast", [t("Letzter Satz – hol dir die letzten sauberen Wiederholungen."), t("Letzter Satz. Alles rein, was sauber geht!"), t("Das ist der letzte. Jetzt nochmal alles!")]);
-  return pick("push", [t("Jetzt wird's schwer – genau diese Wiederholungen bringen dich weiter."), t("Noch zwei, drei saubere. Du schaffst das!"), t("Bleib dran. Technik sauber, Kopf ruhig."), t("Das ist der Teil, der zählt. Weiter!"), t("Nicht nachlassen – sauber zu Ende bringen.")]);
+  const L = styleLines(getCoachStyle());
+  return lastSet ? pick("pushLast", stl(L.pushLast)) : pick("push", stl(L.push));
 }
 export function holdCue(left: number) {
-  return left <= 10 ? pick("hold10", [t("Noch zehn Sekunden halten!"), t("Zehn Sekunden noch – durchhalten!")]) : t("Halbzeit. Ruhig weiteratmen.");
+  const L = styleLines(getCoachStyle());
+  return left <= 10 ? pick("hold10", stl(L.hold10)) : t("Halbzeit. Ruhig weiteratmen.");
 }
 
 export function praise() {
-  return pick("praise", [t("Sauber."), t("Gut gemacht."), t("Stark."), t("Starker Satz."), t("Richtig gut.")]);
+  return pick("praise", stl(styleLines(getCoachStyle()).praise));
 }
 export function restStart(sec: number, wechsel: boolean) {
+  const L = styleLines(getCoachStyle());
   if (wechsel) return pick("ex-done", [t("Übung geschafft!"), t("Übung erledigt. Stark!")]) + " " + t("{s} Sekunden bis zur nächsten.", { s: sec });
-  return `${praise()} ${t("{s} Sekunden Pause.", { s: sec })}`;
+  return `${praise()} ${t(L.restStart(sec))}`;
 }
 
 /** Was der Coach in der Satzpause erzählt, wenn es bei derselben Übung weitergeht. */
@@ -128,13 +133,12 @@ export function restTip(o: { ex?: GymEx; done: number; total: number; lastKg?: n
   return pick("tip", opts);
 }
 export function tenSeconds(o: { wechsel: boolean; name?: string; kg?: number | null }) {
-  if (o.wechsel && o.name) return t("Noch zehn Sekunden. Mach dich bereit für {n}.", { n: o.name });
-  if (o.kg) return t("Noch zehn Sekunden. Gleich {kg} Kilo.", { kg: kgSay(o.kg) });
-  return t("Noch zehn Sekunden.");
+  const L = styleLines(getCoachStyle());
+  return t(L.tenSeconds(o.wechsel ? o.name : undefined, o.kg ? kgSay(o.kg) : undefined));
 }
 export function intervalLast10() {
-  return pick("int10", [t("Noch zehn Sekunden!"), t("Letzte zehn – alles raus!"), t("Zehn Sekunden, durchziehen!")]);
+  return pick("int10", stl(styleLines(getCoachStyle()).int10));
 }
 export function intervalMid() {
-  return pick("intMid", [t("Halbzeit. Atmung kontrollieren."), t("Gut so, Rhythmus halten."), t("Weiter so – gleichmäßig bleiben.")]);
+  return pick("intMid", stl(styleLines(getCoachStyle()).intMid));
 }

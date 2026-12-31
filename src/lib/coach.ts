@@ -4,11 +4,16 @@ import { getLang } from "@/i18n";
 
 import { playSignal, signalFor } from "@/lib/splash-sound";
 import { speechBegin, speechCaption, speechEnd } from "@/lib/duck";
+import { synthesizeNeural, neuralActive, refreshNeuralReady } from "@/lib/voice-engine";
 
 /** Signalton im Player – jetzt aus der zentralen Kineo-Klangwelt (warm, leise, Hauptschalter gilt). */
 export function beep(freq = 880, ms = 140, _vol = 0.08) { void _vol; playSignal(signalFor(freq, ms)); }
 
 export const speechSupported = () => typeof window !== "undefined" && "speechSynthesis" in window;
+/** Kann Kineo hier sprechen – Gerätestimme ODER neuronale Stimme im Gerät? */
+const canSpeak = () => speechSupported() || neuralActive();
+/** Für die Oberfläche: Sprechen möglich (Gerätestimme da oder neuronale Stimme geladen)? */
+export const canSpeakNow = () => canSpeak();
 
 /* ── Stimme ──────────────────────────────────────────────────────────────
    Die Web-Speech-Stimmen kommen vom Gerät. Wie natürlich es klingt, hängt fast nur davon ab,
@@ -132,17 +137,60 @@ function clearWatch() { if (watch != null) { window.clearTimeout(watch); watch =
 function hardCancel() {
   const s = window.speechSynthesis;
   token++; cur = null; clearWatch();
+  stopNeural(true);
   try { s.cancel(); } catch { /* egal */ }
   // iOS/Chrome verschlucken eine Äußerung, die direkt nach cancel() kommt – kurz Luft lassen
   quietUntil = now() + 90;
 }
+
+/* ── Neuronale Stimme im Gerät ────────────────────────────────────────────
+   Bevorzugt, wenn gewählt und die Stimme heruntergeladen ist. Die Synthese dauert
+   0,3–4 s; damit die Ansage pünktlich kommt, wird der nächste Satz schon während des
+   laufenden vorgerechnet (kleiner Zwischenspeicher). Alles bleibt im Gerät. */
+let neuralAudio: HTMLAudioElement | null = null;
+
+let neuralAbort: AbortController | null = null;
+const neuralCache = new Map<string, Blob>();
+const NEURAL_CACHE_MAX = 6;
+
+function stopNeural(clearQueue: boolean) {
+  if (clearQueue) neuralCache.clear();
+  neuralAbort?.abort(); neuralAbort = null;
+  if (neuralAudio) { try { neuralAudio.pause(); } catch { /* egal */ } neuralAudio.src = ""; neuralAudio = null; }
+}
+
+/** Spielt einen Satz mit der neuronalen Stimme. Liefert false, wenn es nicht geht (dann: Gerätestimme). */
+function startNeural(text: string, prio: SpeakPrio, onDone: () => void, onStart: () => void, onError: () => void) {
+  const my = ++token;
+  const ac = new AbortController(); neuralAbort = ac;
+  const cached = neuralCache.get(text);
+  const job = cached ? Promise.resolve(cached) : synthesizeNeural(text);
+  job.then((blob) => {
+    if (ac.signal.aborted || my !== token) return;
+    if (neuralCache.size >= NEURAL_CACHE_MAX) neuralCache.clear();
+    neuralCache.set(text, blob);
+    const a = new Audio(URL.createObjectURL(blob));
+    a.preload = "auto";
+    neuralAudio = a;
+    a.onplaying = () => { if (my === token) onStart(); };
+    a.onended = () => { if (my === token) { onDone(); } };
+    a.onerror = () => { if (my === token) { onError(); } };
+    void a.play().catch(() => { if (my === token) { onError(); } });
+    // Der nächste Satz wird schon vorgerechnet, während dieser läuft
+    const next = queue[0];
+    if (next && !neuralCache.has(next.text)) void synthesizeNeural(next.text).then((b) => { if (neuralCache.size < NEURAL_CACHE_MAX) neuralCache.set(next.text, b); }).catch(() => undefined);
+  }).catch(() => { if (my === token) { onError(); } });
+  void prio;
+  return true;
+}
+
 function schedule(ms = 0) {
   if (pumpTimer != null) return;
   pumpTimer = window.setTimeout(() => { pumpTimer = null; pump(); }, Math.max(ms, quietUntil - now(), 0));
 }
 let waiting = false;
 function pump() {
-  if (!speechSupported() || cur || waiting) return;
+  if (!canSpeak() || cur || waiting) return;
   if (now() < quietUntil) { schedule(); return; }
   const s = window.speechSynthesis;
   let q: QItem | undefined;
@@ -158,6 +206,27 @@ function pump() {
   start(q.text, q.prio, false);
 }
 function start(text: string, prio: SpeakPrio, retried: boolean) {
+  if (neuralActive()) {
+    const my = ++token;
+    const est = estimateSpeech(text);
+    cur = { u: new SpeechSynthesisUtterance(text), prio, queuedAt: now(), startedAt: 0, est, token: my, retried, text };
+    const finish = () => { if (!cur || cur.token !== my) return; cur = null; clearWatch(); if (!queue.length) { speechEnd(); speechCaption(null); } schedule(40); };
+    startNeural(text, prio, finish, () => {
+      if (!cur || cur.token !== my) return;
+      cur.startedAt = now(); clearWatch(); speechCaption(text);
+    }, () => {
+      // Neuronale Stimme gescheitert: auf die Gerätestimme zurückfallen, einmal
+      if (!cur || cur.token !== my) return;
+      cur = null;
+      if (!retried) startDevice(text, prio, true); else finish();
+    });
+    return;
+  }
+  startDevice(text, prio, retried);
+}
+
+/** Gerätestimme (Web Speech) – schneller Weg und Rückfall. */
+function startDevice(text: string, prio: SpeakPrio, retried: boolean) {
   const s = window.speechSynthesis;
   const lang = getLang();
   const v = voiceFor(lang);
@@ -200,7 +269,7 @@ function start(text: string, prio: SpeakPrio, retried: boolean) {
 /** Ansage. mode: interrupt = wichtig und sofort, queue = hinten anstellen, ifIdle = nur wenn gerade Ruhe ist.
  *  Optional maxSec: Text wird auf die Sätze gekürzt, die in diese Zeit passen (oder entfällt). */
 export function speak(text: string, modeOrOpts: SpeakMode | SpeakOpts = "interrupt") {
-  if (!speechSupported() || !text.trim()) return;
+  if (!canSpeak() || !text.trim()) return;
   const o: SpeakOpts = typeof modeOrOpts === "string" ? { mode: modeOrOpts } : modeOrOpts;
   const mode = o.mode ?? "interrupt";
   const prio: SpeakPrio = o.prio ?? (mode === "interrupt" ? 2 : mode === "queue" ? 1 : 0);
@@ -238,5 +307,7 @@ if (typeof document !== "undefined" && speechSupported()) {
   document.addEventListener("click", unlockSpeech, { capture: true, passive: true });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { unlocked = false; if (window.speechSynthesis.paused) window.speechSynthesis.resume(); } });
 }
+/** Startet die Prüfung, ob die neuronale Stimme startklar ist (nach Start/Boot aufrufen). */
+export function warmVoiceEngine(): void { void refreshNeuralReady(); }
 
-export function stopSpeaking() { if (!speechSupported()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); speechEnd(); speechCaption(null); }
+export function stopSpeaking() { if (!canSpeak()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); speechEnd(); speechCaption(null); }

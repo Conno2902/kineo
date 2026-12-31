@@ -1,0 +1,1552 @@
+{
+ "G-01": {
+  "mean": 7.01,
+  "cell": 49.82,
+  "moving": true
+ },
+ "G-02": {
+  "mean": 11.74,
+  "cell": 46.03,
+  "moving": true
+ },
+ "G-03": {
+  "mean": 7.16,
+  "cell": 52.16,
+  "moving": true
+ },
+ "G-04": {
+  "mean": 6.86,
+  "cell": 58.5,
+  "moving": true
+ },
+ "G-05": {
+  "mean": 10.15,
+  "cell": 60.42,
+  "moving": true
+ },
+ "G-06": {
+  "mean": 5.2,
+  "cell": 39.84,
+  "moving": true
+ },
+ "G-07": {
+  "mean": 10.11,
+  "cell": 54.99,
+  "moving": true
+ },
+ "G-08": {
+  "mean": 6.04,
+  "cell": 36.84,
+  "moving": true
+ },
+ "G-09": {
+  "mean": 5.73,
+  "cell": 38.47,
+  "moving": true
+ },
+ "G-10": {
+  "mean": 6.13,
+  "cell": 46.61,
+  "moving": true
+ },
+ "G-100": {
+  "mean": 8.09,
+  "cell": 51.11,
+  "moving": true
+ },
+ "G-101": {
+  "mean": 5.62,
+  "cell": 22.38,
+  "moving": true
+ },
+ "G-102": {
+  "mean": 5.61,
+  "cell": 36.53,
+  "moving": true
+ },
+ "G-103": {
+  "mean": 7.66,
+  "cell": 46.02,
+  "moving": true
+ },
+ "G-104": {
+  "mean": 7.41,
+  "cell": 47.13,
+  "moving": true
+ },
+ "G-105": {
+  "mean": 4.06,
+  "cell": 16.27,
+  "moving": true
+ },
+ "G-106": {
+  "mean": 5.63,
+  "cell": 24.06,
+  "moving": true
+ },
+ "G-107": {
+  "mean": 7.85,
+  "cell": 42.7,
+  "moving": true
+ },
+ "G-108": {
+  "mean": 6.79,
+  "cell": 30.01,
+  "moving": true
+ },
+ "G-109": {
+  "mean": 5.7,
+  "cell": 32.08,
+  "moving": true
+ },
+ "G-11": {
+  "mean": 5.33,
+  "cell": 42.7,
+  "moving": true
+ },
+ "G-110": {
+  "mean": 8.5,
+  "cell": 51.62,
+  "moving": true
+ },
+ "G-111": {
+  "mean": 5.19,
+  "cell": 29.69,
+  "moving": true
+ },
+ "G-112": {
+  "mean": 8.5,
+  "cell": 56.15,
+  "moving": true
+ },
+ "G-113": {
+  "mean": 10.83,
+  "cell": 39.01,
+  "moving": true
+ },
+ "G-114": {
+  "mean": 8.67,
+  "cell": 47.33,
+  "moving": true
+ },
+ "G-115": {
+  "mean": 5.77,
+  "cell": 30.2,
+  "moving": true
+ },
+ "G-116": {
+  "mean": 12.22,
+  "cell": 81.41,
+  "moving": true
+ },
+ "G-117": {
+  "mean": 8.57,
+  "cell": 78.55,
+  "moving": true
+ },
+ "G-118": {
+  "mean": 3.35,
+  "cell": 19.59,
+  "moving": true
+ },
+ "G-119": {
+  "mean": 7.01,
+  "cell": 43.14,
+  "moving": true
+ },
+ "G-12": {
+  "mean": 6.38,
+  "cell": 46.9,
+  "moving": true
+ },
+ "G-120": {
+  "mean": 4.69,
+  "cell": 37.41,
+  "moving": true
+ },
+ "G-121": {
+  "mean": 6.54,
+  "cell": 44.25,
+  "moving": true
+ },
+ "G-122": {
+  "mean": 6.31,
+  "cell": 73.56,
+  "moving": true
+ },
+ "G-123": {
+  "mean": 8.72,
+  "cell": 49.39,
+  "moving": true
+ },
+ "G-124": {
+  "mean": 7.29,
+  "cell": 42.66,
+  "moving": true
+ },
+ "G-125": {
+  "mean": 5.66,
+  "cell": 49.32,
+  "moving": true
+ },
+ "G-126": {
+  "mean": 6.13,
+  "cell": 34.31,
+  "moving": true
+ },
+ "G-127": {
+  "mean": 7.01,
+  "cell": 60.2,
+  "moving": true
+ },
+ "G-128": {
+  "mean": 8.49,
+  "cell": 57.72,
+  "moving": true
+ },
+ "G-129": {
+  "mean": 12.96,
+  "cell": 59.45,
+  "moving": true
+ },
+ "G-13": {
+  "mean": 4.98,
+  "cell": 44.42,
+  "moving": true
+ },
+ "G-130": {
+  "mean": 10.4,
+  "cell": 44.85,
+  "moving": true
+ },
+ "G-131": {
+  "mean": 3.46,
+  "cell": 22.03,
+  "moving": true
+ },
+ "G-132": {
+  "mean": 8.27,
+  "cell": 64.73,
+  "moving": true
+ },
+ "G-133": {
+  "mean": 11.2,
+  "cell": 45.92,
+  "moving": true
+ },
+ "G-134": {
+  "mean": 8.28,
+  "cell": 97.47,
+  "moving": true
+ },
+ "G-135": {
+  "mean": 4.51,
+  "cell": 59.1,
+  "moving": true
+ },
+ "G-136": {
+  "mean": 7.92,
+  "cell": 46.1,
+  "moving": true
+ },
+ "G-137": {
+  "mean": 8.07,
+  "cell": 64.45,
+  "moving": true
+ },
+ "G-138": {
+  "mean": 4.4,
+  "cell": 36.75,
+  "moving": true
+ },
+ "G-139": {
+  "mean": 5.34,
+  "cell": 31.19,
+  "moving": true
+ },
+ "G-14": {
+  "mean": 8.36,
+  "cell": 54.72,
+  "moving": true
+ },
+ "G-140": {
+  "mean": 8.06,
+  "cell": 53.68,
+  "moving": true
+ },
+ "G-141": {
+  "mean": 8.04,
+  "cell": 59.99,
+  "moving": true
+ },
+ "G-142": {
+  "mean": 7.74,
+  "cell": 68.39,
+  "moving": true
+ },
+ "G-143": {
+  "mean": 12.93,
+  "cell": 62.45,
+  "moving": true
+ },
+ "G-144": {
+  "mean": 6.76,
+  "cell": 65.6,
+  "moving": true
+ },
+ "G-145": {
+  "mean": 8.16,
+  "cell": 46.06,
+  "moving": true
+ },
+ "G-146": {
+  "mean": 5.59,
+  "cell": 37.65,
+  "moving": true
+ },
+ "G-147": {
+  "mean": 11.92,
+  "cell": 69.55,
+  "moving": true
+ },
+ "G-148": {
+  "mean": 4.37,
+  "cell": 35.51,
+  "moving": true
+ },
+ "G-149": {
+  "mean": 7.92,
+  "cell": 57.7,
+  "moving": true
+ },
+ "G-15": {
+  "mean": 7.41,
+  "cell": 34.59,
+  "moving": true
+ },
+ "G-150": {
+  "mean": 4.15,
+  "cell": 20.93,
+  "moving": true
+ },
+ "G-151": {
+  "mean": 8.06,
+  "cell": 38.6,
+  "moving": true
+ },
+ "G-152": {
+  "mean": 18.14,
+  "cell": 62.06,
+  "moving": true
+ },
+ "G-153": {
+  "mean": 10.0,
+  "cell": 60.19,
+  "moving": true
+ },
+ "G-154": {
+  "mean": 12.1,
+  "cell": 49.9,
+  "moving": true
+ },
+ "G-155": {
+  "mean": 8.34,
+  "cell": 39.95,
+  "moving": true
+ },
+ "G-156": {
+  "mean": 8.45,
+  "cell": 55.81,
+  "moving": true
+ },
+ "G-157": {
+  "mean": 9.9,
+  "cell": 68.09,
+  "moving": true
+ },
+ "G-158": {
+  "mean": 9.41,
+  "cell": 53.88,
+  "moving": true
+ },
+ "G-159": {
+  "mean": 8.11,
+  "cell": 39.51,
+  "moving": true
+ },
+ "G-16": {
+  "mean": 8.46,
+  "cell": 53.21,
+  "moving": true
+ },
+ "G-160": {
+  "mean": 6.13,
+  "cell": 37.02,
+  "moving": true
+ },
+ "G-161": {
+  "mean": 7.42,
+  "cell": 57.13,
+  "moving": true
+ },
+ "G-162": {
+  "mean": 3.64,
+  "cell": 37.0,
+  "moving": true
+ },
+ "G-163": {
+  "mean": 5.52,
+  "cell": 34.52,
+  "moving": true
+ },
+ "G-164": {
+  "mean": 8.65,
+  "cell": 77.91,
+  "moving": true
+ },
+ "G-165": {
+  "mean": 6.76,
+  "cell": 49.37,
+  "moving": true
+ },
+ "G-166": {
+  "mean": 3.94,
+  "cell": 30.73,
+  "moving": true
+ },
+ "G-167": {
+  "mean": 4.54,
+  "cell": 29.86,
+  "moving": true
+ },
+ "G-168": {
+  "mean": 3.05,
+  "cell": 34.06,
+  "moving": true
+ },
+ "G-169": {
+  "mean": 9.08,
+  "cell": 55.57,
+  "moving": true
+ },
+ "G-17": {
+  "mean": 8.21,
+  "cell": 44.37,
+  "moving": true
+ },
+ "G-170": {
+  "mean": 6.46,
+  "cell": 33.71,
+  "moving": true
+ },
+ "G-171": {
+  "mean": 7.58,
+  "cell": 54.04,
+  "moving": true
+ },
+ "G-172": {
+  "mean": 5.02,
+  "cell": 31.05,
+  "moving": true
+ },
+ "G-173": {
+  "mean": 4.97,
+  "cell": 55.56,
+  "moving": true
+ },
+ "G-174": {
+  "mean": 5.38,
+  "cell": 27.81,
+  "moving": true
+ },
+ "G-175": {
+  "mean": 2.8,
+  "cell": 22.55,
+  "moving": true
+ },
+ "G-176": {
+  "mean": 6.93,
+  "cell": 54.51,
+  "moving": true
+ },
+ "G-177": {
+  "mean": 9.62,
+  "cell": 62.09,
+  "moving": true
+ },
+ "G-178": {
+  "mean": 7.62,
+  "cell": 45.91,
+  "moving": true
+ },
+ "G-179": {
+  "mean": 7.5,
+  "cell": 49.76,
+  "moving": true
+ },
+ "G-18": {
+  "mean": 5.97,
+  "cell": 52.66,
+  "moving": true
+ },
+ "G-180": {
+  "mean": 7.59,
+  "cell": 46.93,
+  "moving": true
+ },
+ "G-181": {
+  "mean": 10.1,
+  "cell": 54.81,
+  "moving": true
+ },
+ "G-182": {
+  "mean": 6.14,
+  "cell": 36.6,
+  "moving": true
+ },
+ "G-183": {
+  "mean": 5.86,
+  "cell": 49.62,
+  "moving": true
+ },
+ "G-184": {
+  "mean": 7.68,
+  "cell": 35.44,
+  "moving": true
+ },
+ "G-185": {
+  "mean": 8.35,
+  "cell": 53.81,
+  "moving": true
+ },
+ "G-186": {
+  "mean": 3.73,
+  "cell": 27.75,
+  "moving": true
+ },
+ "G-187": {
+  "mean": 5.59,
+  "cell": 41.38,
+  "moving": true
+ },
+ "G-188": {
+  "mean": 5.87,
+  "cell": 46.31,
+  "moving": true
+ },
+ "G-189": {
+  "mean": 5.95,
+  "cell": 34.6,
+  "moving": true
+ },
+ "G-19": {
+  "mean": 6.39,
+  "cell": 43.38,
+  "moving": true
+ },
+ "G-190": {
+  "mean": 5.66,
+  "cell": 32.5,
+  "moving": true
+ },
+ "G-191": {
+  "mean": 13.79,
+  "cell": 64.11,
+  "moving": true
+ },
+ "G-192": {
+  "mean": 6.06,
+  "cell": 37.11,
+  "moving": true
+ },
+ "G-193": {
+  "mean": 8.05,
+  "cell": 44.91,
+  "moving": true
+ },
+ "G-194": {
+  "mean": 6.39,
+  "cell": 38.14,
+  "moving": true
+ },
+ "G-195": {
+  "mean": 8.88,
+  "cell": 39.21,
+  "moving": true
+ },
+ "G-196": {
+  "mean": 11.29,
+  "cell": 55.16,
+  "moving": true
+ },
+ "G-197": {
+  "mean": 5.58,
+  "cell": 44.43,
+  "moving": true
+ },
+ "G-198": {
+  "mean": 7.1,
+  "cell": 34.53,
+  "moving": true
+ },
+ "G-199": {
+  "mean": 10.48,
+  "cell": 46.75,
+  "moving": true
+ },
+ "G-20": {
+  "mean": 4.98,
+  "cell": 57.69,
+  "moving": true
+ },
+ "G-200": {
+  "mean": 4.65,
+  "cell": 30.81,
+  "moving": true
+ },
+ "G-201": {
+  "mean": 7.02,
+  "cell": 44.09,
+  "moving": true
+ },
+ "G-202": {
+  "mean": 9.6,
+  "cell": 67.44,
+  "moving": true
+ },
+ "G-203": {
+  "mean": 8.1,
+  "cell": 53.82,
+  "moving": true
+ },
+ "G-204": {
+  "mean": 9.09,
+  "cell": 44.04,
+  "moving": true
+ },
+ "G-205": {
+  "mean": 8.49,
+  "cell": 60.55,
+  "moving": true
+ },
+ "G-206": {
+  "mean": 9.05,
+  "cell": 42.24,
+  "moving": true
+ },
+ "G-207": {
+  "mean": 3.98,
+  "cell": 32.57,
+  "moving": true
+ },
+ "G-208": {
+  "mean": 4.48,
+  "cell": 26.66,
+  "moving": true
+ },
+ "G-209": {
+  "mean": 4.19,
+  "cell": 37.93,
+  "moving": true
+ },
+ "G-21": {
+  "mean": 6.87,
+  "cell": 47.3,
+  "moving": true
+ },
+ "G-210": {
+  "mean": 6.08,
+  "cell": 38.8,
+  "moving": true
+ },
+ "G-211": {
+  "mean": 6.45,
+  "cell": 31.95,
+  "moving": true
+ },
+ "G-212": {
+  "mean": 5.14,
+  "cell": 39.31,
+  "moving": true
+ },
+ "G-213": {
+  "mean": 3.1,
+  "cell": 20.68,
+  "moving": true
+ },
+ "G-214": {
+  "mean": 4.7,
+  "cell": 22.29,
+  "moving": true
+ },
+ "G-215": {
+  "mean": 3.87,
+  "cell": 34.77,
+  "moving": true
+ },
+ "G-216": {
+  "mean": 5.26,
+  "cell": 50.5,
+  "moving": true
+ },
+ "G-217": {
+  "mean": 7.21,
+  "cell": 49.74,
+  "moving": true
+ },
+ "G-218": {
+  "mean": 5.45,
+  "cell": 29.08,
+  "moving": true
+ },
+ "G-219": {
+  "mean": 11.5,
+  "cell": 51.93,
+  "moving": true
+ },
+ "G-22": {
+  "mean": 8.38,
+  "cell": 49.16,
+  "moving": true
+ },
+ "G-220": {
+  "mean": 5.61,
+  "cell": 34.11,
+  "moving": true
+ },
+ "G-221": {
+  "mean": 7.76,
+  "cell": 29.96,
+  "moving": true
+ },
+ "G-222": {
+  "mean": 8.89,
+  "cell": 44.22,
+  "moving": true
+ },
+ "G-223": {
+  "mean": 5.33,
+  "cell": 76.81,
+  "moving": true
+ },
+ "G-224": {
+  "mean": 5.98,
+  "cell": 61.49,
+  "moving": true
+ },
+ "G-225": {
+  "mean": 8.46,
+  "cell": 53.98,
+  "moving": true
+ },
+ "G-226": {
+  "mean": 7.05,
+  "cell": 49.82,
+  "moving": true
+ },
+ "G-227": {
+  "mean": 3.71,
+  "cell": 28.04,
+  "moving": true
+ },
+ "G-228": {
+  "mean": 9.94,
+  "cell": 42.35,
+  "moving": true
+ },
+ "G-229": {
+  "mean": 11.11,
+  "cell": 58.12,
+  "moving": true
+ },
+ "G-23": {
+  "mean": 5.25,
+  "cell": 36.49,
+  "moving": true
+ },
+ "G-230": {
+  "mean": 7.18,
+  "cell": 44.2,
+  "moving": true
+ },
+ "G-231": {
+  "mean": 10.6,
+  "cell": 69.03,
+  "moving": true
+ },
+ "G-232": {
+  "mean": 9.77,
+  "cell": 54.65,
+  "moving": true
+ },
+ "G-233": {
+  "mean": 11.51,
+  "cell": 68.03,
+  "moving": true
+ },
+ "G-234": {
+  "mean": 10.42,
+  "cell": 58.64,
+  "moving": true
+ },
+ "G-235": {
+  "mean": 10.6,
+  "cell": 48.09,
+  "moving": true
+ },
+ "G-236": {
+  "mean": 5.72,
+  "cell": 25.1,
+  "moving": true
+ },
+ "G-237": {
+  "mean": 10.75,
+  "cell": 63.52,
+  "moving": true
+ },
+ "G-238": {
+  "mean": 9.3,
+  "cell": 54.97,
+  "moving": true
+ },
+ "G-239": {
+  "mean": 7.8,
+  "cell": 52.4,
+  "moving": true
+ },
+ "G-24": {
+  "mean": 5.82,
+  "cell": 28.43,
+  "moving": true
+ },
+ "G-240": {
+  "mean": 5.37,
+  "cell": 33.38,
+  "moving": true
+ },
+ "G-241": {
+  "mean": 6.71,
+  "cell": 42.66,
+  "moving": true
+ },
+ "G-242": {
+  "mean": 6.1,
+  "cell": 35.13,
+  "moving": true
+ },
+ "G-243": {
+  "mean": 8.53,
+  "cell": 48.99,
+  "moving": true
+ },
+ "G-244": {
+  "mean": 6.96,
+  "cell": 41.53,
+  "moving": true
+ },
+ "G-245": {
+  "mean": 8.18,
+  "cell": 47.43,
+  "moving": true
+ },
+ "G-246": {
+  "mean": 6.23,
+  "cell": 28.56,
+  "moving": true
+ },
+ "G-247": {
+  "mean": 6.25,
+  "cell": 36.19,
+  "moving": true
+ },
+ "G-248": {
+  "mean": 8.07,
+  "cell": 35.15,
+  "moving": true
+ },
+ "G-249": {
+  "mean": 3.91,
+  "cell": 28.17,
+  "moving": true
+ },
+ "G-25": {
+  "mean": 4.01,
+  "cell": 36.97,
+  "moving": true
+ },
+ "G-250": {
+  "mean": 7.2,
+  "cell": 45.59,
+  "moving": true
+ },
+ "G-251": {
+  "mean": 8.84,
+  "cell": 50.24,
+  "moving": true
+ },
+ "G-252": {
+  "mean": 4.79,
+  "cell": 34.84,
+  "moving": true
+ },
+ "G-253": {
+  "mean": 5.75,
+  "cell": 52.57,
+  "moving": true
+ },
+ "G-254": {
+  "mean": 6.37,
+  "cell": 50.62,
+  "moving": true
+ },
+ "G-255": {
+  "mean": 5.66,
+  "cell": 36.5,
+  "moving": true
+ },
+ "G-256": {
+  "mean": 4.37,
+  "cell": 44.77,
+  "moving": true
+ },
+ "G-257": {
+  "mean": 5.21,
+  "cell": 36.54,
+  "moving": true
+ },
+ "G-258": {
+  "mean": 5.75,
+  "cell": 31.64,
+  "moving": true
+ },
+ "G-259": {
+  "mean": 9.19,
+  "cell": 41.14,
+  "moving": true
+ },
+ "G-26": {
+  "mean": 7.77,
+  "cell": 44.84,
+  "moving": true
+ },
+ "G-260": {
+  "mean": 9.62,
+  "cell": 68.94,
+  "moving": true
+ },
+ "G-261": {
+  "mean": 6.4,
+  "cell": 37.48,
+  "moving": true
+ },
+ "G-262": {
+  "mean": 7.53,
+  "cell": 55.15,
+  "moving": true
+ },
+ "G-263": {
+  "mean": 6.47,
+  "cell": 38.02,
+  "moving": true
+ },
+ "G-264": {
+  "mean": 8.46,
+  "cell": 43.13,
+  "moving": true
+ },
+ "G-265": {
+  "mean": 4.35,
+  "cell": 39.47,
+  "moving": true
+ },
+ "G-266": {
+  "mean": 5.45,
+  "cell": 54.79,
+  "moving": true
+ },
+ "G-267": {
+  "mean": 3.63,
+  "cell": 29.33,
+  "moving": true
+ },
+ "G-268": {
+  "mean": 3.77,
+  "cell": 41.75,
+  "moving": true
+ },
+ "G-269": {
+  "mean": 6.2,
+  "cell": 56.91,
+  "moving": true
+ },
+ "G-27": {
+  "mean": 6.75,
+  "cell": 53.6,
+  "moving": true
+ },
+ "G-270": {
+  "mean": 8.91,
+  "cell": 49.33,
+  "moving": true
+ },
+ "G-271": {
+  "mean": 8.18,
+  "cell": 54.94,
+  "moving": true
+ },
+ "G-272": {
+  "mean": 5.78,
+  "cell": 44.9,
+  "moving": true
+ },
+ "G-273": {
+  "mean": 6.19,
+  "cell": 55.39,
+  "moving": true
+ },
+ "G-274": {
+  "mean": 8.64,
+  "cell": 45.57,
+  "moving": true
+ },
+ "G-275": {
+  "mean": 6.96,
+  "cell": 52.88,
+  "moving": true
+ },
+ "G-276": {
+  "mean": 8.32,
+  "cell": 66.83,
+  "moving": true
+ },
+ "G-277": {
+  "mean": 9.79,
+  "cell": 56.89,
+  "moving": true
+ },
+ "G-278": {
+  "mean": 6.82,
+  "cell": 55.86,
+  "moving": true
+ },
+ "G-279": {
+  "mean": 4.19,
+  "cell": 20.47,
+  "moving": true
+ },
+ "G-28": {
+  "mean": 5.25,
+  "cell": 45.22,
+  "moving": true
+ },
+ "G-280": {
+  "mean": 6.66,
+  "cell": 53.36,
+  "moving": true
+ },
+ "G-281": {
+  "mean": 4.22,
+  "cell": 31.34,
+  "moving": true
+ },
+ "G-282": {
+  "mean": 3.63,
+  "cell": 41.45,
+  "moving": true
+ },
+ "G-283": {
+  "mean": 7.91,
+  "cell": 37.6,
+  "moving": true
+ },
+ "G-284": {
+  "mean": 6.51,
+  "cell": 31.74,
+  "moving": true
+ },
+ "G-285": {
+  "mean": 4.84,
+  "cell": 48.42,
+  "moving": true
+ },
+ "G-286": {
+  "mean": 7.1,
+  "cell": 48.45,
+  "moving": true
+ },
+ "G-287": {
+  "mean": 5.12,
+  "cell": 38.82,
+  "moving": true
+ },
+ "G-288": {
+  "mean": 8.0,
+  "cell": 58.69,
+  "moving": true
+ },
+ "G-289": {
+  "mean": 3.87,
+  "cell": 27.52,
+  "moving": true
+ },
+ "G-29": {
+  "mean": 5.34,
+  "cell": 26.18,
+  "moving": true
+ },
+ "G-290": {
+  "mean": 5.93,
+  "cell": 35.53,
+  "moving": true
+ },
+ "G-291": {
+  "mean": 6.56,
+  "cell": 41.29,
+  "moving": true
+ },
+ "G-292": {
+  "mean": 8.39,
+  "cell": 55.64,
+  "moving": true
+ },
+ "G-293": {
+  "mean": 7.08,
+  "cell": 66.64,
+  "moving": true
+ },
+ "G-294": {
+  "mean": 7.2,
+  "cell": 40.33,
+  "moving": true
+ },
+ "G-295": {
+  "mean": 6.85,
+  "cell": 46.47,
+  "moving": true
+ },
+ "G-296": {
+  "mean": 5.02,
+  "cell": 48.89,
+  "moving": true
+ },
+ "G-297": {
+  "mean": 9.27,
+  "cell": 53.51,
+  "moving": true
+ },
+ "G-298": {
+  "mean": 6.35,
+  "cell": 55.21,
+  "moving": true
+ },
+ "G-299": {
+  "mean": 5.68,
+  "cell": 52.5,
+  "moving": true
+ },
+ "G-30": {
+  "mean": 6.48,
+  "cell": 36.76,
+  "moving": true
+ },
+ "G-300": {
+  "mean": 5.71,
+  "cell": 40.32,
+  "moving": true
+ },
+ "G-301": {
+  "mean": 3.16,
+  "cell": 19.22,
+  "moving": true
+ },
+ "G-302": {
+  "mean": 6.84,
+  "cell": 33.97,
+  "moving": true
+ },
+ "G-303": {
+  "mean": 4.67,
+  "cell": 21.38,
+  "moving": true
+ },
+ "G-304": {
+  "mean": 4.45,
+  "cell": 30.52,
+  "moving": true
+ },
+ "G-305": {
+  "mean": 5.7,
+  "cell": 43.12,
+  "moving": true
+ },
+ "G-306": {
+  "mean": 4.69,
+  "cell": 51.96,
+  "moving": true
+ },
+ "G-307": {
+  "mean": 5.56,
+  "cell": 26.62,
+  "moving": true
+ },
+ "G-308": {
+  "mean": 7.8,
+  "cell": 41.85,
+  "moving": true
+ },
+ "G-309": {
+  "mean": 8.36,
+  "cell": 55.11,
+  "moving": true
+ },
+ "G-31": {
+  "mean": 5.67,
+  "cell": 37.81,
+  "moving": true
+ },
+ "G-310": {
+  "mean": 10.18,
+  "cell": 60.44,
+  "moving": true
+ },
+ "G-32": {
+  "mean": 6.73,
+  "cell": 50.28,
+  "moving": true
+ },
+ "G-33": {
+  "mean": 6.03,
+  "cell": 44.95,
+  "moving": true
+ },
+ "G-34": {
+  "mean": 8.09,
+  "cell": 63.14,
+  "moving": true
+ },
+ "G-35": {
+  "mean": 5.56,
+  "cell": 34.42,
+  "moving": true
+ },
+ "G-36": {
+  "mean": 4.41,
+  "cell": 43.86,
+  "moving": true
+ },
+ "G-37": {
+  "mean": 4.68,
+  "cell": 27.99,
+  "moving": true
+ },
+ "G-38": {
+  "mean": 5.8,
+  "cell": 32.65,
+  "moving": true
+ },
+ "G-39": {
+  "mean": 3.71,
+  "cell": 28.31,
+  "moving": true
+ },
+ "G-40": {
+  "mean": 4.73,
+  "cell": 23.64,
+  "moving": true
+ },
+ "G-41": {
+  "mean": 5.08,
+  "cell": 23.42,
+  "moving": true
+ },
+ "G-42": {
+  "mean": 4.92,
+  "cell": 26.08,
+  "moving": true
+ },
+ "G-43": {
+  "mean": 2.96,
+  "cell": 17.42,
+  "moving": true
+ },
+ "G-44": {
+  "mean": 4.93,
+  "cell": 60.42,
+  "moving": true
+ },
+ "G-45": {
+  "mean": 4.48,
+  "cell": 36.62,
+  "moving": true
+ },
+ "G-46": {
+  "mean": 3.89,
+  "cell": 23.93,
+  "moving": true
+ },
+ "G-47": {
+  "mean": 4.27,
+  "cell": 37.79,
+  "moving": true
+ },
+ "G-48": {
+  "mean": 8.83,
+  "cell": 42.98,
+  "moving": true
+ },
+ "G-49": {
+  "mean": 3.75,
+  "cell": 21.28,
+  "moving": true
+ },
+ "G-50": {
+  "mean": 11.94,
+  "cell": 57.23,
+  "moving": true
+ },
+ "G-51": {
+  "mean": 3.78,
+  "cell": 22.52,
+  "moving": true
+ },
+ "G-52": {
+  "mean": 6.11,
+  "cell": 53.42,
+  "moving": true
+ },
+ "G-53": {
+  "mean": 8.57,
+  "cell": 59.34,
+  "moving": true
+ },
+ "G-54": {
+  "mean": 6.12,
+  "cell": 35.85,
+  "moving": true
+ },
+ "G-55": {
+  "mean": 4.63,
+  "cell": 19.69,
+  "moving": true
+ },
+ "G-56": {
+  "mean": 4.64,
+  "cell": 18.27,
+  "moving": true
+ },
+ "G-57": {
+  "mean": 6.51,
+  "cell": 30.32,
+  "moving": true
+ },
+ "G-58": {
+  "mean": 6.13,
+  "cell": 27.48,
+  "moving": true
+ },
+ "G-59": {
+  "mean": 6.23,
+  "cell": 25.81,
+  "moving": true
+ },
+ "G-60": {
+  "mean": 10.26,
+  "cell": 60.63,
+  "moving": true
+ },
+ "G-61": {
+  "mean": 5.97,
+  "cell": 43.39,
+  "moving": true
+ },
+ "G-62": {
+  "mean": 7.27,
+  "cell": 34.51,
+  "moving": true
+ },
+ "G-63": {
+  "mean": 6.9,
+  "cell": 41.44,
+  "moving": true
+ },
+ "G-64": {
+  "mean": 4.87,
+  "cell": 32.06,
+  "moving": true
+ },
+ "G-65": {
+  "mean": 12.11,
+  "cell": 42.09,
+  "moving": true
+ },
+ "G-66": {
+  "mean": 5.79,
+  "cell": 33.38,
+  "moving": true
+ },
+ "G-67": {
+  "mean": 7.63,
+  "cell": 57.35,
+  "moving": true
+ },
+ "G-68": {
+  "mean": 10.65,
+  "cell": 69.84,
+  "moving": true
+ },
+ "G-69": {
+  "mean": 7.78,
+  "cell": 42.75,
+  "moving": true
+ },
+ "G-70": {
+  "mean": 9.87,
+  "cell": 63.38,
+  "moving": true
+ },
+ "G-71": {
+  "mean": 11.2,
+  "cell": 58.44,
+  "moving": true
+ },
+ "G-72": {
+  "mean": 8.95,
+  "cell": 70.51,
+  "moving": true
+ },
+ "G-73": {
+  "mean": 8.46,
+  "cell": 45.2,
+  "moving": true
+ },
+ "G-74": {
+  "mean": 6.34,
+  "cell": 55.21,
+  "moving": true
+ },
+ "G-75": {
+  "mean": 6.1,
+  "cell": 28.18,
+  "moving": true
+ },
+ "G-76": {
+  "mean": 7.21,
+  "cell": 53.15,
+  "moving": true
+ },
+ "G-77": {
+  "mean": 6.18,
+  "cell": 42.19,
+  "moving": true
+ },
+ "G-78": {
+  "mean": 4.49,
+  "cell": 25.74,
+  "moving": true
+ },
+ "G-79": {
+  "mean": 6.27,
+  "cell": 39.98,
+  "moving": true
+ },
+ "G-80": {
+  "mean": 5.48,
+  "cell": 55.6,
+  "moving": true
+ },
+ "G-81": {
+  "mean": 5.45,
+  "cell": 44.82,
+  "moving": true
+ },
+ "G-82": {
+  "mean": 5.47,
+  "cell": 50.92,
+  "moving": true
+ },
+ "G-83": {
+  "mean": 8.49,
+  "cell": 66.87,
+  "moving": true
+ },
+ "G-84": {
+  "mean": 6.16,
+  "cell": 25.98,
+  "moving": true
+ },
+ "G-85": {
+  "mean": 5.06,
+  "cell": 46.33,
+  "moving": true
+ },
+ "G-86": {
+  "mean": 4.79,
+  "cell": 27.65,
+  "moving": true
+ },
+ "G-87": {
+  "mean": 5.42,
+  "cell": 31.91,
+  "moving": true
+ },
+ "G-88": {
+  "mean": 5.95,
+  "cell": 47.48,
+  "moving": true
+ },
+ "G-89": {
+  "mean": 4.37,
+  "cell": 44.81,
+  "moving": true
+ },
+ "G-90": {
+  "mean": 5.1,
+  "cell": 28.7,
+  "moving": true
+ },
+ "G-91": {
+  "mean": 3.5,
+  "cell": 18.0,
+  "moving": true
+ },
+ "G-92": {
+  "mean": 5.33,
+  "cell": 23.45,
+  "moving": true
+ },
+ "G-93": {
+  "mean": 3.7,
+  "cell": 19.05,
+  "moving": true
+ },
+ "G-94": {
+  "mean": 10.34,
+  "cell": 53.57,
+  "moving": true
+ },
+ "G-95": {
+  "mean": 10.33,
+  "cell": 46.83,
+  "moving": true
+ },
+ "G-96": {
+  "mean": 6.37,
+  "cell": 29.68,
+  "moving": true
+ },
+ "G-97": {
+  "mean": 5.74,
+  "cell": 32.39,
+  "moving": true
+ },
+ "G-98": {
+  "mean": 4.94,
+  "cell": 30.58,
+  "moving": true
+ },
+ "G-99": {
+  "mean": 4.19,
+  "cell": 25.94,
+  "moving": true
+ }
+}

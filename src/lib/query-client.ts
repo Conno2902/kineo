@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import "@/lib/safe-storage"; // früh laden: ersetzt einen gesperrten localStorage, bevor die App zugreift
 
 // Single shared TanStack Query client.
 // `staleTime` is finite so live connector/API data refetches (e.g. on window

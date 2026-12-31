@@ -1,0 +1,45 @@
+name: Verify
+
+# Prüft jeden Push und Pull Request: Typen, Lint, Build der Web-Ausgabe.
+# Kein Deploy – das macht deploy-web.yml nur auf main.
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build web edition
+        run: npm run build:web
+
+      - name: Fachpruefungen (QA)
+        run: npm run qa
+
+      - name: Assert web edition output
+        run: |
+          test -f dist/index.html
+          test -f dist/kineo-web.json
+          test -f dist/manifest.webmanifest
+          echo "Web build artefacts present."

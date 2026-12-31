@@ -3,7 +3,7 @@
 //   Position (Sitzen/Stehen/Boden), Hilfsmittel (verlangt ↔ gezeigt), Seiten (einseitig ↔ Seitenangabe ↔ gespiegelte Animation),
 //   geliehene Bewegungen, Foto-Fehler, Tempo/Wiederholungen plausibel, Phasen vollständig.
 // Aufruf: bun qa/visual-check.ts [--list]   (Exit-Code 1 bei Fehlern im Büro-Teil)
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { EXERCISES, type Equip } from "../src/data/movelet";
 import { CLIPS, CLIP_ALIAS, SEATED_OK, clipFor, type Prop } from "../src/components/mannequin/clips";
 import { PHOTO_META, photoFits } from "../src/data/visual-meta";
@@ -28,7 +28,10 @@ const TEXT_EQUIP: [RegExp, Equip[]][] = [
 const office = (id: string) => id.toLowerCase().replace("ex-", "ox-");
 const photoFiles = new Set(readdirSync("src/assets/office").map((f) => f.replace(/\.webp$/, "")));
 const hasPhoto = (id: string) => photoFiles.has(office(id)) && photoFiles.has(`${office(id)}-b`);
-const has3dStill = (id: string) => existsSync(`src/assets/office3d-p/${office(id)}.webp`) && existsSync(`src/assets/office3d-p/${office(id)}-b.webp`);
+/** Welle 15: gemessene Bildbewegung je Paar (tools/photo-motion.py) – Grundlage für das Merkmal `distinct`. */
+type Motion = { mean: number; cell: number; moving: boolean };
+const MOTION: Record<string, Motion> = existsSync("qa/photo-motion.json") ? JSON.parse(readFileSync("qa/photo-motion.json", "utf8")) : {};
+// 3D-Standbilder sind entfernt: alle 138 Büro-Übungen müssen ein Fotopaar haben (Welle 15).
 
 const rows: string[] = [];
 let photoShown = 0, threeShown = 0, aliasCount = 0, photoOff = 0, photoPosSwap = 0;
@@ -42,12 +45,19 @@ for (const ex of EXERCISES) {
     check(covered, `${ex.id} ${ex.de}: Text nennt ${eqs[0]}, Übung verlangt es nicht (req ${ex.req.join(",") || "–"}${ex.balance ? ", Stütze" : ""})`);
   }
   // 2) Foto: Metadaten vorhanden, Position und Hilfsmittel passen, Fehler → nicht gezeigt
+  // Welle 15: jede Büro-Übung hat ein vollständiges Bildpaar (Start + Ende) im Serienformat
+  check(hasPhoto(ex.id), `${ex.id}: Bildpaar ${office(ex.id)}.webp + -b.webp fehlt`);
   if (hasPhoto(ex.id)) {
     const meta = PHOTO_META[ex.id];
     check(!!meta, `${ex.id}: Foto ohne Bildprüfung (PHOTO_META fehlt)`);
     if (meta) {
       check(ex.pos.includes(meta.pos), `${ex.id}: Foto zeigt Position ${meta.pos}, Übung erlaubt ${ex.pos.join("/")}`);
       for (const q of ex.req) check(meta.props.includes(q), `${ex.id}: Foto zeigt Hilfsmittel „${q}“ nicht`);
+      // Bildbewegung: wer das Paar als unterscheidbar markiert, muss auch Bewegung im Bild haben –
+      // sonst blendet die Bühne ins Leere. Umgekehrt gilt die menschliche Bildprüfung
+      // (leichte Kameraverschiebung erzeugt sonst Messwerte, die täuschen).
+      const mo = MOTION[ex.id];
+      if (mo && meta.distinct) check(mo.moving, `${ex.id} ${ex.de}: als unterscheidbar markiert, aber im Bild bewegt sich nichts (stärkste Zelle ${mo.cell}, Mittel ${mo.mean})`);
       if (meta.issue) { photoOff++; check(!photoFits(ex.id, meta.pos === "S"), `${ex.id}: Foto mit Fehler wird trotzdem gezeigt`); }
       if (ex.pos.includes("S") && ex.pos.includes("St")) photoPosSwap++;
     }
@@ -97,7 +107,6 @@ for (const ex of EXERCISES) {
   // Was wird gezeigt?
   const shown = photoFits(ex.id, ex.pos[0] === "S") && hasPhoto(ex.id) ? "Foto" : "3D";
   if (shown === "Foto") photoShown++; else threeShown++;
-  if (!hasPhoto(ex.id)) check(has3dStill(ex.id), `${ex.id}: weder Foto noch 3D-Vorschaubild`);
   rows.push(`${ex.id} | ${ex.de} | ${shown}${alias ? ` (Bewegung von ${alias})` : own ? "" : ""} | ${ex.pos.join("/")}${ex.req.length ? " · " + ex.req.join(", ") : ""} | ${flow.side}${flow.kind === "reps" ? ` · ${plan.reps}× ${repSecs(flow)} s` : ` · ${flow.kind}`}`);
 }
 

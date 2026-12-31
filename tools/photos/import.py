@@ -6,15 +6,14 @@ Erwartet Bildpaare je Übung (PNG/JPG/WebP, Groß-/Kleinschreibung egal):
     g-132.png  + g-132-b.png   → Studio  src/assets/gym/g-132.webp (+ -b)      720 × 535
     ox-100.png + ox-100-b.png  → Büro    src/assets/office/ox-100.webp (+ -b)  800 × 600   (ex-100… wird als ox-100 erkannt)
 Ohne „-b“ = Startposition, mit „-b“ = Endposition. Beide Bilder eines Paars bekommen denselben Zuschnitt
-(mittig auf das Zielformat, nie verzerrt). Danach wird das passende 3D-Standbild in src/assets/gym3d bzw.
-src/assets/office3d gelöscht – echte Fotos haben ohnehin Vorrang. Unvollständige Paare werden nicht eingebaut.
+(mittig auf das Zielformat, nie verzerrt). Unvollständige Paare werden nicht eingebaut.
 Prüfungen je Paar (Warnung, kein Abbruch): Auflösung, Seitenverhältnis, Start ≈ Ende, Helligkeit passend zum Stil.
 """
 import os, re, sys
 from PIL import Image, ImageChops, ImageStat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SPEC = {"g": ("gym", "gym3d", (720, 535), "dunkel"), "ox": ("office", "office3d", (800, 600), "hell")}
+SPEC = {"g": ("gym", (720, 535), "dunkel"), "ox": ("office", (800, 600), "hell")}
 PAT = re.compile(r"^(g|ox|ex)-(\d{2,3})(-b)?\.(png|jpe?g|webp)$", re.I)
 
 
@@ -50,7 +49,7 @@ def main():
         if "a" not in p or "b" not in p:
             skipped.append(f"{key}: {'Endbild' if 'a' in p else 'Startbild'} fehlt")
             continue
-        folder, still, size, mood = SPEC[kind]
+        folder, size, mood = SPEC[kind]
         imgs = [Image.open(p[k]).convert("RGB") for k in ("a", "b")]
         for k, im in zip(("Start", "Ende"), imgs):
             if im.width < size[0] or im.height < size[1]:
@@ -71,9 +70,6 @@ def main():
         if not dry:
             for suf, im in zip(("", "-b"), out):
                 im.save(os.path.join(ROOT, "src", "assets", folder, f"{key}{suf}.webp"), "WEBP", quality=82, method=6)
-                st = os.path.join(ROOT, "src", "assets", still, f"{key}{suf}.webp")
-                if os.path.exists(st):
-                    os.remove(st)
         done += 1
     print(f"{'Probelauf – ' if dry else ''}eingebaut: {done} Übungen ({2 * done} Bilder)")
     for s in skipped:

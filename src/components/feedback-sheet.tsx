@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Check, Clock, HeartPulse, Image as ImageIcon, Lightbulb, ListOrdered, Mail, MessageSquarePlus, Mic, MoreHorizontal, MousePointerClick, Send, Type, WifiOff } from "lucide-react";
 import { sendMailToSelf } from "@/lib/m365";
-import { IS_WEB } from "@/lib/platform";
+import { IS_WEB, webConfig } from "@/lib/platform";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -144,10 +144,20 @@ export function MyFeedbackList({ mail }: { mail?: string }) {
   const week = weekSummary(list);
   const lines = weekLines(week, t);
   const subject = t("Kineo – Rückmeldungen der Woche");
+  /* Ziel des Wochenversands: Firmen-Ausgabe die eigene Adresse, Web-Ausgabe die im Impressum
+     hinterlegte Kontaktadresse (Beta-Rückmeldung an den Betreiber). Ohne beides: kein Versand. */
+  const [to, setTo] = useState<string | undefined>(mail);
+  useEffect(() => {
+    if (!IS_WEB) { setTo(mail); return; }
+    let alive = true;
+    void webConfig().then((c) => { if (alive) setTo(c.publisher?.email?.trim() || undefined); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [mail]);
   const sendWeek = async () => {
-    if (IS_WEB || !mail) { window.open(`mailto:${mail ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener"); return; }
+    if (!to) { toast.error(t("Keine Empfängeradresse hinterlegt. Bitte in kineo-web.json unter publisher.email eintragen.")); return; }
+    if (IS_WEB) { window.open(`mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener"); return; }
     setSending(true);
-    try { await sendMailToSelf(mail, subject, lines); toast.success(t("Wochenblick an {mail} gesendet.", { mail })); }
+    try { await sendMailToSelf(to, subject, lines); toast.success(t("Wochenblick an {mail} gesendet.", { mail: to })); }
     catch { toast.error(t("E-Mail konnte nicht gesendet werden. Bitte Verbindung prüfen.")); } finally { setSending(false); }
   };
   const [state, setState] = useState<"" | "ok" | "offline" | "error">("");
@@ -169,7 +179,7 @@ export function MyFeedbackList({ mail }: { mail?: string }) {
         <section className="rounded-2xl border border-line bg-sunken/50 p-3" aria-labelledby="fb-week">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="fb-week" className="text-sm font-semibold">{t("Diese Woche")}</h3>
-            <Button variant="ghost" className="h-10" disabled={sending} onClick={() => void sendWeek()}><Mail aria-hidden="true" />{t("Als Mail an mich")}</Button>
+            <Button variant="ghost" className="h-10" disabled={sending || !to} onClick={() => void sendWeek()}><Mail aria-hidden="true" />{IS_WEB ? t("Als Mail senden") : t("Als Mail an mich")}</Button>
           </div>
           <dl className="mt-1 grid grid-cols-3 gap-2 text-center">
             {([[t("gemeldet"), week.total], [t("neu"), week.neu], [t("umgesetzt (30 Tage)"), week.umgesetzt]] as [string, number][]).map(([l, n]) => (

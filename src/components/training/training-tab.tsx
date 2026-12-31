@@ -1052,12 +1052,13 @@ function Summary({ w, sess, saved, sessions, onRpe, onDiscard, onSaveAnyway, onC
   ];
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="mv-train mv-finish overflow-hidden">
+      <DialogContent className="mv-train mv-finish flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden">
         {saved && <Confetti />}
         <DialogHeader>
           <DialogTitle className="text-2xl">{saved ? t("Workout geschafft!") : t("Workout beendet")}</DialogTitle>
           <DialogDescription>{saved ? t("{title} · Workout Nr. {n}", { title: w.title, n: nr }) : w.title}</DialogDescription>
         </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
         <p role="status" className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium", saved ? "border-emerald-400/40 bg-emerald-500/10" : "border-[var(--mv-warn)]/50 bg-[var(--mv-warn)]/10")}>
           {saved ? <Check className="size-4 shrink-0 text-emerald-300" aria-hidden="true" /> : <Info className="size-4 shrink-0" aria-hidden="true" />}
           {saved ? t("Gespeichert – im Fortschritt sichtbar") : t("Sehr kurz und ohne erledigte Sätze – deshalb nicht gespeichert.")}
@@ -1088,7 +1089,9 @@ function Summary({ w, sess, saved, sessions, onRpe, onDiscard, onSaveAnyway, onC
           return <SignatureCard input={sg.input} legend={legend} caption={sigCaption(sess.at, sess.minutes, legend.map((l) => l.label))} />;
         })()}
         {saved && <RpeScale label={t("Wie anstrengend war das Workout? (1–10)")} value={rpe} onChange={(v) => { setRpe(v); onRpe(v); }} />}
-        <DialogFooter className="gap-2 sm:gap-2">
+        
+        </div>
+        <DialogFooter className="shrink-0 gap-2 border-t border-line pt-3 sm:gap-2">
           {drop ? (
             <div className="flex w-full flex-wrap items-center justify-end gap-2" role="group" aria-label={t("Workout wirklich verwerfen?")}>
               <span className="mr-auto text-sm font-medium">{t("Workout wirklich verwerfen? Sätze und Werte gehen verloren.")}</span>

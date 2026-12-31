@@ -1,88 +1,94 @@
-# App Builder Template
+# Kineo
 
-A React + TypeScript + Vite template for in-session mini-apps built by an AI agent inside the App
-Builder. It ships **shadcn/ui (new-york, Radix)** + **Tailwind CSS v4** and a small, familiar set of
-libraries — no heavy state/form/validation frameworks — so an agent can build a polished app fast and with
-few surprises.
+Kurze Bewegungspausen für den Arbeitstag und Workouts fürs Studio.
 
-## Stack
+> **Schnellstart:** **[ANLEITUNG.md](ANLEITUNG.md)** – hosten und in den Store (dummy-freundlich).
+> **Mehr Details:** **[ZUGRIFF.md](ZUGRIFF.md)** – lokal ansehen, Paket veröffentlichen, an andere geben.
 
-- **React 19** + **TypeScript** + **Vite 7** (run with **bun**)
-- **shadcn/ui** (`new-york`) on **Radix** primitives (the unified `radix-ui` package)
-- **Tailwind CSS v4** (CSS-first, no JS config — tokens live in `src/index.css`)
-- **react-router-dom 7** for routing
-- **TanStack Query 5** for async data, **TanStack Table 8** for grids
-- **zustand** for global state (only when needed; `useState` for local)
-- **recharts** for charts, **@dnd-kit** for drag & drop, **lucide-react** for icons, **sonner** for toasts
-- **Leaflet** plus the protected `SpatialMap` control for connector-backed
-  interactive maps without app-owned map credentials. Its public,
-  provider-independent API supports stable-id marker collections, controlled
-  app-owned selection, center/zoom/bounds commands, and plain viewport events.
-- **html2canvas-pro 2.4.2 + jsPDF 4.2.1** for bounded Canvas-style PDF capture of an app-owned screen or container, including modern CSS colors and a small backdrop bleed that preserves rounded edges and shadows (`unpdf` remains the existing-PDF extraction tool); the shared button bounds connector-neutral follow-up callbacks so a stalled save cannot wedge export
-- **@microsoft/managed-apps** — the connector runtime for an app that carries a
-  data-source binding (Dataverse, SharePoint, Excel, Office 365, SQL, …)
+React 19 + TypeScript + Vite 7, als PWA installierbar, ohne Backend. Alle Daten bleiben auf dem Gerät;
+wer will, gleicht sie über das **eigene** Microsoft-Konto zwischen Geräten ab (Datei `kineo-sync.json`
+im eigenen OneDrive-App-Ordner). Es gibt keinen Server, der Nutzerdaten speichert.
 
-## Scripts
+## Zwei Ausgaben aus einem Code
 
-| Script | What it does |
-|--------|--------------|
-| `bun run check` | Type-check (`tsc`) + Vite build dry-run + ESLint — the required gate before commit |
-| `bun run typecheck` | Type-check only (`tsc -p tsconfig.app.json --noEmit`) — the cheap gate the app-builder agent runs before hand-back |
-| `bun run lint` | ESLint only |
-| `bun run dev` | Vite dev server (managed externally by the runtime — do not run by hand) |
-| `bun run build` | Production build (`vite build`) — no type-check |
-| `bun run preview` | Preview a production build |
+| Ausgabe | Bauen mit | Plattform | Microsoft-Funktionen |
+|---|---|---|---|
+| **Web** (öffentlich) | `npm run build:web` | Azure Static Web Apps, Netlify, eigener Webspace | keine – Geräte-Sync über das eigene Microsoft-Konto (optional) |
+| **Firma** (intern) | `npm run build` | Microsoft-Player / Power Platform | Outlook, Teams, OneDrive for Business, Profilname |
 
-## Project layout
+Die Ausgabe wird zur **Build-Zeit** entschieden (`VITE_KINEO_PLATFORM`, siehe `.env.web`) und lässt sich
+in der Firmen-Ausgabe zum Testen mit `?plattform=web` bzw. `?plattform=firma` umschalten
+(siehe `src/lib/platform.ts`).
+
+## Entwicklung
+
+```bash
+npm install          # einmalig
+npm run dev          # Dev-Server (erkennt die Ausgabe am Hostnamen)
+npm run dev:web      # Dev-Server, Web-Ausgabe erzwungen
+```
+
+| Script | Zweck |
+|---|---|
+| `npm run dev` | Dev-Server; lokal → Web-Ausgabe, in der BeMind-Vorschau → Firmen-Ausgabe |
+| `npm run dev:web` | Dev-Server im Web-Modus (`--mode web`, lädt `.env.web`) |
+| `npm run typecheck` | TypeScript prüfen |
+| `npm run lint` | ESLint |
+| `npm run build:web` | Typprüfung + Web-Build nach `dist/` (inkl. Sicherheits-Header) |
+| `npm run build` | Firmen-Build (für den Microsoft-Player) |
+| `npm run check` | Typen + Lint + Web-Build – die Prüfung vor jedem Commit |
+| `npm run qa` | alle Fachprüfungen aus `qa/` |
+| `npm run test:e2e` | Browser-Tests (Playwright) gegen die gebaute Web-Ausgabe |
+| `npm run preview` | gebauten Stand lokal ansehen |
+
+## Struktur
 
 ```
 src/
-  App.tsx        routes + providers
-  main.tsx       entry point
-  index.css      Tailwind + design tokens (oklch)
-  routes.tsx     route + nav manifest (add a page here)
-  components/    app-shell, PDF target export button, error-boundary, confirm-dialog, protected spatial-map, states, page-section + ui/ (shadcn, pre-installed)
-  hooks/         reusable hooks (use-mobile, use-confirm)
-  lib/           cn(), query-client, PDF Blob helper, store (zustand), safe-url, console capture, protected spatial tile bytes, Cowork parent transport
-  pages/         route-level screens (home, not-found)
-  types/         fixed parent-frame message contract
-generated/       typed connector client, present only when the app carries a binding (do not edit)
+  App.tsx        Provider + Router (Basename aus der Build-Basis)
+  main.tsx       Einstieg
+  routes.tsx     Routen + Navigationsangaben
+  index.css      Tailwind v4 + Design-Tokens
+  pages/         Seiten (home = der gesamte Ablauf)
+  components/    Bausteine; components/ui = shadcn
+  lib/           Fachlogik, Plattform-Schicht, Sync, M365
+  data/          Übungen, Programme, Wissen
+  i18n/          Deutsch im Quelltext, Englisch als Wörterbuch
+generated/       typisierter M365-Connector-Client (nur Firmen-Ausgabe, nicht bearbeiten)
+public/          statische Dateien + Hosting-Konfiguration
+docs/            Konzept- und Rundenprotokolle
+qa/              automatisierte Prüfskripte
+.github/         CI: verify.yml (jeder Push), deploy-web.yml (main)
 ```
 
-`src/components/spatial-map.tsx` is the generated-app public map module. Its
-Leaflet-derived tile scheduler is internal to the protected component and is
-not an app-authored or public imperative surface.
+## Hosting
 
-Path alias: `@/` → `src/`.
+Anleitung Schritt für Schritt: **[docs/50_Hosting_eigenstaendig.md](docs/50_Hosting_eigenstaendig.md)**
 
-## Agent instructions
+Kurz: `npm run build:web` erzeugt `dist/`. Diesen Ordner veröffentlichen. `dist/staticwebapp.config.json`
+setzt die Sicherheits-Header (strenge CSP, kein Einbetten in fremde Seiten) und leitet unbekannte Pfade
+auf `index.html` um. CI macht genau das automatisch, sobald `AZURE_STATIC_WEB_APPS_API_TOKEN` als
+Repository-Secret gesetzt ist.
 
-The build/iterate rules an agent needs at the per-app level — stack conventions, the Tailwind v4
-cheat-sheet, structure, and a one-line Capability controls list (each control's full how-to lives in the App
-Builder skill, so it stays current after the app is created) — live in **[AGENTS.md](./AGENTS.md)**, with the
-OKLCH presets in its sibling **[THEMING.md](./THEMING.md)** (read on a turn-1 build or recolor/restyle). The file
-format is agent-agnostic — any coding agent (Claude Code, Codex, Cursor, …) reads these, and there is
-intentionally no `CLAUDE.md`. Within the App Builder, the subagent that builds and iterates apps is
-additionally governed by its own always-loaded operating rules — the verification loop and the full "what
-not to touch" ban list — which are enforced there and deliberately **not** duplicated into this `AGENTS.md`
-(so this per-app file is intentionally not a self-sufficient contract for an external agent running outside
-the harness).
+## Vor einer Veröffentlichung
 
-## Live data
+In der App gibt es dafür einen Selbsttest, ohne Entwicklerwerkzeuge: **Profil › Bereit zum Hosten**
+(nur in der Web-Ausgabe). Er prüft Adresse, HTTPS, Impressum, Anmeldung, Einstellungsdatei,
+Pfad und dauerhaften Speicher – und sagt zu jedem offenen Punkt, was zu tun ist.
 
-An app that carries a data-source binding has its typed client in `generated/` and its
-connection reference in `ms.config.json`; the app-data-connectivity skill governs how the agent
-consumes them. Both are managed only by the runtime's typed `appbuilder-DataSourceAdd`,
-`appbuilder-DataSourceRefresh` and `appbuilder-DataSourceRemove` tools (a connector's actions, or one
-table of any tabular connector — SharePoint list, SQL table, Dataverse table; only a SQL stored
-procedure as a data source is not offered) — never by a command in this image or by hand. An
-unbound Spatial request fails closed without generating app code. For any other source the app is
-not bound to and cannot bind, the agent builds with realistic sample data, identifies each affected
-dataset or entity as sample-backed in authoring chat only, and adds no sample/demo/mock/test-data
-provenance copy or UI treatment to the app.
+Zusätzlich vorab prüfen:
 
-## Notes
+- `public/kineo-web.json` ausfüllen: `clientId` (App-Registrierung für den optionalen Geräte-Sync),
+  `authority` (`common` oder `consumers`) und `publisher` (Impressum/Kontakt).
+  Ohne `clientId` läuft die App vollständig ohne Konto, nur auf dem Gerät.
+- `KINEO_PUBLIC_URL` beim Bauen setzen, damit geteilte Links eine korrekte Vorschau zeigen.
+- Rechtliche Punkte sind im App-Bereich „Rechtliches" beschrieben und in
+  `docs/30_Verbreitung_Konzept.md` § 5 aufgeführt – vor einem öffentlichen Start zu klären.
 
-- This template is **in-memory by default** — a refresh resets app state.
-- `node_modules/` is baked into the orchestrator image and bind-mounted read-only; dependencies are not
-  installed or patched per session.
+## Dokumentation
+
+- `AGENTS.md` – verbindliche Arbeitsanweisung für KI-Agenten in diesem Repo
+- `docs/50_Hosting_eigenstaendig.md` – Veröffentlichen, Domain, Betrieb, Updates
+- `docs/51_Welle16_Hosten_und_Teilen.md` – was in dieser Runde gebaut wurde
+- `docs/37_Alle_offenen_Punkte.md` – offene fachliche Punkte
+- `docs/49_Facelift_Ruhige_Energie.md` – der Gestaltungsstand (Welle 15)

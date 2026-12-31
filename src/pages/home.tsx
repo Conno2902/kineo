@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import {
   Activity, AlertTriangle, Award, ChevronDown, Flame, Heart, Keyboard, ListPlus, ShieldCheck, SlidersHorizontal, Sparkles, Upload, BookOpen, CalendarClock, ChevronLeft, ChevronRight, Download, Eye, Feather, Gauge, Info, Smartphone, Cloud, Copy, Mail, Send, Hourglass, Users, Dumbbell, Compass,
   PictureInPicture2, Maximize2, Minimize2, Pause, Play, RotateCcw, Search, Shuffle, SkipBack, SkipForward, Trash2, Undo2, UserRound, Volume2, VolumeX, X, Zap, House, Wind, Moon,
-  BellRing, Clock, Images, Lightbulb, FlaskConical, MessageSquarePlus,
+  BellRing, Clock, Images, Lightbulb, FlaskConical, MessageSquarePlus, Share2, KeyRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -27,7 +27,7 @@ import { useWorkClock } from "@/lib/flow-clock";
 import { PhaseStrip, RepCounter, SideBadge } from "@/components/flow-hud";
 import { FeedbackHost, FeedbackSheet, MyFeedbackList } from "@/components/feedback-sheet";
 import { addFeedback, guessCategory, openFeedback, setFeedbackContext, syncFeedback } from "@/lib/feedback";
-import { beep, speak, speechSupported, stopSpeaking } from "@/lib/coach";
+import { beep, canSpeakNow, speak, stopSpeaking, warmVoiceEngine } from "@/lib/coach";
 import { coachOn, setSoundOn as setSignalPref, setTalkLevel, soundOn as signalsOn, talkLevel } from "@/components/training/training-shared";
 import { AudioToggles } from "@/components/audio-toggles";
 import { VoiceSettings } from "@/components/training/voice-settings";
@@ -48,6 +48,9 @@ import { AppearanceSettings } from "@/components/appearance-settings";
 import { MottoLayers } from "@/components/motto-layers";
 import { shouldShowSplash, Splash } from "@/components/splash";
 import { phoneDirect } from "@/lib/phone-mode";
+import { clearLaunchTab, readLaunchTab } from "@/lib/launch";
+import { clearShared, readShared, sharedQuestion } from "@/lib/share-target";
+import { mirrorRead, mirrorWrite } from "@/lib/idb-mirror";
 import officeBg from "@/assets/splash/office-bg.webp";
 import { energyBase, kcalBreak, kcalBreakNet, kcalSession } from "@/lib/energy";
 import { PersonProfile } from "@/components/person-profile";
@@ -58,6 +61,7 @@ import { tapPoint, viewTransition } from "@/lib/motion-tokens";
 import { Celebration3D } from "@/components/celebration-lazy";
 import { preloadCelebration } from "@/lib/celebration-preload";
 import { t as tr, tn, getLang, setLang, locale, exName, exCue, exSteps, exSafety, detailFor, regionLabel, equipLabel, tagLabel, catLabel, areaLabel, genText, type Lang } from "@/i18n";
+import { onUiEnLoaded } from "@/i18n/ui-en-lazy";
 import { SignatureArt, SignatureCard } from "@/components/signature-art";
 import { sigBueroIds, sigCaption } from "@/lib/signature";
 import { HoloCard } from "@/components/holo-card";
@@ -124,10 +128,25 @@ import { addBreakToOutlook, readEvents, useBusyDay, writeEvents } from "@/lib/ou
 import { inviteHtml, inviteLocation, inviteSubject } from "@/lib/break-invite";
 import { firstName, sendMailToSelf, sendTeamsSelfNote, useMyProfile } from "@/lib/m365";
 import { IS_WEB } from "@/lib/platform";
-import { completeWebLogin, renewWebLogin, renewWebLoginIfDue, webAccount, webReauthNeeded, webSignOut, webSignedIn, webTokenUsable } from "@/lib/web-account";
+import { completeWebLogin, renewWebLogin, renewWebLoginIfDue, requestTier, webAccount, webGrantedTiers, webReauthNeeded, webSignOut, webSignedIn, webTokenUsable } from "@/lib/web-account";
 import { LegalDialog, markWebWelcomed, OwnerGuard, SYNC_AFTER_LOGIN, WebCareBanner, WebConnectDialog, WebWelcome, WebWelcomeInline } from "@/components/web-edition";
+import { HostingReadiness, ShareApp } from "@/components/hosting-readiness";
+import { BetaBadge, ReleaseNotes, WhatsNewDialog, whatsNewAutoDue } from "@/components/release-notes";
+import { LicencePanel } from "@/components/licence-panel";
+import { BalancePanel } from "@/components/balance-panel";
+import { ProviderPanel } from "@/components/provider-panel";
+import { ProfilePanel } from "@/components/profile-panel";
+import { allExternalActivities } from "@/lib/providers";
+import { ProGate } from "@/components/pro-gate";
+import { useLicence } from "@/lib/use-licence";
+import { useLocalName } from "@/lib/local-name";
+import { APP_VERSION, standLabel } from "@/lib/release";
 import { applySettings, lastBackup, parseBackup, saveBackup, storageProtected } from "@/lib/web-care";
 import { deleteRemote, mergeShared, mergeStores, pullDoc, pushDoc, readMeta, trackChanges, writeMeta } from "@/lib/onedrive-sync";
+import { migrateStored, shouldPersist, SCHEMA } from "@/lib/schema";
+import { normalizeStored } from "@/lib/store-harden";
+import { isMemoryStorage } from "@/lib/safe-storage";
+import { askPermission, bestChannel, cacheMediaForOffline, cancelReminder, detectAbility, ensureWorker, explainChannel, notifyNow, applyUpdate, scheduleReminder, watchForUpdate, type ReminderChannel } from "@/lib/reminders";
 import { WeekStory } from "@/components/week-story";
 import { WeekCompare } from "@/components/week-compare";
 import { DayPlanSheet } from "@/components/day-plan-sheet";
@@ -164,10 +183,11 @@ interface Entry { at: string; minutes: number; ids: string[]; completed: boolean
 interface Reminders { on: boolean; calendar?: boolean; mode: "zeiten" | "intervall"; times: string[]; interval: number; max: number; from: string; to: string }
 interface Adapt { intensity: 1 | 2 | 3; regionLowUntil: Partial<Record<Region, string>>; dismissedOffer?: string }
 interface CustomRoutine { id: string; name: string; ids: string[] }
-interface Store { onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; programRuns?: ProgramRun[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; anchors?: Anchor[]; gym?: GymStore; a11y: { reduceMotion: boolean; largeText: boolean } }
+interface Store { schema?: number; onboarded: boolean; profile: Profile; blocked: string[]; history: Entry[]; reminders: Reminders; weeklyGoal: number; adapt: Adapt; favorites: string[]; customRoutines: CustomRoutine[]; activeProgram?: ActiveProgram | null; programsDone?: string[]; programRuns?: ProgramRun[]; workdays: number[]; lunch: { on: boolean; from: string; to: string }; anchors?: Anchor[]; gym?: GymStore; a11y: { reduceMotion: boolean; largeText: boolean } }
 
 const KEY = "movelet:v1";
 const DEFAULT: Store = {
+  schema: SCHEMA,
   onboarded: false,
   profile: { posMode: "gemischt", equipment: ["tisch", "wand"], chairStable: false, experience: 1, exclusions: [], floorOk: false },
   blocked: [],
@@ -184,10 +204,71 @@ const DEFAULT: Store = {
 };
 
 function useStore() {
+  // Beim Lesen auf das aktuelle Datenschema bringen: ein Stand aus einer älteren
+  // App-Version läuft damit weiter, statt halb initialisiert zu sein. Ein Stand aus
+  // einer NEUEREN Version wird nur gelesen und nicht zurückgeschrieben (siehe below).
+  const loaded = useRef<{ future: boolean } | null>(null);
   const [store, setStore] = useState<Store>(() => {
-    try { const raw = localStorage.getItem(KEY); return raw ? { ...DEFAULT, ...JSON.parse(raw) } : DEFAULT; } catch { return DEFAULT; }
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) { loaded.current = { future: false }; return DEFAULT; }
+      const r = migrateStored<Store>(JSON.parse(raw) as Partial<Store>, DEFAULT);
+      loaded.current = { future: r.future };
+      return normalizeStored(r.store);
+    } catch { loaded.current = { future: false }; return DEFAULT; }
   });
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* Speicher voll oder gesperrt: App läuft ohne Verlauf */ } }, [store]);
+  /* Ist der lokale Stand weg (Browser hat aufgeraeumt), kommt er aus dem IndexedDB-Spiegel zurueck. */
+  const mirrorTried = useRef(false);
+  useEffect(() => {
+    if (mirrorTried.current) return;
+    mirrorTried.current = true;
+    if (localStorage.getItem(KEY)) return;
+    void mirrorRead(KEY).then((raw) => {
+      if (!raw || localStorage.getItem(KEY)) return;
+      try {
+        const r = migrateStored<Store>(JSON.parse(raw) as Partial<Store>, DEFAULT);
+        loaded.current = { future: r.future };
+        setStore(normalizeStored(r.store));
+      } catch { /* kaputter Spiegel: leer starten */ }
+    });
+  }, []);
+  const fullWarned = useRef(false);
+  useEffect(() => {
+    // Ein neuerer Stand (andere App-Version/Tab) darf nicht überschrieben werden.
+    if (loaded.current && !shouldPersist(loaded.current)) return;
+    try {
+      const json = JSON.stringify(store);
+      localStorage.setItem(KEY, json);
+      /* Zweite Schicht: IndexedDB-Spiegel (still, wenn IDB fehlt) */
+      void mirrorWrite(KEY, json);
+    }
+    catch {
+      // Speicher voll/gesperrt: die App läuft weiter, der Verlauf ist aber nicht gesichert.
+      if (!fullWarned.current) {
+        fullWarned.current = true;
+        toast(tr("Speicher voll – Fortschritt wird nicht dauerhaft gesichert"), {
+          description: tr("Bitte alte Rückmeldungen löschen oder eine Sicherung unter Profil › Daten & Datenschutz ablegen."),
+          duration: 12000,
+        });
+      }
+    }
+  }, [store]);
+  /* Zwei Tabs offen: Der andere Tab schreibt denselben Schlüssel. Statt dessen Stand zu
+     verlieren, wird beim Eintreffen zusammengeführt (Verlauf, Routinen, Studio-Daten). */
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== KEY || !e.newValue) return;
+      try {
+        setStore((cur) => {
+          const migrated = migrateStored<Store>(JSON.parse(e.newValue as string) as Partial<Store>, DEFAULT).store;
+          const merged = normalizeStored(mergeStores(cur, migrated, true, readMeta(), undefined).store);
+          return JSON.stringify(merged) === JSON.stringify(cur) ? cur : merged;
+        });
+      } catch { /* kaputter Stand im anderen Tab: eigenen behalten */ }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   return [store, setStore] as const;
 }
 
@@ -210,24 +291,40 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
     setState((x) => ({ ...x, status: "sync" }));
     const localAtStart = localStorage.getItem("movelet:localAt") ?? "1970";
     try {
-      const remote = await pullDoc<Store>();
-      let merged = storeRef.current;
-      let meta = readMeta();
-      if (remote) {
-        const r = mergeStores(storeRef.current, { ...DEFAULT, ...remote.store }, remote.savedAt > localAtStart, meta, remote.meta);
-        merged = r.store; meta = r.meta; writeMeta(meta);
-        skip.current = true; prevRef.current = merged;
-        setStore(merged);
+      // Bis zu drei Anläufe: Hat ein anderes Gerät zwischenzeitlich geschrieben,
+      // lesen wir neu, führen zusammen und schreiben erneut – statt zu überschreiben.
+      let attempt = 0;
+      for (;;) {
+        const remote = await pullDoc<Store>();
+        let merged = storeRef.current;
+        let meta = readMeta();
+        if (remote) {
+          // Auch der Stand aus der OneDrive kommt aus einer anderen App-Version:
+          // erst migrieren, dann zusammenführen – sonst fehlen Felder im Merge.
+          const migrated = migrateStored<Store>(remote.store as Partial<Store>, DEFAULT);
+          const r = mergeStores(storeRef.current, migrated.store, remote.savedAt > localAtStart, meta, remote.meta);
+          merged = r.store; meta = r.meta; writeMeta(meta);
+          skip.current = true; prevRef.current = merged;
+          setStore(merged);
+        }
+        // Einstellungen (Stimme, Töne, Aussehen, eigene Pausenzeiten …) je Schlüssel abgleichen
+        const sh = mergeShared(remote?.settings);
+        if (sh.applied.length && remote) toast.success(tr("Einstellungen vom {d} übernommen", { d: tr(remote.device) }));
+        const res = await pushDoc(merged, meta, sh.out);
+        if (res.conflict && attempt < 2) {
+          // Konflikt: nichts überschrieben. Kurz warten, neu lesen, erneut zusammenführen.
+          attempt += 1;
+          await new Promise((r) => window.setTimeout(r, 400 * attempt));
+          continue;
+        }
+        const at = res.savedAt;
+        localStorage.setItem("movelet:syncAt", at);
+        // Nur übernehmen, wenn während des Abgleichs nichts Neues dazukam
+        if ((localStorage.getItem("movelet:localAt") ?? "1970") === localAtStart) localStorage.setItem("movelet:localAt", at);
+        else pending.current = true;
+        setState({ status: "ok", at, from: remote?.device });
+        break;
       }
-      // Einstellungen (Stimme, Töne, Aussehen, eigene Pausenzeiten …) je Schlüssel abgleichen
-      const sh = mergeShared(remote?.settings);
-      if (sh.applied.length && remote) toast.success(tr("Einstellungen vom {d} übernommen", { d: tr(remote.device) }));
-      const at = await pushDoc(merged, meta, sh.out);
-      localStorage.setItem("movelet:syncAt", at);
-      // Nur übernehmen, wenn während des Abgleichs nichts Neues dazukam
-      if ((localStorage.getItem("movelet:localAt") ?? "1970") === localAtStart) localStorage.setItem("movelet:localAt", at);
-      else pending.current = true;
-      setState({ status: "ok", at, from: remote?.device });
     } catch (e) {
       const step = SYNC_STEP[(e as Error)?.message ?? ""];
       console.warn("onedrive sync failed", step ?? "unbekannt");
@@ -258,6 +355,15 @@ function useOneDriveSync(store: Store, setStore: React.Dispatch<React.SetStateAc
       if (localStorage.getItem(SYNC_AFTER_LOGIN)) {
         localStorage.removeItem(SYNC_AFTER_LOGIN);
         localStorage.setItem("movelet:sync", "1"); onRef.current = true; setOnState(true);
+      }
+      // Kalender wurde beim Klick angefordert? Jetzt ist die Stufe da – einschalten.
+      // Über ein Ereignis, weil der Zustand im Render-Body liegt (wie „kineo-settings").
+      if (localStorage.getItem("kineo:calendarAfterLogin")) {
+        localStorage.removeItem("kineo:calendarAfterLogin");
+        if (webGrantedTiers().includes("kalender")) {
+          localStorage.setItem("movelet:calendar", "1");
+          window.dispatchEvent(new Event("kineo-calendar"));
+        }
       }
       if (onRef.current) void syncNow();
       if (!r.silent) toast.success(tr("Angemeldet als {n}", { n: r.account.mail || r.account.name || "" }));
@@ -366,12 +472,8 @@ function regionSecs(items: { ex: Exercise; secs: number }[]) {
 /** Fotorealistische Übungsfotos fürs Büro: <id>.webp = Ausgangsposition, <id>-b.webp = Endposition. */
 const OFFICE_PHOTOS = import.meta.glob("../assets/office/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const officePhoto = (id: string, b = false) => OFFICE_PHOTOS[`../assets/office/${id.toLowerCase().replace("ex-", "ox-")}${b ? "-b" : ""}.webp`];
-/** Ohne Foto: Standbild der 3D-Figur (Endposition) als Vorschaubild in Listen – die Bühne zeigt dann die bewegte 3D-Figur. */
-const OFFICE_RENDERS = import.meta.glob("../assets/office3d/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-const OFFICE_RENDERS_P = import.meta.glob("../assets/office3d-p/*.webp", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
-// Premium-Standbild (Figur ohne Gesicht), sofern Einstellung „3D-Figur“ ≠ Klassisch (wie figLook() in @/lib/figure), sonst klassisch
-const officeRender = (f: string) => { let p = true; try { p = localStorage.getItem("kineo:figLook") !== "klassisch"; } catch { /* Standard */ } return (p ? OFFICE_RENDERS_P[`../assets/office3d-p/${f}`] : undefined) ?? OFFICE_RENDERS[`../assets/office3d/${f}`]; };
-const officeThumb = (id: string) => { const f = id.toLowerCase().replace("ex-", "ox-"); return (PHOTO_META[id]?.issue ? undefined : officePhoto(id)) ?? officeRender(`${f}-b.webp`) ?? officeRender(`${f}.webp`); };
+/** Ohne Foto (Bildfehler): kein Vorschaubild – die Bühne zeigt dann die bewegte 3D-Figur. */
+const officeThumb = (id: string) => (PHOTO_META[id]?.issue ? undefined : officePhoto(id));
 const STAGE_KEY = "kineo:stageMode";
 type StageMode = "foto" | "3d";
 const readStageMode = (): StageMode => { try { return localStorage.getItem(STAGE_KEY) === "3d" ? "3d" : "foto"; } catch { return "foto"; } };
@@ -384,8 +486,11 @@ function PhotoStage({ ex, speed, playing, still, show, onCycle, mirrored, repSec
   const dur = repSecs ? repSecs / 2 / Math.max(0.25, speed) : (holdMotion ? 6 : 3.2) / Math.max(0.25, speed);
   const n = useRef(0);
   useEffect(() => { n.current = 0; }, [ex.id]);
-  const anim = show === "ablauf" && playing && !still && !hold && !prefersReduced();
-  const bOpacity = show === "ende" || (show === "ablauf" && hold) ? 1 : show === "start" ? 0 : anim ? undefined : still ? 1 : 0;
+  /* Welle 15: Bildprüfung sagt, ob sich Start- und Endbild überhaupt unterscheiden (gemessen in tools/photo-motion.py).
+     Ohne Unterschied bleibt das Bild ruhig stehen – ein Wechsel wäre nur Flackern ohne Aussage. */
+  const moves = PHOTO_META[ex.id]?.distinct !== false;
+  const anim = moves && show === "ablauf" && playing && !still && !hold && !prefersReduced();
+  const bOpacity = !moves ? 0 : show === "ende" || (show === "ablauf" && hold) ? 1 : show === "start" ? 0 : anim ? undefined : still ? 1 : 0;
   return (
     <div className="absolute inset-0 bg-black" role="img" aria-label={`${tr("Foto")}: ${exName(ex)}. ${exSteps(ex).join(" ")}${mirrored ? ` (${tr("gespiegelt für die andere Seite")})` : ""}`}>
       <div className={cn("absolute inset-0", mirrored && "-scale-x-100")}>
@@ -644,7 +749,7 @@ function Player({
   const [fbOpen, setFbOpen] = useState(false);
   const fbResume = useRef(false);
   const [afterComplaint, setAfterComplaint] = useState<Symptom | null>(null);
-  const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem("movelet:voice") !== "0" && speechSupported());
+  const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem("movelet:voice") !== "0" && canSpeakNow());
   const [soundOn, setSoundOn] = useState(signalsOn);
   const [sheetAudio, setSheetAudio] = useState(false);
   const mobile = useIsMobile();
@@ -719,7 +824,20 @@ function Player({
   const next = r.items[idx + 1];
   const elapsed = r.items.slice(0, idx).reduce((a, b) => a + b.total, 0) + (phase === "work" ? item.transition + item.secs - left : item.transition - left);
 
-  useEffect(() => { rootRef.current?.focus(); preloadCelebration(); return () => stopSpeaking(); }, []);
+  useEffect(() => { rootRef.current?.focus(); preloadCelebration(); warmVoiceEngine(); return () => stopSpeaking(); }, []);
+  /* Welle 15: die Bilder der nächsten Übungen im Voraus holen – am Handy im Firmennetz
+     steht sonst beim Übungswechsel kurz ein schwarzes Bild, bis die Datei da ist. */
+  useEffect(() => {
+    for (const it of r.items.slice(idx, idx + 3)) {
+      for (const b of [false, true]) {
+        const u = officePhoto(it.ex.id, b);
+        if (!u) continue;
+        const im = new Image();
+        im.decoding = "async";
+        im.src = u;
+      }
+    }
+  }, [idx, r.items]);
   /* Gezeigter Wissenshappen landet in der Wissensbox */
   const bite = phase === "transition" ? bitePlan[idx] ?? null : null;
   const effNow = effectOf(item.ex.id);
@@ -968,7 +1086,7 @@ function Player({
           </div>
         </div>
         <span className="hidden text-sm tabular-nums text-foreground/85 sm:inline">{fmt(Math.max(0, elapsed))} / {fmt(total)}</span>
-        <AudioToggles iconOnly voice={voiceOn} onVoice={toggleVoice} voiceDisabled={!speechSupported()} sound={soundOn} onSound={toggleSound} onMore={mobile ? undefined : () => setSheetAudio(true)} className="gap-1" />
+        <AudioToggles iconOnly voice={voiceOn} onVoice={toggleVoice} voiceDisabled={!canSpeakNow()} sound={soundOn} onSound={toggleSound} onMore={mobile ? undefined : () => setSheetAudio(true)} className="gap-1" />
         <WakeChip {...wake} />
         <Button variant="outline" size="icon-lg" className="hidden size-11 md:inline-flex" onClick={toggleFs} aria-pressed={fs} aria-label={fs ? tr("Vollbild beenden") : tr("Vollbild")} title={fs ? tr("Vollbild beenden") : tr("Vollbild")} disabled={!!pipWin}>
           {fs ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
@@ -1135,10 +1253,10 @@ function Player({
       </div>
       </div>
 
-      <Dialog open={sheetAudio} onOpenChange={(o) => { setSheetAudio(o); if (!o) { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && speechSupported()); setSoundOn(signalsOn()); } }}>
+      <Dialog open={sheetAudio} onOpenChange={(o) => { setSheetAudio(o); if (!o) { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && canSpeakNow()); setSoundOn(signalsOn()); } }}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{tr("Ton & Stimme")}</DialogTitle><DialogDescription className="sr-only">{tr("Ton, Stimme und Sprachsteuerung")}</DialogDescription></DialogHeader>
-          <VoiceSettings everywhere onSound={(v) => setSoundOn(v && signalsOn())} onChange={() => { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && speechSupported()); setSoundOn(signalsOn()); }} />
+          <VoiceSettings everywhere onSound={(v) => setSoundOn(v && signalsOn())} onChange={() => { setVoiceOn(localStorage.getItem("movelet:voice") !== "0" && canSpeakNow()); setSoundOn(signalsOn()); }} />
         </DialogContent>
       </Dialog>
 
@@ -1233,7 +1351,7 @@ function Feedback({ routine, completed, complaint, day, onSave, onAgain, at, onK
               {completed && <Celebration />}
               <RingTimer left={completed ? 1 : 0.5} total={1} size={112}>
                 {completed ? <Check className="mv-finish-check mx-auto size-10 text-primary" strokeWidth={2.6} aria-hidden="true" />
-                  : <><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[10px] uppercase tracking-[0.16em]">{tr("Min")}</span></>}
+                  : <><span className="text-2xl font-semibold tabular-nums">{mins}</span><span className="block text-[11px] uppercase tracking-[0.16em]">{tr("Min")}</span></>}
               </RingTimer>
             </div>
             <h1 ref={h} tabIndex={-1} className="mt-4 text-3xl font-semibold tracking-tight outline-none">{completed ? tr("Pause geschafft!") : tr("Bewegungspause beendet")}</h1>
@@ -1491,7 +1609,7 @@ function Library({ input, posMode, onUnblock, initialRegion = "alle", initialSel
                 <span className="relative block aspect-[4/3] w-full overflow-hidden bg-sunken">
                   {thumb ? <img src={thumb} alt="" loading="lazy" decoding="async" className={cn("size-full object-cover", blocked && "opacity-40 grayscale")} />
                     : <span className="grid size-full place-items-center text-foreground/40" aria-hidden="true"><BookOpen className="size-8" /></span>}
-                  {!officePhoto(e.id) && <span className="absolute bottom-1.5 right-1.5 rounded bg-black/60 px-1 text-[10px] font-bold leading-tight text-white/90" aria-hidden="true">3D</span>}
+                  {!officePhoto(e.id) && <span className="absolute bottom-1.5 right-1.5 rounded bg-black/60 px-1 text-[11px] font-bold leading-tight text-white/90" aria-hidden="true">3D</span>}
                   <span className="absolute left-1.5 top-1.5 flex gap-1" aria-hidden="true">
                     {favorites.includes(e.id) && <span className="grid size-6 place-items-center rounded-full bg-black/55"><Heart className="size-3.5 fill-[var(--mv-accent2)] text-[var(--mv-accent2)]" /></span>}
                     {e.discreet && <span className="grid size-6 place-items-center rounded-full bg-black/55 text-white/90"><Eye className="size-3.5" /></span>}
@@ -1727,7 +1845,7 @@ const NAV_STUDIO: { id: NavId; label: string; icon: typeof Zap }[] = [
   { id: "profil", label: "Profil", icon: UserRound },
 ];
 const NAV = [...NAV_BUERO, ...NAV_STUDIO.filter((n) => n.id !== "profil")];
-const FS_CHAPTERS = ["woche", "jahr", "erfolge", "verlauf"] as const;
+const FS_CHAPTERS = ["woche", "balance", "jahr", "erfolge", "verlauf"] as const;
 /** Planen (Büro) in Kapiteln: Tageslinie · Wochenplaner · Erinnerungen · Wege zu dir */
 const BP_CHAPTERS = ["heute", "woche", "erinnern", "wege"] as const;
 const MODE_KEY = "kineo:mode";
@@ -1735,7 +1853,7 @@ const SUB_KEY = "movelet:trainSub";
 const readTrainSub = (): TrainSub => { try { const v = localStorage.getItem(SUB_KEY); return v === "coach" || v === "planen" ? "coach" : v === "uebungen" || v === "verlauf" ? v : "start"; } catch { return "start"; } };
 
 /** Kennzeichen, für welchen Teil ein Bereich gilt (im gemeinsamen Profil). */
-const PROF_SECTIONS = [["prof-me", "Über dich"], ["prof-week", "Deine Woche"], ["prof-set", "Darstellung"], ["prof-coach", "Coach & Ansagen"], ["prof-day", "Mein Arbeitstag"], ["prof-studio", "Mein Studio"], ["prof-data", "Daten & Datenschutz"], ["prof-mobile", "Smartphone & Verbindungen"]] as const;
+const PROF_SECTIONS = [["prof-me", "Über dich"], ["prof-week", "Deine Woche"], ["prof-set", "Darstellung"], ["prof-coach", "Coach & Ansagen"], ["prof-day", "Mein Arbeitstag"], ["prof-studio", "Mein Studio"], ["prof-release", "Fassung & Neuigkeiten"], ["prof-licence", "Lizenz"], ["prof-data", "Daten & Datenschutz"], ["prof-profiles", "Profile auf diesem Gerät"], ["prof-mobile", "Smartphone & Verbindungen"]] as const;
 
 /** Kurzstatus für „Coach & Ansagen“ (liest die gemeinsamen Einstellungen). */
 function coachSummary(): string {
@@ -1824,7 +1942,7 @@ function ProfSection({ id, title, sub, scope, icon: Icon, status, open, onToggle
 function ScopeChip({ k }: { k: "buero" | "studio" | "both" }) {
   const Icon = k === "studio" ? Dumbbell : k === "buero" ? Briefcase : Shuffle;
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider", `mv-scope-${k}`)}>
+    <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider", `mv-scope-${k}`)}>
       <Icon className="size-3" aria-hidden="true" />{k === "both" ? tr("Büro & Studio") : k === "studio" ? tr("Studio") : tr("Büro")}
     </span>
   );
@@ -1838,7 +1956,7 @@ function ModeSwitch({ mode, onChange, vertical }: { mode: Mode; onChange: (m: Mo
       {opts.map((o) => (
         <button key={o.id} type="button" role="radio" aria-checked={mode === o.id} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onChange(o.id, { x: r.left + r.width / 2, y: r.top + r.height / 2 }); }}
           className={cn("mv-press flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-            vertical ? "flex-col py-2 text-[10px]" : "h-11 whitespace-nowrap px-3 text-sm min-[400px]:px-4",
+            vertical ? "flex-col py-2 text-[11px]" : "h-11 whitespace-nowrap px-3 text-sm min-[400px]:px-4",
             mode === o.id ? (o.id === "studio" ? "mv-mode-studio" : "mv-mode-buero") : "text-foreground/70 hover:text-foreground")}>
           <o.icon className="size-4" aria-hidden="true" />{tr(o.label)}
         </button>
@@ -1857,6 +1975,9 @@ export function HomePage() {
   const sync = useOneDriveSync(store, setStore);
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem("movelet:lang") === "en" ? "en" : "de"));
   setLang(lang);
+  /* Englische Texte kommen per dynamic import – kommt die Tabelle an, neu rendern */
+  const [, setUiEnTick] = useState(0);
+  useEffect(() => { onUiEnLoaded(() => setUiEnTick((k) => k + 1)); }, []);
   useEffect(() => { document.documentElement.lang = lang; localStorage.setItem("movelet:lang", lang); }, [lang]);
   const [theme, setTheme] = useThemePref();
   const [look, setLook] = useAppearance();
@@ -1935,6 +2056,9 @@ export function HomePage() {
   }, []);
   const [keysOpen, setKeysOpen] = useState(false);
   const me = useMyProfile();
+  const [myOwnName] = useLocalName();
+  const lic = useLicence();
+  const [whatsNew, setWhatsNew] = useState(false);
   const [splash, setSplash] = useState(shouldShowSplash);
   const [storyOpen, setStoryOpen] = useState(false);
   const [storySending, setStorySending] = useState(false);
@@ -1947,6 +2071,19 @@ export function HomePage() {
   /* „Frag Kineo“ – lokaler Assistent, erst beim ersten Öffnen geladen */
   const [assistOpen, setAssistOpenState] = useState(false);
   const [assistSeen, setAssistSeen] = useState(false);
+  /* Geteilter Inhalt (Web Share Target): einmal als Frage an „Frag Kineo“ */
+  const [assistSeed, setAssistSeed] = useState<string | undefined>(undefined);
+  const shareDone = useRef(false);
+  useEffect(() => {
+    if (shareDone.current || !store.onboarded) return;
+    shareDone.current = true;
+    const shared = readShared();
+    if (!shared) return;
+    clearShared();
+    setAssistSeed(sharedQuestion(shared));
+    setAssistSeen(true);
+    setAssistOpenState(true);
+  }, [store.onboarded]);
   const setAssistOpen = (v: boolean) => { if (v) setAssistSeen(true); setAssistOpenState(v); };
   useAppShortcut("alt+j", () => { setAssistSeen(true); setAssistOpenState((v) => !v); }, { description: tr("Frag Kineo öffnen"), enableOnFormTags: true });
   const tilt = (e: React.MouseEvent<HTMLElement>) => {
@@ -1956,11 +2093,25 @@ export function HomePage() {
     e.currentTarget.style.setProperty("--rx", `${-((e.clientY - r.top) / r.height - 0.5) * 10}deg`);
   };
   const untilt = (e: React.MouseEvent<HTMLElement>) => { e.currentTarget.style.setProperty("--rx", "0deg"); e.currentTarget.style.setProperty("--ry", "0deg"); };
-  const [calOn, setCalOnState] = useState(() => !IS_WEB && localStorage.getItem("movelet:calendar") === "1");
+  const [calOn, setCalOnState] = useState(() => localStorage.getItem("movelet:calendar") === "1");
   const setCalOn = (v: boolean) => {
-    if (IS_WEB && v) { toast.info(tr("Der Outlook-Kalender ist nur in der Firmen-Ausgabe verfügbar. Nutze im Wochenplaner die Kalenderdatei (.ics) für Handy- oder Google-Kalender.")); return; }
+    if (v) {
+      // Web-Ausgabe: Kalender braucht die Stufe „kalender". Fehlt sie, einmal zustimmen lassen –
+      // nach der Rückkehr schaltet das Ereignis „kineo-calendar" den Kalender ein.
+      if (IS_WEB && !webGrantedTiers().includes("kalender")) {
+        localStorage.setItem("kineo:calendarAfterLogin", "1");
+        void requestTier("kalender").catch(() => toast.error(tr("Anmeldung nicht abgeschlossen. Bitte erneut versuchen.")));
+        return;
+      }
+    }
     localStorage.setItem("movelet:calendar", v ? "1" : "0"); setCalOnState(v);
   };
+  // Rückkehr von der Kalender-Zustimmung: Zustand aus dem Speicher nachziehen.
+  useEffect(() => {
+    const apply = () => setCalOnState(localStorage.getItem("movelet:calendar") === "1");
+    window.addEventListener("kineo-calendar", apply);
+    return () => window.removeEventListener("kineo-calendar", apply);
+  }, []);
   const [connectOpen, setConnectOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [minuteTick, setMinuteTick] = useState(() => Date.now());
@@ -2027,6 +2178,23 @@ export function HomePage() {
   // Am Smartphone (falls eingestellt): ohne Begrüßung direkt zum Studio-Start
   const phoneJump = useRef(false);
   useEffect(() => { if (!phoneJump.current && phoneDirect()) { phoneJump.current = true; go("tr-start"); } }, [go]);
+  /* Start über Launcher-Verknüpfung (?tab=fortschritt) – einmal beim Öffnen, nach der Begrüßung */
+  const launchDone = useRef(false);
+  useEffect(() => {
+    if (launchDone.current || !store.onboarded) return;
+    launchDone.current = true;
+    const t = readLaunchTab();
+    if (!t) return;
+    clearLaunchTab();
+    go(t);
+  }, [store.onboarded, go]);
+  /* „Was ist neu?" nach einem Update – einmal je Fassung, nicht beim ersten Start */
+  const whatsNewShown = useRef(false);
+  useEffect(() => {
+    if (whatsNewShown.current || !store.onboarded) return;
+    whatsNewShown.current = true;
+    if (whatsNewAutoDue()) setWhatsNew(true);
+  }, [store.onboarded]);
   /* Geschlecht aus „Über dich“ merken – bestimmt (auf „Wie im Profil“) die Person auf dem Begrüßungsbildschirm */
   useEffect(() => { rememberProfileSex(store.gym?.profile?.sex); }, [store.gym?.profile?.sex]);
   /* Sichtbare Welten: Studio hat ein eigenes dunkles Design, Büro nutzt deinen Stil, das Profil zeigt beide Farben */
@@ -2213,6 +2381,37 @@ export function HomePage() {
   })();
   const cSnoozed = minuteTick < snoozeAt;
   const cDue = !cSnoozed && !cMeeting && cInWork && !(stopToday === new Date().toDateString()) && (!!dueAt || cSit >= 60);
+
+  /* Erinnerungen im Hintergrund: den Service Worker registrieren und die nächste Pause dort
+     planen. So kommt der Hinweis auch, wenn der Tab im Hintergrund oder minimiert ist –
+     ohne Server und ohne dass Daten das Gerät verlassen. Bei geschlossenem Browser bleibt
+     der Kalender-Termin der zuverlässige Weg (die App sagt das offen). */
+  const [remChannel, setRemChannel] = useState<ReminderChannel>("nur-seite");
+  useEffect(() => {
+    const a = detectAbility();
+    setRemChannel(bestChannel(a));
+    if (a.serviceWorker) void ensureWorker();
+    // Nach dem Start die Übungsbilder still in den Offline-Cache legen (nicht im Datensparmodus).
+    if (IS_WEB) void cacheMediaForOffline();
+  }, []);
+  /* Neue Fassung: der Service Worker hat übernommen und wartet – freundlich anbieten neu zu laden */
+  useEffect(() => {
+    if (!IS_WEB) return;
+    return watchForUpdate(() => {
+      toast(tr("Neue Fassung ist bereit"), {
+        description: tr("Neu laden, um sie zu verwenden – deine Daten bleiben erhalten."),
+        action: { label: tr("Neu laden"), onClick: () => applyUpdate() },
+        duration: 60000,
+      });
+    });
+  }, []);
+  useEffect(() => {
+    if (remChannel !== "benachrichtigung" || !store.reminders.on || !cNext || auszeit.active) return;
+    const at = cNext;
+    if (at <= Date.now() || at - Date.now() > 6 * 3600_000) return;
+    void scheduleReminder("naechste-pause", at, BRAND, tr("Zeit für deine Bewegungspause."), APP_URL);
+    return () => { void cancelReminder("naechste-pause"); };
+  }, [remChannel, store.reminders.on, cNext, auszeit.active]);
   const cHm = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   const companionState = {
     due: cDue,
@@ -2248,6 +2447,12 @@ export function HomePage() {
     else toast.success(tr("Begleiter angeheftet. Zieh ihn in eine Bildschirmecke – er bleibt über allen Programmen."));
   };
   const teamsPing = async (text: string, test = false) => {
+    // Web-Ausgabe: kein Teams-Versand (bräuchte Chat.ReadWrite). Der Kalender-Termin
+    // übernimmt die Erinnerung – das wird hier auch so gesagt, statt still zu scheitern.
+    if (IS_WEB) {
+      if (test) toast.info(tr("In der Web-Ausgabe übernimmt der Kalender-Termin die Erinnerung – Teams-Nachrichten brauchen Rechte, die Kineo hier bewusst nicht anfordert."));
+      return;
+    }
     const to = me.data?.mail; if (!to) { if (test) toast.error(tr("Deine Teams-Adresse ist noch nicht geladen.")); return; }
     try {
       await sendTeamsPing(to, test ? tr("{brand}: So sieht dein Pausen-Hinweis aus", { brand: BRAND }) : tr("{brand}: Zeit für Bewegung", { brand: BRAND }), text, { href: pauseLink({ min: 3, discreet: !!cMeeting }), label: tr("Jetzt 3 Min starten") });
@@ -2339,7 +2544,10 @@ export function HomePage() {
       if (nudgeRef.current.vibrate) buzz();
       if (nudgeRef.current.teams) void teamsPingRef.current(body);
       if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
-        try { const n = new Notification(BRAND, { body, tag: "movelet-pause" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
+        // Über den Service Worker: erscheint auch bei minimiertem Tab, nicht nur im Hintergrund-Tab.
+        void notifyNow(BRAND, body, APP_URL).catch(() => {
+          try { const n = new Notification(BRAND, { body, tag: "movelet-pause", icon: "./icon-192.png" }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* Browser blockiert Benachrichtigungen im eingebetteten Fenster */ }
+        });
       }
       toast(body, { action: { label: tr("3 Min starten"), onClick: () => startNowRef.current(3) }, cancel: { label: tr("15 Min später"), onClick: () => snoozeFor(15) }, duration: 60000 });
     };
@@ -2571,7 +2779,7 @@ export function HomePage() {
   /* Verlauf: Körperbereiche der letzten 4 Wochen (die Woche selbst zeigt „Vielfalt“) */
   const recentSecs = regionSecs(store.history.filter((h) => h.completed && Date.now() - new Date(h.at).getTime() < 28 * 864e5).flatMap((h) => h.ids.map((id) => byId(id)).filter(Boolean).map((ex) => ({ ex: ex as Exercise, secs: (ex as Exercise).secs }))));
   const weekMin = week.reduce((a, h) => a + h.minutes, 0);
-  const myName = firstName(me.data);
+  const myName = firstName(me.data) ?? (myOwnName || undefined);
   const todayDone = store.history.filter((h) => h.completed && new Date(h.at).toDateString() === new Date().toDateString());
   const gymToday = (store.gym?.sessions ?? []).filter((g) => new Date(g.at).toDateString() === new Date().toDateString());
   const activeMin = todayDone.reduce((a, h) => a + h.minutes, 0) + gymToday.reduce((a, g) => a + g.minutes, 0);
@@ -2584,6 +2792,7 @@ export function HomePage() {
   const dayStatus = `${wd.length >= 3 && wd.every((d, i) => i === 0 || (d - wd[i - 1] + 7) % 7 === 1) ? `${dayFmt(wd[0])}–${dayFmt(wd[wd.length - 1])}` : wd.map(dayFmt).join(", ")} · ${store.reminders.from}–${store.reminders.to}`;
   const dataStatus = sync.on ? tr("OneDrive-Sync an") : tr("nur auf diesem Gerät");
   const syncStatus = sync.on ? tr("Sync an") : undefined;
+    const licStatus = lic.enabled ? (lic.pro ? tr("Freigeschaltet") : tr("Frei")) : undefined;
   void coachTick; const coachStatus = coachSummary();
   const bodyW = energyBase(store.gym);
   const avgInt = (ids: string[]) => { const v = ids.map((id) => byId(id)?.int ?? 1); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 1; };
@@ -2820,11 +3029,12 @@ export function HomePage() {
       <WebWelcome onConnect={() => setConnectOpen(true)} />
       <WebConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
       <LegalDialog open={legalOpen} onOpenChange={setLegalOpen} />
+      <WhatsNewDialog open={whatsNew} onOpenChange={setWhatsNew} auto />
       <OwnerGuard owner={IS_WEB ? sync.webAcc?.id : me.data?.mail} label={IS_WEB ? (sync.webAcc?.mail || sync.webAcc?.name) : me.data?.mail} onFresh={() => window.location.reload()} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <FeedbackHost />
       <AuszeitSheet open={auszeitOpen} onOpenChange={setAuszeitOpen} onStarted={(d) => toast.success(tr("Auszeit bis {d} – erhol dich gut. Deine Serie bleibt erhalten.", { d: d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "numeric" }) }))} />
-      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} thumb={officeThumb} /></Suspense>}
+      {assistSeen && <Suspense fallback={null}><AssistantPanel open={assistOpen} onOpenChange={setAssistOpen} onAction={onAssistant} name={myName} thumb={officeThumb} seed={assistSeed} /></Suspense>}
       {monthStory && <Suspense fallback={null}><MonthStory history={store.history} sessions={store.gym?.sessions ?? []} start={monthStory === "auto" ? undefined : monthStory}
         onClose={() => { setMonthStory(null); setMonthSeenV((v) => v + 1); }} /></Suspense>}
       <ProgramSheet program={PROGRAMS.find((x) => x.id === progSheet) ?? null} open={!!progSheet} onOpenChange={(v) => { if (!v) setProgSheet(null); }}
@@ -2851,9 +3061,10 @@ export function HomePage() {
       {/* Navigation: Seitenleiste (Desktop) / Leiste unten (mobil) */}
       <nav ref={navRef} aria-label={tr("Bereiche")} className="mv-mainnav fixed inset-x-0 bottom-0 z-30 flex pb-[env(safe-area-inset-bottom)] border-t border-line bg-background/85 backdrop-blur-xl md:sticky md:top-0 md:h-screen md:w-[92px] md:flex-col md:items-center md:gap-1 md:border-r md:border-t-0 md:py-5">
         <div className="mb-4 hidden flex-col items-center gap-1 md:flex"><button type="button" onClick={() => setSplash(true)} title={tr("Begrüßungsbildschirm ansehen")} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-12" /></button><span className="mv-wordmark text-[10px] font-semibold uppercase tracking-[0.3em]">{BRAND}</span></div>
+        <div className="mb-2 hidden md:block"><BetaBadge /></div>
         <div className="mb-4 hidden md:block"><ModeSwitch mode={mode} onChange={switchMode} vertical /></div>
         {mode === "buero" && <button type="button" onClick={quickStart} disabled={blockedToday} aria-describedby="quick-desc"
-          className="group relative hidden min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-semibold text-foreground dark:text-primary sm:text-[11px] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:flex md:w-[76px] md:flex-none md:rounded-xl md:py-3">
+          className="group relative hidden min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold text-foreground dark:text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:mb-4 md:flex md:w-[76px] md:flex-none md:rounded-xl md:py-3">
           <span className="mv-now-btn grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)] transition-transform group-hover:scale-105">
             <Play className="size-5 translate-x-px" fill="currentColor" aria-hidden="true" />
           </span>
@@ -2864,33 +3075,33 @@ export function HomePage() {
         {navItems.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" data-tour={`nav-${id}`} onClick={() => go(id)} aria-current={navTab === id ? "page" : undefined}
             title={id === "profil" ? tr("Gemeinsam für Büro & Studio") : undefined}
-            className={cn(id === "profil" && "md:mt-3 md:border-t md:border-line md:pt-4", "group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] sm:text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-ring md:w-[76px] md:flex-none md:rounded-xl md:py-3",
+            className={cn(id === "profil" && "md:mt-3 md:border-t md:border-line md:pt-4", "group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-ring md:w-[76px] md:flex-none md:rounded-xl md:py-3",
               navTab === id ? "text-foreground" : "text-foreground/75 hover:text-foreground")}>
             <span className={cn("mv-nav-icon relative grid size-10 place-items-center rounded-xl transition-colors", navTab === id ? "text-primary" : "group-hover:bg-glass-strong")}>
               {id === "profil" ? <span className="mv-dual-ring size-8"><span><Icon className="size-4" aria-hidden="true" /></span></span> : <Icon className="size-5" aria-hidden="true" />}
             </span>
             <span className="max-w-full truncate px-0.5">{tr(label)}</span>
-            {id === "profil" && <span className="hidden text-[10px] font-semibold uppercase tracking-wider text-foreground/75 md:block">{tr("Gemeinsam")}</span>}
+            {id === "profil" && <span className="hidden text-[11px] font-semibold uppercase tracking-wider text-foreground/75 md:block">{tr("Gemeinsam")}</span>}
           </button>
         ))}
         <button type="button" onClick={() => setAssistOpen(true)} aria-keyshortcuts="Alt+J" aria-label={tr("Frag Kineo")} title={tr("Frag Kineo (Alt J)")}
-          className="mt-2 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
+          className="mt-2 hidden flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-semibold text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
           <span className="mv-ask-btn grid size-10 place-items-center rounded-full border border-primary/50 bg-[#07080f]"><KineoCore size={30} /></span>
           {tr("Frag Kineo")}
         </button>
         <button type="button" data-tour="tour-btn" onClick={startSectionTour} aria-label={tr("Tour für diesen Bereich starten")}
-          className="mt-auto hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
+          className="mt-auto hidden flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
           <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass"><Compass className="size-4" aria-hidden="true" /></span>
           {tr("Tour")}
         </button>
         <button type="button" data-tour="palette" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K" aria-label={tr("Befehlspalette öffnen")}
-          className="mt-1 hidden flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
+          className="mt-1 hidden flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium text-foreground/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:flex md:w-[76px]">
           <span className="grid size-9 place-items-center rounded-xl border border-line bg-glass"><Search className="size-4" aria-hidden="true" /></span>
           <kbd className="font-sans">Ctrl K</kbd>
         </button>
       </nav>
 
-      <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:px-6 md:pb-8">
+      <div id="arbeitsbereich" tabIndex={-1} className="mv-grid min-w-0 flex-1 px-4 pb-36 pt-5 outline-none md:mx-auto md:w-full md:max-w-[1180px] md:px-6 md:pb-8">
         <div className="mb-4 flex items-center justify-between gap-3 md:hidden">
           <button type="button" onClick={() => setSplash(true)} aria-label={tr("Begrüßungsbildschirm ansehen")} className="mv-press flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"><BrandMark className="size-8" /><span className="mv-wordmark hidden text-[10px] font-semibold uppercase tracking-[0.3em] min-[420px]:inline">{BRAND}</span></button>
           <div className="flex items-center gap-2">
@@ -2918,7 +3129,7 @@ export function HomePage() {
           <div className="space-y-5">
           <section aria-label={tr("Tagesstatus")} className="mv-bento grid grid-cols-2 gap-3 lg:grid-cols-3">
             {/* Hauptzelle: Sitzzeit + direkter Start */}
-            <div data-tour="hero" className="mv-glow-card mv-hero relative isolate col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:content-center lg:gap-x-9 lg:gap-y-4 lg:px-8">
+            <div data-tour="hero" className="mv-glow-card mv-hero relative isolate col-span-2 flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-glass p-5 lg:row-span-2 md:p-6 lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:content-center lg:gap-x-9 lg:gap-y-5 lg:px-8 lg:py-7">
               {/* Lebendiger Himmel: Farben der Tageszeit, langsam ziehend (ruhig auf Tablet/Handy) */}
               <span className="mv-hero-sky pointer-events-none absolute inset-0" data-part={dayPart(new Date(minuteTick).getHours())} aria-hidden="true"><i /><i /><i /></span>
               <span className={cn("pointer-events-none absolute -right-16 -top-20 size-64 rounded-full opacity-25 blur-3xl transition-colors duration-700", sitMin >= 60 && inWork ? "bg-danger-fg" : sitMin >= 45 && inWork ? "bg-[var(--mv-warn)]" : "bg-primary")} aria-hidden="true" />
@@ -2938,10 +3149,10 @@ export function HomePage() {
               <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-5 lg:contents">
                 <div className="flex items-center gap-4 sm:contents">
                 <div className={cn("shrink-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:self-center", sitMin >= 60 && inWork && "mv-sit-alert rounded-full")}>
-                  <SitDial minutes={sitMin} active={inWork} size={phone ? 120 : 168}>
+                  <SitDial minutes={sitMin} active={inWork} size={phone ? 120 : 196}>
                     <Hourglass className="mx-auto size-3.5 text-foreground/70" aria-hidden="true" />
                     <span className="mv-dial-num block font-semibold leading-none tabular-nums">{inWork ? sitMin : "–"}</span>
-                    <span className="mt-1 block text-[10px] leading-tight text-foreground/75">{tr("Min")}<br />{tr("ohne Bewegung")}</span>
+                    <span className="mt-1 block text-[11px] leading-tight text-foreground/75">{tr("Min")}<br />{tr("ohne Bewegung")}</span>
                   </SitDial>
                 </div>
                 <p className="min-w-0 flex-1 text-[15px] leading-snug sm:hidden">{sitText}</p>
@@ -2983,7 +3194,7 @@ export function HomePage() {
                   <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${Math.min(100, (week.length / Math.max(1, store.weeklyGoal)) * 100)}%` }} />
                 </div>
                 {!auszeit.active && (
-                  <button type="button" onClick={() => setAuszeitOpen(true)} className="mv-hit flex min-h-8 items-center gap-1.5 text-xs font-medium text-foreground/75 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                  <button type="button" onClick={() => setAuszeitOpen(true)} className="mv-hit flex min-h-10 items-center gap-1.5 text-xs font-medium text-foreground/75 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
                     <Moon className="size-3.5" aria-hidden="true" />{tr("Urlaub oder krank? Auszeit nehmen")}
                   </button>
                 )}
@@ -3010,7 +3221,7 @@ export function HomePage() {
                   <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,20rem)] lg:items-center">
                     <div className="flex items-center gap-4">
                       <ProgRing done={all} total={total} glow={activeProg.glow} label={tr("{a} von {b} Einheiten im Programm", { a: all, b: total })}>
-                        <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("Woche")}</span>
+                        <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground/70">{tr("Woche")}</span>
                         <span className="block text-2xl font-bold leading-none tabular-nums">{wk}<span className="text-sm font-medium text-foreground/60">/{activeProg.weeks}</span></span>
                       </ProgRing>
                       <div className="min-w-0 space-y-1 lg:hidden">
@@ -3070,7 +3281,7 @@ export function HomePage() {
             return (
               <section aria-label={tr("Als Nächstes")} className="grid gap-2">
                 <button type="button" onClick={() => go("tr-start")} className="mv-scope-studio mv-press flex min-h-14 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)] text-white" aria-hidden="true"><Dumbbell className="size-5" /></span>
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio-deep)] text-white" aria-hidden="true"><Dumbbell className="size-5" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold uppercase tracking-wider opacity-80">{tr("Studio")} · {tr("Heute")}</span><span className="block truncate font-semibold text-foreground">{st.title}</span><span className="block truncate text-xs text-foreground/75">{st.sub}</span></span>
                   <span className="hidden shrink-0 text-xs font-semibold sm:inline">{st.cta}</span><ChevronRight className="size-5 shrink-0 opacity-70" aria-hidden="true" />
                 </button>
@@ -3079,7 +3290,7 @@ export function HomePage() {
           })()}
           {/* Damit Kineo dich erreicht, während du in der Arbeit versunken bist – nur am Rechner sinnvoll (schwebt über Outlook/Teams) */}
           {(companion.active || (companion.supported && devKind !== "phone")) && <section aria-label={tr("Pausen-Begleiter")} className={cn("mv-scope-buero flex flex-wrap items-center gap-3 rounded-2xl border px-3 py-2.5", companion.active ? "border-line bg-glass" : "border-[var(--mv-buero)]/50 bg-[color-mix(in_oklab,var(--mv-buero)_12%,transparent)]")}>
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)]/15 text-[var(--mv-buero)]" aria-hidden="true"><PictureInPicture2 className="size-5" /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--mv-buero)]/15 text-[var(--mv-buero-ink)]" aria-hidden="true"><PictureInPicture2 className="size-5" /></span>
             <div className="min-w-[12rem] flex-1">
               <p className="font-semibold leading-tight">{companion.active ? tr("Begleiter ist angeheftet") : tr("Pausen-Begleiter anheften")}</p>
               <p className="text-xs text-foreground/75">{companion.active ? tr("Er bleibt über Outlook, Teams & Co. sichtbar und leuchtet, wenn es Zeit ist.") : tr("Ein kleines Fenster bleibt über allen Programmen sichtbar und meldet sich im richtigen Moment – du musst an nichts denken.")}</p>
@@ -3089,7 +3300,7 @@ export function HomePage() {
               {!IS_WEB && (<button type="button" aria-pressed={nudgeCfg.teams} onClick={() => { const v = !nudgeCfg.teams; setNudgeCfg({ teams: v }); if (v) void teamsPing(tr("Ab jetzt kommt hier ein kurzer Hinweis, wenn eine Pause fällig ist."), true); }} className={cn("flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-medium", nudgeCfg.teams ? "bg-fill text-foreground" : "text-foreground/70")}><Send className="size-3.5" aria-hidden="true" />{tr("Teams-Hinweis")}</button>)}
               {companion.active
                 ? <Button variant="outline" className="h-9" onClick={companion.close}>{tr("Lösen")}</Button>
-                : <Button className="h-9 bg-[var(--mv-buero)] text-white hover:bg-[var(--mv-buero)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
+                : <Button className="h-9 bg-[var(--mv-buero-deep)] text-white hover:bg-[var(--mv-buero-deep)]/90" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
             </div>
           </section>}
           <section aria-labelledby="qs-h" className="rounded-3xl border border-line bg-glass">
@@ -3341,7 +3552,7 @@ export function HomePage() {
                   <button type="button" aria-expanded={tsOpen} aria-controls="ts-body" onClick={() => toggleHeute("ts")}
                     className="flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
                     <span className="flex min-w-0 items-center gap-3">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)]/15 text-[var(--mv-studio)]" aria-hidden="true"><Dumbbell className="size-4" /></span>
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--mv-studio)]/15 text-[var(--mv-studio-ink)]" aria-hidden="true"><Dumbbell className="size-4" /></span>
                       <span className="min-w-0">
                         <span className="block font-semibold">{tr("Studio-Woche")}</span>
                         <span className="block truncate text-xs font-normal text-foreground/75">{tn(wk.count, "{n} Workout · {s} Sätze diese Woche", "{n} Workouts · {s} Sätze diese Woche", { s: wk.sets })}</span>
@@ -3406,6 +3617,19 @@ export function HomePage() {
                   <div className="flex items-center gap-2"><Label htmlFor="rem" className="text-sm">{tr("An")}</Label><Switch id="rem" checked={store.reminders.on} onCheckedChange={(v) => setRem({ on: v })} /></div>
                 </div>
                 <Segmented label={tr("Modus")} value={store.reminders.mode} onChange={(v) => setRem({ mode: v })} options={[{ value: "zeiten", label: tr("Feste Uhrzeiten") }, { value: "intervall", label: tr("Intervall") }]} />
+                {/* Ehrlich sagen, welcher Erinnerungsweg auf diesem Gerät greift. */}
+                <p className="rounded-xl border border-line bg-sunken px-3 py-2 text-xs leading-snug" role="status">
+                  {explainChannel(remChannel, detectAbility())}
+                  {remChannel === "nur-seite" && typeof Notification !== "undefined" && Notification.permission !== "granted" && (
+                    <>
+                      {" "}
+                      <button type="button" className="underline underline-offset-2" onClick={async () => {
+                        const p = await askPermission();
+                        if (p === "granted") { setRemChannel(bestChannel(detectAbility())); void ensureWorker(); }
+                      }}>{tr("Benachrichtigungen erlauben")}</button>
+                    </>
+                  )}
+                </p>
                 {store.reminders.mode === "zeiten" ? (
                   <ToggleGroupField label={tr("Uhrzeiten")}>
                     {["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"].map((t) => (
@@ -3468,20 +3692,20 @@ export function HomePage() {
                 <div className="px-3 pb-1">
               <ul className="divide-y divide-line">
                 <li className="flex flex-wrap items-center gap-3 py-3">
-                  <PictureInPicture2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
-                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Pausen-Begleiter")} <span className="ml-1 rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--mv-buero)]">{tr("empfohlen")}</span></p>
+                  <PictureInPicture2 className="size-5 shrink-0 text-[var(--mv-buero-ink)]" aria-hidden="true" />
+                  <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Pausen-Begleiter")} <span className="ml-1 rounded-full bg-[var(--mv-buero)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--mv-buero-ink)]">{tr("empfohlen")}</span></p>
                     <p className="text-xs text-foreground/75">{tr("Kleines Fenster, das über allen Programmen bleibt und aufleuchtet, wenn es Zeit ist. Läuft, solange Kineo in einem Browser-Tab offen ist.")}</p></div>
                   {companion.active ? <Button variant="outline" className="h-10" onClick={companion.close}>{tr("Lösen")}</Button> : <Button className="h-10" onClick={() => void openCompanion()}><PictureInPicture2 aria-hidden="true" />{tr("Anheften")}</Button>}
                 </li>
                 <li className="flex flex-wrap items-center gap-3 py-3">
-                  <Volume2 className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <Volume2 className="size-5 shrink-0 text-[var(--mv-buero-ink)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-snd" className="font-medium">{tr("Hinweiston")}</Label><p className="text-xs text-foreground/75">{tr("Zwei weiche Klaviertöne, wenn eine Pause fällig ist – auch wenn Kineo im Hintergrund liegt.")}</p></div>
                   <Button variant="ghost" className="h-10" onClick={() => { void unlockSound().then(() => playNudge(true)); }}>{tr("Anhören")}</Button>
                   <Switch id="nd-snd" checked={nudgeCfg.sound} onCheckedChange={(v) => { void unlockSound(); setNudgeCfg({ sound: v }); }} />
                 </li>
                 {!IS_WEB && (
 <li className="flex flex-wrap items-center gap-3 py-3">
-                  <Send className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <Send className="size-5 shrink-0 text-[var(--mv-buero-ink)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><Label htmlFor="nd-teams" className="font-medium">{tr("Teams-Hinweis")}</Label><p className="text-xs text-foreground/75">{tr("Eine kurze Nachricht vom „Workflows“-Bot mit Startlink. Teams zeigt sie als Benachrichtigung – auch wenn der Browser minimiert ist.")}</p></div>
                   <Button variant="ghost" className="h-10" onClick={() => void teamsPing(tr("So sieht dein Hinweis aus, wenn eine Pause fällig ist."), true)}>{tr("Test senden")}</Button>
                   <Switch id="nd-teams" checked={nudgeCfg.teams} onCheckedChange={(v) => setNudgeCfg({ teams: v })} />
@@ -3489,7 +3713,7 @@ export function HomePage() {
 )}
                 {!IS_WEB && (
 <li className="flex flex-wrap items-center gap-3 py-3">
-                  <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <CalendarClock className="size-5 shrink-0 text-[var(--mv-buero-ink)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Outlook-Termine mit Startknopf")}</p><p className="text-xs text-foreground/75">{tr("Kineo legt Pausen in deine Kalenderlücken – direkt nach langen Terminen. Die Erinnerung kommt auch, wenn Kineo geschlossen ist; ein Klick auf „▶ Jetzt starten“ im Termin startet die Pause.")}</p></div>
                   <Button variant="outline" className="h-10" onClick={() => setBpCh("woche")}>{tr("Zum Wochenplaner")}</Button>
                   <div className="flex w-full items-center justify-between gap-3 rounded-xl bg-sunken/60 px-3 py-2 sm:ml-8">
@@ -3500,7 +3724,7 @@ export function HomePage() {
                 </li>
 )}
                 <li className="flex flex-wrap items-start gap-3 py-3">
-                  <Smartphone className="mt-0.5 size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <Smartphone className="mt-0.5 size-5 shrink-0 text-[var(--mv-buero-ink)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1">
                     <p className="font-medium">{tr("Auf Smartphone und Tablet")}</p>
                     <p className="text-xs text-foreground/75">{tr("Ein Browser lässt Kineo im Microsoft-Player nicht von selbst aufs Handy melden. Zuverlässig klappt es über die Apps, die du ohnehin hast:")}</p>
@@ -3517,7 +3741,7 @@ export function HomePage() {
                   </div>
                 </li>
                 <li className="flex flex-wrap items-start gap-3 py-3">
-                  <Smartphone className="size-5 shrink-0 text-[var(--mv-buero)]" aria-hidden="true" />
+                  <Smartphone className="size-5 shrink-0 text-[var(--mv-buero-ink)]" aria-hidden="true" />
                   <div className="min-w-[14rem] flex-1"><p className="font-medium">{tr("Kineo mit dem Arbeitstag starten")}</p>
                     <p className="text-xs text-foreground/75">{tr("In Edge: Menü ⋯ › Apps › „Diese Website als App installieren“ (falls angeboten), dann in edge://apps bei Kineo „Beim Anmelden starten“ aktivieren. Sonst: Kineo-Tab anheften (Rechtsklick auf den Tab › „Tab anheften“).")}</p></div>
                 </li>
@@ -3545,7 +3769,7 @@ export function HomePage() {
             </div>
             <WeekStory open={storyOpen} onOpenChange={setStoryOpen} data={{ ...storyData, review: { now: review.cur.vals, prev: review.prev.vals, sentence: review.sentence } }} onSendTeams={() => void sendStoryToTeams()} onSendMail={() => void sendStoryMail()} onShare={canShare ? shareStory : undefined} sending={storySending} />
             <ChapterTabs name="fs" label={tr("Kapitel im Fortschritt")} value={fsCh} onChange={setFsCh}
-              items={[{ id: "woche", label: tr("Woche"), icon: CalendarDays }, { id: "jahr", label: tr("Jahr"), icon: Mountain }, { id: "erfolge", label: tr("Erfolge"), icon: Award }, { id: "verlauf", label: tr("Verlauf"), icon: History }]} />
+              items={[{ id: "woche", label: tr("Woche"), icon: CalendarDays }, { id: "balance", label: tr("Balance"), icon: Gauge }, { id: "jahr", label: tr("Jahr"), icon: Mountain }, { id: "erfolge", label: tr("Erfolge"), icon: Award }, { id: "verlauf", label: tr("Verlauf"), icon: History }]} />
             {fsCh === "woche" && (
               <ChapterPanel key="woche" name="fs" label={tr("Woche")}>
             <Panel data-tour="fs-insight" className="relative overflow-hidden p-5">
@@ -3629,12 +3853,25 @@ export function HomePage() {
             </div>
               </ChapterPanel>
             )}
+            {fsCh === "balance" && (
+              <ChapterPanel key="balance" name="fs" label={tr("Balance")}>
+                <BalancePanel
+                  sessions={store.gym?.sessions ?? []}
+                  breaks={store.history.map((h) => ({ at: h.at, minutes: h.minutes }))}
+                  readiness={store.gym?.formLog ?? []}
+                  checkins={checkins}
+                  external={allExternalActivities()}
+                />
+              </ChapterPanel>
+            )}
             {fsCh === "jahr" && (
               <ChapterPanel key="jahr" name="fs" label={tr("Jahr")}>
             {/* Jahreslandschaft: das Bewegungsjahr als 3D-Relief (Büro orange, Studio violett) + teilbare Story-Karte */}
+            <ProGate title={tr("Jahreslandschaft")} hint={tr("Das Bewegungsjahr als 3D-Relief mit teilbarer Story-Karte.")} onOpenLicence={() => { openProf("prof-licence"); go("profil"); }}>
             <Suspense fallback={<div className="h-[520px] animate-pulse rounded-2xl border border-line bg-glass" aria-hidden="true" />}>
               <YearLandscape days={yearDays} name={myName} weeklyGoal={store.weeklyGoal} />
             </Suspense>
+            </ProGate>
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               <Panel data-tour="fs-series" className="space-y-4 p-5">
                 <Eyebrow>{tr("Serien")}</Eyebrow>
@@ -3652,7 +3889,7 @@ export function HomePage() {
                     <caption className="sr-only">{tr("Abgeschlossene Pausen pro Tag der letzten 12 Wochen")}</caption>
                     <thead><tr><th scope="col"><span className="sr-only">{tr("Wochentag")}</span></th>{act.grid.map((_, w) => {
                       const d = new Date(act.start); d.setDate(d.getDate() + w * 7);
-                      return <th key={w} scope="col" className="px-0.5 text-[10px] font-normal text-foreground/70">{w % 2 === 0 ? d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" }) : <span className="sr-only">{d.toLocaleDateString(locale())}</span>}</th>;
+                      return <th key={w} scope="col" className="px-0.5 text-[11px] font-normal text-foreground/70">{w % 2 === 0 ? d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" }) : <span className="sr-only">{d.toLocaleDateString(locale())}</span>}</th>;
                     })}</tr></thead>
                     <tbody>
                       {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((wdDe, di) => { const wd = tr(wdDe); return (
@@ -3780,7 +4017,7 @@ export function HomePage() {
           <section aria-labelledby="dt-h" className="mx-auto max-w-4xl space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="min-w-0">
-                <span className="mv-scope-both inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider"><Briefcase className="size-3.5 text-[var(--mv-buero)]" aria-hidden="true" /><Dumbbell className="size-3.5 text-[var(--mv-studio)]" aria-hidden="true" />{tr("Gemeinsam für Büro & Studio")}</span>
+                <span className="mv-scope-both inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider"><Briefcase className="size-3.5 text-[var(--mv-buero-ink)]" aria-hidden="true" /><Dumbbell className="size-3.5 text-[var(--mv-studio-ink)]" aria-hidden="true" />{tr("Gemeinsam für Büro & Studio")}</span>
                 <h1 id="dt-h" className="mv-page-title mt-2">{tr("Profil")}</h1>
                 <p className="mt-1 text-sm text-foreground/75">{tr("Hier pflegst du, was beide Teile nutzen – und die Einstellungen für jeden Teil.")}</p>
               </div>
@@ -3917,6 +4154,20 @@ export function HomePage() {
             <ProfSection id="prof-feedback" title={tr("Meine Rückmeldungen")} sub={tr("Was du gemeldet hast und was daraus geworden ist – neu, geplant, umgesetzt")} scope="both" icon={MessageSquarePlus} status={undefined} open={profOpen.includes("prof-feedback")} onToggle={toggleProf}>
               <Panel className="p-5">{profOpen.includes("prof-feedback") && <MyFeedbackList mail={me.data?.mail ?? undefined} />}</Panel>
             </ProfSection>
+            <ProfSection id="prof-release" title={tr("Fassung & Neuigkeiten")} sub={tr("App-Stand, Was ist neu?, Beta-Kanal")} scope="both" icon={Sparkles} status={APP_VERSION} open={profOpen.includes("prof-release")} onToggle={toggleProf}>
+              <Panel className="space-y-4 p-5">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-semibold">{tr("App-Stand")}:</span>
+                  <span className="tabular-nums">{standLabel()}</span>
+                  <BetaBadge />
+                </div>
+                <ReleaseNotes limit={2} />
+                <Button variant="outline" className="h-11" onClick={() => setWhatsNew(true)}><Sparkles aria-hidden="true" />{tr("Was ist neu?")}</Button>
+              </Panel>
+            </ProfSection>
+            <ProfSection id="prof-licence" title={tr("Lizenz")} sub={tr("Lizenzschlüssel, Freischaltung und Konditionen")} scope="both" icon={KeyRound} status={licStatus} open={profOpen.includes("prof-licence")} onToggle={toggleProf}>
+              <LicencePanel />
+            </ProfSection>
             <ProfSection id="prof-data" title={tr("Daten & Datenschutz")} sub={tr("Was gespeichert wird, Export, Sicherung und Löschen")} scope="both" icon={ShieldCheck} status={dataStatus} open={profOpen.includes("prof-data")} onToggle={toggleProf}>
               <Panel className="space-y-4 p-5">
                 <h2 className="text-lg font-semibold">{sync.on ? tr("Deine Daten liegen auf diesem Gerät und in deiner OneDrive") : tr("Deine Daten bleiben auf diesem Gerät")}</h2>
@@ -3928,7 +4179,7 @@ export function HomePage() {
                   <dt className="text-foreground/75">{tr("Eigene Pausen")}</dt><dd className="tabular-nums">{store.customRoutines.length}</dd>
                   {IS_WEB && (<>
                     <dt className="text-foreground/75">{tr("Speicher im Browser")}</dt>
-                    <dd>{persisted === true ? tr("dauerhaft geschützt") : persisted === false ? tr("Browser darf bei Platzmangel löschen – Sicherung empfohlen") : tr("keine Angabe des Browsers")}</dd>
+                    <dd>{isMemoryStorage() ? tr("nur im Arbeitsspeicher – beim Schließen weg") : persisted === true ? tr("dauerhaft geschützt") : persisted === false ? tr("Browser darf bei Platzmangel löschen – Sicherung empfohlen") : tr("keine Angabe des Browsers")}</dd>
                     <dt className="text-foreground/75">{tr("Letzte Sicherung")}</dt>
                     <dd>{backupAt ? new Date(backupAt).toLocaleString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : sync.on ? tr("automatisch über deine OneDrive") : tr("noch keine")}</dd>
                   </>)}
@@ -3963,9 +4214,13 @@ export function HomePage() {
                   ))}
                 </ul>
               </Panel>
-            )}
+                        )}
             </ProfSection>
-            <ProfSection id="prof-mobile" title={tr("Smartphone & Verbindungen")} sub={tr("Geräte abgleichen, aufs Handy holen, Erinnerungen")} scope="both" icon={Smartphone} status={syncStatus} open={profOpen.includes("prof-mobile")} onToggle={toggleProf}>
+            <ProfSection id="prof-profiles" title={tr("Profile auf diesem Gerät")} sub={tr("Mehrere Personen oder ein Testprofil – getrennt gehalten")} scope="both" icon={Users} status={tr("Ein Profil")} open={profOpen.includes("prof-profiles")} onToggle={toggleProf}>
+              <ProfilePanel />
+            </ProfSection>
+            <ProfSection
+ id="prof-mobile" title={tr("Smartphone & Verbindungen")} sub={tr("Geräte abgleichen, aufs Handy holen, Erinnerungen")} scope="both" icon={Smartphone} status={syncStatus} open={profOpen.includes("prof-mobile")} onToggle={toggleProf}>
             <div className="grid gap-5 md:grid-cols-2">
               <Panel className="space-y-4 p-5">
                 <div className="flex items-start gap-3">
@@ -4017,6 +4272,25 @@ export function HomePage() {
                   {!IS_WEB && <li>{tr("Erinnerungen aufs Handy: Im Planer „Ganze Woche in Outlook eintragen“ – die Outlook-App meldet sich 1 Minute vor jeder Pause.")}</li>}
                 </ol>
               </Panel>
+              {IS_WEB && (
+                <Panel className="space-y-4 p-5">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary" aria-hidden="true"><Share2 className="size-5" /></span>
+                    <div className="min-w-0"><p className="text-base font-semibold">{tr("Weitergeben")}</p><p className="text-sm text-foreground/80">{tr("Schick den Link an jemanden, der auch kurze Pausen braucht.")}</p></div>
+                  </div>
+                  <ShareApp />
+                </Panel>
+              )}
+              {IS_WEB && (
+                <Panel className="space-y-3 p-5">
+                  <p className="text-base font-semibold">{tr("Bereit zum Hosten")}</p>
+                  <HostingReadiness />
+                </Panel>
+              )}
+            </div>
+            <div className="mt-5">
+              <p className="mb-2 text-base font-semibold">{tr("Verbindungen")}</p>
+              <ProviderPanel />
             </div>
             </ProfSection>
             <p className="flex flex-wrap items-start gap-2 text-sm text-foreground/85"><Gauge className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1">{tr("Kineo ist kein Medizinprodukt und stellt keine Diagnosen. Kurze Bewegungspausen ergänzen andere Bewegung im Alltag, ersetzen sie aber nicht.")}</span><Button variant="link" size="sm" className="h-auto p-0" onClick={() => setLegalOpen(true)}>{tr("Rechtliches")}</Button></p>

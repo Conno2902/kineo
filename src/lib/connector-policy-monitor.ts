@@ -4,8 +4,20 @@
 // reports the status of every request it sends, so watching it here catches a
 // block from any connector without the app's code taking part. Started from
 // main.tsx; the banner reads the state through useConnectorPolicyBlock().
+//
+// Kineo: the telemetry SDK belongs to the Microsoft host and is imported
+// dynamically, only in the company edition. A static import would pull
+// @microsoft/managed-apps into the standalone web build, where no host exists.
 import { useSyncExternalStore } from "react";
-import { initializeLogger, type Metric } from "@microsoft/managed-apps/telemetry";
+import { IS_WEB } from "@/lib/platform";
+
+/** Ausschnitt des Telemetrie-Modells, das dieser Wächter liest.
+ *  Bewusst strukturell (nicht der SDK-Typ), damit dieses Modul ohne
+ *  @microsoft/managed-apps übersetzt – und trotzdem zum SDK-Union passt. */
+export interface MetricLike {
+  type: string;
+  data?: { statusCode?: number; url?: string };
+}
 
 // API Hub answers a DLP/ACP connector-policy block with this status. Defined
 // here so this locked module imports nothing the app builder may edit.
@@ -35,9 +47,9 @@ export function connectorApiName(url: string): string | undefined {
   return match ? match[1].toLowerCase() : undefined;
 }
 
-export function observeConnectorMetric(metric: Metric): void {
+export function observeConnectorMetric(metric: MetricLike): void {
   if (metric.type !== "networkRequest") return;
-  if (metric.data.statusCode !== CONNECTOR_POLICY_STATUS) return;
+  if (metric.data?.statusCode !== CONNECTOR_POLICY_STATUS) return;
   const name = connectorApiName(metric.data.url ?? "");
   if (state.blocked && (name ? state.connectors.includes(name) : state.unnamed)) return;
   if (!state.blocked) console.error(CONNECTOR_POLICY_LOG);
@@ -51,16 +63,19 @@ export function observeConnectorMetric(metric: Metric): void {
 
 let started = false;
 
-export function startConnectorPolicyMonitor(
-  initialize: typeof initializeLogger = initializeLogger,
-): void {
+export function startConnectorPolicyMonitor(): void {
   if (started) return;
   started = true;
-  try {
-    initialize({ logMetric: observeConnectorMetric });
-  } catch {
-    // No host channel (unit tests, a bare browser): nothing to watch.
-  }
+  // Web-Ausgabe: es gibt keinen Host und keine Connectoren – nichts zu beobachten.
+  if (IS_WEB) return;
+  void (async () => {
+    try {
+      const { initializeLogger } = await import("@microsoft/managed-apps/telemetry");
+      initializeLogger({ logMetric: (m) => observeConnectorMetric(m as unknown as MetricLike) });
+    } catch {
+      // No host channel (unit tests, a bare browser): nothing to watch.
+    }
+  })();
 }
 
 function subscribe(listener: () => void): () => void {

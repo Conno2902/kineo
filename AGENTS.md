@@ -1,10 +1,67 @@
-# App scaffold — AGENTS.md
+# Kineo — AGENTS.md
 
-React 19 + TypeScript + Vite 7 app from the Aether App Builder template — offline sandbox. When unsure of an import path, prop, or return type, read `node_modules/` or a neighbor in `src/` rather than reciting from memory (shadcn / Radix / TanStack / Tailwind APIs shift across versions).
+Kineo ist eine React 19 + TypeScript + Vite 7 App: kurze Bewegungspausen für den Arbeitstag und
+Workouts fürs Studio. Sie wird **eigenständig gehostet** (Azure Static Web Apps) und parallel als
+Firmen-Ausgabe für den Microsoft-Player gepflegt. Kein Backend: alle Daten bleiben auf dem Gerät,
+optionaler Geräte-Sync über das eigene Microsoft-Konto der nutzenden Person.
 
-## Dependencies
+Lies dieses Dokument, bevor du etwas änderst. Es beschreibt die zwei Ausgaben, die Prüfpflicht und
+die Dateien, die du nicht anfassen darfst.
 
-Pre-installed in a read-only `node_modules/` — compose the pre-built shadcn `@/components/ui/*` (merge a primitive onto your own element with `asChild`), don't reimplement. Version-specific facts you won't reliably guess:
+## Zwei Ausgaben aus einem Code
+
+| | Web-Ausgabe | Firmen-Ausgabe |
+|---|---|---|
+| Bauen | `npm run build:web` | `npm run build` |
+| Plattform | eigenes Hosting | Microsoft-Player / Power Platform |
+| M365 | keine | Outlook, Teams, OneDrive, Profil |
+| Erkennung | `VITE_KINEO_PLATFORM=web` (`.env.web`) | Hostname / Build-Basis |
+
+Die Weiche ist **`src/lib/platform.ts`** (`IS_WEB`, `IS_FIRMA`, `PLATFORM`). Regeln:
+
+- Alles Microsoft-Spezifische hinter `IS_WEB`/`IS_FIRMA` prüfen und **nur per dynamic import** laden.
+  `generated/` und `@microsoft/managed-apps` dürfen **nie** statisch importiert werden: der
+  Managed-Apps-Client initialisiert beim Modul-Laden und braucht einen Host. Vorbild: `src/lib/m365.ts`.
+- Ein Web-Build darf nie in den Firmen-Modus kippen – `VITE_KINEO_PLATFORM=web` gewinnt gegen
+  `?plattform=` und gegen eine gemerkte Wahl. Das ist Absicht.
+- Neue Oberflächen und Inhalte gelten für beide Ausgaben. Prüfen mit `?plattform=web` bzw.
+  `?plattform=firma` in der Firmen-Ausgabe.
+- Firmen-URLs (`play.managedapps.cloud.microsoft/...`) gehören nicht in die Web-Ausgabe – siehe
+  `src/lib/brand.ts`.
+- Offline-Betrieb läuft über `public/sw.js` (Benachrichtigungen + Cache). `tools/postbuild-web.ts`
+  setzt beim Web-Build `BUILD`, `SHELL` und `MEDIA` in `dist/sw.js`. Regeln: Navigation immer
+  zuerst ins Netz, cache-first nur für gehashte `/assets/*` und Icons, `kineo-web.json` und
+  `sw.js` nie cachen, alter Cache wird beim Aktivieren gelöscht. `qa/reminder-check.ts` prüft das.
+  Die Übungsbilder lädt die Seite per `cacheMediaForOffline()` nach (nicht im Datensparmodus).
+
+## Prüfpflicht vor jedem Commit
+
+```bash
+npm run check      # Typecheck + Lint + Web-Build
+npm run qa         # Fachprüfungen (Generator, Sicherheit, Sync, Ausgaben, Schema, Hosting …)
+```
+
+`node_modules/` ist **nicht** vorinstalliert. Einmalig `npm install`.
+
+Die QA-Skripte in `qa/` prüfen Fachlogik. Sie laufen mit
+`node --experimental-strip-types qa/<name>.ts`; `npm run qa` führt alle aus. Sie sind kein Ersatz
+für `npm run check`.
+
+### Datenschema ändern
+
+Ein gespeicherter Stand trägt `schema` (`src/lib/schema.ts`). Ändert sich das Format eines Felds:
+
+1. `SCHEMA` um eins erhöhen.
+2. Einen Schritt in `MIGRATIONS` für die alte Fassung ergänzen (rein, idempotent).
+3. `qa/schema-check.ts` um den Fall erweitern.
+
+Ohne Schritt bleibt ein alter Stand auf seiner Fassung – es geht nichts verloren, neue Felder
+fehlen aber. Ein Stand aus einer **neueren** Fassung wird nie zurückgeschrieben.
+
+## Abhängigkeiten
+
+Version-specific facts you won't reliably guess — read `node_modules/` when unsure (shadcn / Radix /
+TanStack / Tailwind APIs shift across versions):
 
 - **react-router-dom** 7 — routes live in `src/routes.tsx` (see Structure).
 - **zustand** 5 — one store in `src/lib/store.ts` (`useAppStore`, narrow selector).
@@ -22,7 +79,10 @@ Pre-installed in a read-only `node_modules/` — compose the pre-built shadcn `@
 - **react-webcam** — only through `@/components/camera-capture` (see Capability controls).
 - **@zxing/library** 0.23 — only through `@/components/barcode-scanner` (see Capability controls).
 - **three** 0.186.1 (exact pin) — to show a model file only through `@/components/model-viewer` (see Capability controls); never import a `three/*` subpath such as a loader (ESLint blocks it). Core `three` (`import * as THREE from "three"`) is allowed for procedural 3D scenes and games the viewer cannot do; see "3D scenes and games" below.
-- **@microsoft/managed-apps** — live M365 connector runtime. `generated/` (app root, sibling of `src/`; read-only — do not edit) holds the typed client and exists only in an app that carries a data-source binding; the runtime's typed `appbuilder-DataSourceAdd` tool is the only thing that adds a binding and generates it, `appbuilder-DataSourceRefresh` regenerates it for a binding the app carries, and `appbuilder-DataSourceRemove` deletes it (a connector's actions, or one table of any tabular connector — SharePoint list, SQL table, Dataverse table; only a SQL stored procedure as a data source is not offered). Spatial requests fail closed when no binding is available; for other sources, an app without one builds on realistic sample data. Never add sample/demo/mock/test-data provenance copy or UI treatment to the app; disclose each affected dataset or entity only in authoring chat. The one exception is `<ModelViewer>`'s built-in "Sample model" badge (see Capability controls), which marks a placeholder model the user replaces with their own file.
+- **@microsoft/managed-apps** — live M365 connector runtime, **Firmen-Ausgabe only**. `generated/`
+  (app root, sibling of `src/`) holds the typed client and is generated by the Microsoft runtime —
+  never edit it, never import it statically (see "Zwei Ausgaben"). Spatial/Spatial Services play no
+  role in this app.
 - **tailwindcss** 4 — config-less; palette = CSS vars in `src/index.css` (see Theming).
 
 ## Structure
@@ -33,59 +93,54 @@ src/
 ├── main.tsx             Entry. LOCKED — don't edit.
 ├── routes.tsx           SINGLE source of truth for routes (+ nav label/icon). Add a page = ONE entry here.
 ├── index.css            Tailwind import + design tokens (oklch CSS vars). Theme here on build or restyle (see Theming).
-├── components/
+├── components/          App components. `ui/` = shadcn (new-york, Radix) — pre-installed, don't reimplement.
 │   ├── app-shell.tsx        Minimal shell (owns the only min-h-screen, mounts <Toaster/>). Ships NO nav — add one per the app.
-│   ├── barcode-scanner.tsx  <BarcodeScanner onScan={…}/> — live QR/barcode scan + photo-upload fallback (see Capability controls).
-│   ├── camera-capture.tsx   <CameraCapture onCapture={…}/> — live viewfinder + file-picker fallback (see Capability controls).
-│   ├── model-viewer.tsx     <ModelViewer source={…}/> — glTF/GLB/OBJ/STL 3D viewer (see Capability controls). LOCKED.
-│   ├── error-boundary.tsx   App-level boundary (wired in App.tsx). Emits a fixed, detail-free crash signal to the host on render errors — LOCKED.
-│   ├── connector-policy-banner.tsx App-wide one-line "blocked by your organization's policy" banner at the bottom of the page; "See more" names the blocked connectors (mounted in main.tsx). LOCKED.
-│   ├── confirm-dialog.tsx   <ConfirmDialogProvider> backing useConfirm().
-│   ├── states.tsx           <EmptyState> / <ErrorState> / <LoadingState>.
-│   ├── page-section.tsx     <PageSection> — heading + description + action + spacing.
-│   ├── spatial-map.tsx      Protected Spatial Services map renderer — LOCKED, don't edit.
-│   ├── internal/
-│   │   └── spatial-tile-layer.ts Protected Spatial tile scheduler — LOCKED, don't edit.
-│   ├── pdf-export-button.tsx <PdfExportButton> — bounded PDF download + optional connector-neutral callback. LOCKED.
-│   ├── pdf-viewer.tsx       <PdfViewer loadPdf={…}/> — bounded read-only PDF viewer (pages + zoom). LOCKED.
-│   ├── pen-input.tsx        <PenInput> — bounded pen/drawing input; app code owns saving. LOCKED — don't edit.
-│   ├── shortcut-provider.tsx APP_SHORTCUTS, useAppShortcut, ShortcutScope, ModalShortcutBoundary. LOCKED — don't edit.
+│   ├── ...                  Fachliche Bausteine (Player, Studio, Assistent, Kalender, Profil …)
+│   ├── mannequin/           Prozedurale 3D-Figur (three.js, core only)
+│   ├── training/            Studio-Bereich
 │   └── ui/                  shadcn/ui (new-york, Radix). Pre-installed — don't reimplement.
-├── hooks/
-│   ├── use-confirm.ts       useConfirm() — async confirm(): Promise<boolean>. Use instead of window.confirm.
-│   └── use-mobile.ts        useIsMobile().
+├── hooks/               use-confirm, use-mobile, use-narrow
 ├── lib/
-│   ├── utils.ts             cn().
+│   ├── platform.ts          Die Weiche: IS_WEB / IS_FIRMA / PLATFORM / webRoot() / webConfig()
+│   ├── schema.ts           Datenschema-Versionierung: SCHEMA + MIGRATIONS (alt → neu, nie rückwärts)
+│   ├── access-scopes.ts     Gestufte Zugriffsrechte (basis/kalender/ordner) + Erklärtexte
+│   ├── storage-location.ts  Speicherort-Wahl (App-Ordner oder eigener Ordner), Pfad-Prüfung
+│   ├── graph-storage.ts     Graph-Sync-Datei mit eTag-Konfliktschutz, Ordner anlegen/auflisten
+│   ├── calendar-web.ts      Web-Ausgabe: Kalender über Graph (Zeitzone, schmale Felder)
+│   ├── hosting-readiness.ts Selbsttest „Bereit zum Hosten" (reine Regeln, testbar)
+│   ├── web-account.ts       Web-Ausgabe: OAuth-PKCE gegen Microsoft, Graph, Stufen
+│   ├── web-care.ts          Web-Ausgabe: Sicherung, dauerhafter Speicher, Installationshinweis
+│   ├── reminders.ts         Erinnerungen + Service-Worker-Anbindung (auch Offline-Nachladen)
+│   ├── m365.ts              Firmen-Ausgabe: Profil, Teams, Mail (generated/ nur per dynamic import)
+│   ├── onedrive-sync.ts     Geräte-Sync (beide Ausgaben, getrennte Wege)
+│   ├── outlook-calendar.ts  Firmen-Ausgabe: Kalender (nur Frei/Gebucht)
+│   ├── nudge.ts             Erinnerungen, Direktstart-Link, Teams-Hinweis
 │   ├── store.ts             zustand store (useAppStore) — first choice for global state.
-│   ├── query-client.ts      shared TanStack Query client.
-│   ├── pdf-export.ts        createPdfBlob() + PdfExportResult. LOCKED.
-│   ├── pdf-bytes.ts         decodePdfBytes() + MAX_PDF_BYTES — bounded PDF byte validation. LOCKED.
-│   ├── safe-url.ts          safeUrl() — allowlist URL schemes before rendering links from untrusted/connector data.
-│   ├── pen-input-value.ts   PenInputValue validation and PNG-to-Blob conversion. LOCKED — don't edit.
-│   ├── barcode-scan.ts      BARCODE_TYPES, detector/decoder loading, scan dedupe, toSafeHttpUrl(). Only file allowed to import @zxing/library.
-│   ├── model-load.ts        Model format detection, size/URL checks, three.js loading and stage setup. Only file allowed to import three subpaths (loaders). LOCKED.
-│   ├── spatial-tile-bytes.ts Protected binary tile validation and CSP-safe rendering — LOCKED, don't edit.
-│   ├── console-capture.ts   Infra — LOCKED, don't edit. Also exports reportPrivateRuntimeError (private diagnostics only).
-│   ├── connector-policy-monitor.ts Infra — LOCKED, don't edit. Watches the host's request metrics for a DLP/ACP block (HTTP 442) on any connector, reads the connector name from the request's `/apim/<connector>/` path, and raises the banner.
-│   ├── cowork-parent-transport.ts  Infra — LOCKED, don't edit. Fixed, detail-free crash signal to the Cowork host.
-│   ├── app-mounted-transport.ts    Infra — LOCKED, don't edit. Fixed-shape first-paint signal to the Cowork host.
-│   ├── app-view-transport.ts       Infra — LOCKED, don't edit. Bounded app-view snapshot to the Cowork host.
-│   ├── preview-camera-bridge.ts    Infra — LOCKED, don't edit. Dev-preview getUserMedia through the Cowork host's camera.
-│   ├── app-view-serializer.ts      Infra — LOCKED, don't edit. Accessible-name tree + route pattern; decides the app-view bound.
-│   └── app-view-signal.tsx         Infra — LOCKED, don't edit. When the app-view snapshot is taken (mounted by App.tsx).
+│   ├── ...                  Fachlogik (Generator, Training, Klang, Aussehen, i18n-Brücken …)
+│   └── <infra>              LOCKED: console-capture, cowork-parent-transport, app-mounted-transport,
+│                            app-view-transport, app-view-serializer, app-view-signal, preview-camera-bridge,
+│                            connector-policy-monitor, pdf-export, pdf-bytes, model-load, pen-input-value,
+│                            spatial-tile-bytes
 ├── pages/
-    ├── home.tsx             Home ("/") route. Rewrite in place; MUST keep `export function HomePage()` (routes.tsx imports it by name — renaming or `export default` only blanks the preview).
+    ├── home.tsx             Home ("/") route. MUST keep `export function HomePage()` (routes.tsx imports it by name).
     └── not-found.tsx        404.
 └── types/
     └── app-message.ts       Infra — LOCKED. Fixed parent-frame message contract.
 ```
 
-`@/` → `src/`. Single-screen app → rewrite `home.tsx` in place (don't add a page). Multi-page → add a page file (named export) + one `routes.tsx` entry (`{ path, element, label?, icon? }` — `label`/`icon` optional, set them only for nav targets); don't hand-edit `<Routes>` in `App.tsx`. `generated/` (connector client) sits at the app root, sibling of `src/`.
+`@/` → `src/`. Single-screen app → rewrite `home.tsx` in place (don't add a page). Multi-page → add a page file (named export) + one `routes.tsx` entry (`{ path, element, label?, icon? }`); don't hand-edit `<Routes>` in `App.tsx`. `generated/` (connector client) sits at the app root, sibling of `src/`, and is **Firmen-Ausgabe only**.
 
 ## Conventions
 
+- **Zwei Ausgaben** — jede neue Datei, die Microsoft-Daten nutzt, prüft `IS_FIRMA`/`IS_WEB` und lädt
+  `generated/` ausschließlich per `await import("../../generated")`. Siehe `src/lib/m365.ts`.
+- **Zugriffsstufen** — neue Graph-Bereiche nicht einfach anfordern: eine Stufe in
+  `src/lib/access-scopes.ts` ergänzen (Scopes + Zweck + Recht in Klartext) und die Ansicht fragt sie
+  bei Bedarf über `requestTier()` an. Ein Sammelrecht für alles ist unzulässig.
+- **Sync schreiben** — niemals `PUT` ohne `If-Match`. `pushDoc` liefert `conflict`; der Aufrufer
+  liest dann neu und führt zusammen. Ein blindes Überschreiben kostet Nutzer ihren Verlauf.
 - **Scaffold markers** — when you rewrite `src/pages/home.tsx`, delete the `/* APP_STUB_HOME_TSX_START */` / `/* APP_STUB_HOME_TSX_END */` comments. They mark the page as never rewritten, so leaving them on a working page reports that app as blank.
-- Edit config or pre-baked infrastructure: `vite.config.ts`, `vite-dev-reload.ts`, `tsconfig*.json`, `package.json`, `bun.lock`, `package-lock.json`, `components.json`, `eslint.config.js`, `index.html`, `src/components/spatial-map.tsx`, `src/components/internal/spatial-tile-layer.ts`, `src/lib/spatial-tile-bytes.ts`, `src/components/pdf-export-button.tsx`, `src/lib/pdf-export.ts`, `src/components/pdf-viewer.tsx`, `src/lib/pdf-bytes.ts`, `src/components/model-viewer.tsx`, `src/lib/model-load.ts` — template-owned protected scaffold files; do not edit them.
+- Edit config or pre-baked infrastructure: `vite.config.ts`, `vite-dev-reload.ts`, `tsconfig*.json`, `components.json`, `eslint.config.js`, `index.html`, `src/components/spatial-map.tsx`, `src/components/internal/spatial-tile-layer.ts`, `src/lib/spatial-tile-bytes.ts`, `src/components/pdf-export-button.tsx`, `src/lib/pdf-export.ts`, `src/components/pdf-viewer.tsx`, `src/lib/pdf-bytes.ts`, `src/components/model-viewer.tsx`, `src/lib/model-load.ts` — template-owned protected scaffold files; do not edit them. (`package.json` darf angepasst werden: Scripts und Abhängigkeiten gehören zum Projekt.)
 - **State** — `useState` local; **zustand** (`useAppStore`, narrow selector) for shared; **TanStack Query** owns server/connector data (don't mirror it into the store). Never raw Context for mutable shared state.
 - **Forms** — native `<form>` + `FormData`, or controlled `useState`. No form libraries (no react-hook-form, no Zod).
 - **Confirmations** — `useConfirm()` (`@/hooks/use-confirm`), NOT `window.confirm/alert/prompt` (suppressed in the sandboxed iframe).

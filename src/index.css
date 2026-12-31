@@ -351,6 +351,8 @@ body {
   --mv-grid-line: rgb(255 255 255 / 0.035);
   --mv-warn: #f2a23a;
   --mv-warn-text: #f2a23a;
+  --mv-buero-ink: oklch(0.78 0.13 var(--b-h));
+  --mv-studio-ink: oklch(0.79 calc(var(--st-c) * 0.8) var(--st-h));
 }
 
 /* ───────── Kineo – futuristische Effekte ───────── */
@@ -679,7 +681,8 @@ p { text-wrap: pretty; }
 .mv-player-rest::before { opacity: 1; background: radial-gradient(120% 70% at 50% 30%, oklch(.62 .12 230 / .28), transparent 70%); }
 @keyframes mv-work-glow { to { filter: brightness(1.25); } }
 .mv-player-in { animation: mv-player-in .38s cubic-bezier(.2,.8,.2,1) both; }
-@keyframes mv-player-in { from { opacity: 0; transform: translateX(18px); } }
+/* Nur senkrecht einblenden: ein seitlicher Versatz schob den Inhalt am Handy aus dem Bild. */
+@keyframes mv-player-in { from { opacity: 0; transform: translateY(10px); } }
 .mv-sub-in { animation: mv-player-in .3s cubic-bezier(.2,.8,.2,1) both; }
 .mv-sheet-in { animation: mv-sheet-in .34s cubic-bezier(.2,.9,.2,1) both; }
 @keyframes mv-sheet-in { from { transform: translateY(24px); opacity: 0; } }
@@ -869,11 +872,22 @@ html.mv-reduce .mv-confetti { display: none; }
   /* Büro-Farbton (aus der gewählten Büro-Farbe) – färbt Büro-Kennzeichen überall, auch im Profil */
   --b-h: 65;
   --mv-buero: oklch(0.7 0.14 var(--b-h));
+  /* Tinte zur Büro-Farbe: gleicher Farbton, so dunkel, dass Schrift darauf 4,5:1 erreicht */
+  --mv-buero-ink: oklch(0.46 0.11 var(--b-h));
+  /* Fläche für weiße Schrift in derselben Farbe (Kontrast > 7:1) */
+  --mv-buero-deep: oklch(0.42 0.12 var(--b-h));
   /* Studio-Farbwelt: Farbton (h), Nebenfarben (h2, h3), Sättigung (c), Helligkeit (l) – per Aussehen › Studio änderbar */
   --st-h: 42; --st-h2: 75; --st-h3: 25; --st-c: .19; --st-l: .72;
   --st-primary: oklch(var(--st-l) var(--st-c) var(--st-h));
   --st-glow: oklch(.74 .17 var(--st-h));
   --mv-studio: oklch(0.69 var(--st-c) var(--st-h));
+  --mv-studio-ink: oklch(0.46 calc(var(--st-c) * 0.6) var(--st-h));
+  --mv-studio-deep: oklch(0.42 calc(var(--st-c) * 0.8) var(--st-h));
+}
+/* Im dunklen Design müssen die Tinten hell sein – sonst Schrift auf dunkler Fläche unlesbar */
+html.dark {
+  --mv-buero-ink: oklch(0.78 0.13 var(--b-h));
+  --mv-studio-ink: oklch(0.79 calc(var(--st-c) * 0.8) var(--st-h));
 }
 /* Studio: eigenes, dunkles Design – unabhängig vom gewählten Stil im Büro, Farbe frei wählbar */
 :root.mv-studio.mv-studio {
@@ -928,8 +942,8 @@ html.dark .mv-world-buero::after { opacity: .35; }
 .mv-shared-band { position: fixed; z-index: 40; left: 0; right: 0; top: 0; height: 3px; pointer-events: none; background: linear-gradient(90deg, var(--mv-buero), color-mix(in oklch, var(--mv-buero) 50%, var(--mv-studio)) 50%, var(--mv-studio)); box-shadow: 0 0 16px color-mix(in oklch, var(--mv-studio) 40%, transparent); }
 .mv-dual-ring { background: conic-gradient(from 200deg, var(--mv-buero) 0 50%, var(--mv-studio) 50% 100%); padding: 2px; border-radius: 0.85rem; }
 .mv-dual-ring > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 0.75rem; background: var(--background); }
-.mv-scope-buero { color: var(--mv-buero); border-color: color-mix(in oklch, var(--mv-buero) 45%, transparent); background: color-mix(in oklch, var(--mv-buero) 12%, transparent); }
-.mv-scope-studio { color: var(--mv-studio); border-color: color-mix(in oklch, var(--mv-studio) 45%, transparent); background: color-mix(in oklch, var(--mv-studio) 12%, transparent); }
+.mv-scope-buero { color: var(--mv-buero-ink); border-color: color-mix(in oklch, var(--mv-buero) 45%, transparent); background: color-mix(in oklch, var(--mv-buero) 12%, transparent); }
+.mv-scope-studio { color: var(--mv-studio-ink); border-color: color-mix(in oklch, var(--mv-studio) 45%, transparent); background: color-mix(in oklch, var(--mv-studio) 12%, transparent); }
 .mv-scope-both { border-color: transparent; background: linear-gradient(var(--background), var(--background)) padding-box, linear-gradient(90deg, var(--mv-buero), var(--mv-studio)) border-box; }
 .mv-mode-buero { background: linear-gradient(135deg, oklch(0.76 0.14 var(--b-h)), oklch(0.6 0.16 calc(var(--b-h) + 14))); color: oklch(.2 .06 var(--b-h)); box-shadow: 0 6px 18px -8px var(--mv-buero); }
 .mv-mode-studio { background: linear-gradient(135deg, oklch(.78 .16 var(--st-h2)), oklch(.62 .21 var(--st-h3))); color: oklch(.18 .06 var(--st-h3)); box-shadow: 0 6px 20px -6px oklch(.62 .21 var(--st-h3) / .8); }
@@ -1967,3 +1981,14 @@ html.mv-reduce .mv-cta .mv-shine { animation: none !important; }
 :root .mv-cta.mv-cta.bg-foreground { background: var(--foreground); color: var(--background); box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 10px 26px -12px rgb(0 0 0 / .6); }
 /* Geschichten (dunkle Folien): heller Knopf bleibt hell */
 :root .mv-cta.mv-cta.bg-white { background: linear-gradient(180deg, #fff, oklch(0.95 0.005 260)); box-shadow: inset 0 1px 0 #fff, 0 10px 26px -12px rgb(0 0 0 / .6); }
+
+/* Zugänglichkeit (29.12.2026): mehr Kontrast und weniger Transparenz respektieren */
+@media (prefers-contrast: more) {
+  :root { --line: color-mix(in oklch, var(--foreground) 45%, transparent); }
+  .bg-glass { border-color: color-mix(in oklch, var(--foreground) 40%, transparent); }
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .bg-glass, [data-bm] .mv-glow-card { background-color: var(--background); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mv-mainnav { background: var(--background); backdrop-filter: none; }
+}

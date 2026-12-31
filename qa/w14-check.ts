@@ -23,7 +23,7 @@ const fails: string[] = [];
 const check = (c: boolean, m: string) => { if (c) ok++; else fails.push(m); };
 const H = 3600_000, D = 24 * H;
 
-check(/^Welle 1[4-9]/.test(APP_STAND), `App-Stand ab Welle 14 (ist ${APP_STAND})`);
+check(/^\d+\.\d+\.\d+/.test(APP_STAND), `App-Stand ohne Versionsnummer (ist ${APP_STAND})`);
 
 /* 1) Tagesform → Erholungs-Ampel */
 const now = Date.parse("2026-11-25T10:00:00");

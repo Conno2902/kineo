@@ -6,6 +6,7 @@ import { EXERCISES, type Tag } from "../src/data/movelet";
 import { gById } from "../src/data/gym";
 import { GYM_DEFAULT } from "../src/lib/gym-store";
 import { setLang } from "../src/i18n";
+import { loadUiEn } from "../src/i18n/ui-en-lazy";
 import { UI_EN } from "../src/i18n/ui-en";
 
 let errors = 0, checks = 0;
@@ -117,6 +118,7 @@ const CASES: Case[] = [
 
 for (const c of CASES) {
   setLang(c.en ? "en" : "de");
+  if (c.en) await loadUiEn();
   const seeds = c.intent === "plan" ? [1, 7, 42, 123, 9999] : [7];
   for (const seed of seeds) {
     const ctx = c.data ? dataCtx() : baseCtx(seed);

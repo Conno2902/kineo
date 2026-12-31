@@ -11,7 +11,7 @@ import { AppViewSignal } from "@/lib/app-view-signal";
 import { isPreviewMount } from "@/lib/app-view-serializer";
 import { AppShortcutProvider } from "@/components/shortcut-provider";
 
-// Derive the router basename. The app is served under two kinds of mount:
+// Derive the router basename. The app is served under three kinds of mount:
 //
 //   DEV (runtime preview proxy):
 //     URL  = /v1/preview/{token}/dev/...  or  /v1/dev/{sid}/{aid}/...
@@ -26,12 +26,20 @@ import { AppShortcutProvider } from "@/components/shortcut-provider";
 //     NOTE: the MAAF ``appPlayUri`` served-path shape is UNVERIFIED — the
 //     first-path-segment fallback assumes a single-segment mount.
 //
-// Rule: trust ``BASE_URL`` ONLY when the runtime pathname actually starts
-// with it. Anything else (an unusable build base, empty, malformed) falls
-// through to runtime derivation. This avoids ad-hoc substring blacklists ever
-// drifting out of date against Vite normalization changes.
+//   STANDALONE (own hosting, e.g. Azure Static Web Apps):
+//     The web build sets an ABSOLUTE base (``/`` at a domain root, ``/kineo/``
+//     in a subfolder) via ``VITE_KINEO_BASE``. An absolute base is authoritative
+//     for the whole deployment, so it is used directly — otherwise a deep link
+//     like ``/fortschritt`` would be parsed as the basename and render nothing.
+//
+// Rule: an absolute build base wins outright. A relative one (``./``) is
+// trusted only when the runtime pathname actually starts with it; anything
+// else falls through to runtime derivation.
 function getRouterBasename(): string {
-  const buildBase = import.meta.env.BASE_URL.replace(/\/$/, "");
+  const rawBase = import.meta.env.BASE_URL ?? "/";
+  const buildBase = rawBase.replace(/\/$/, "");
+  // Absolute base (a subfolder deployment or the root): authoritative.
+  if (rawBase.startsWith("/")) return buildBase || "/";
   if (
     buildBase &&
     buildBase.startsWith("/") &&

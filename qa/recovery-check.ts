@@ -3,6 +3,7 @@
 const { recoveryOf, recoverySentence, focusConflict, areaPhrase, levelOf } = await import("../src/lib/recovery");
 const { suggestFocus } = await import("../src/lib/gym-gen");
 const { setLang } = await import("../src/i18n");
+const { loadUiEn } = await import("../src/i18n/ui-en-lazy");
 type S = Parameters<typeof recoveryOf>[0][number];
 
 let err = 0, n = 0;
@@ -87,6 +88,7 @@ for (let k = 0; k < 2000; k++) {
 
 // 11) Englisch
 setLang("en");
+await loadUiEn();
 const en = recoverySentence(recoveryOf([sess(30, LEGS)], NOW));
 ok(/Legs/.test(en) && !/erhol|frisch/.test(en), `EN-Satz: ${en}`);
 ok(areaPhrase("brust", "muede") === "Chest recovering", `EN Phrase: ${areaPhrase("brust", "muede")}`);

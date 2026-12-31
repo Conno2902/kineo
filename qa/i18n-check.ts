@@ -13,6 +13,7 @@ import { GYM } from "../src/data/gym";
 import { SUGGEST_BUERO, SUGGEST_STUDIO } from "../src/lib/assistant-suggest";
 import { FB_CATEGORIES, FB_STATUS_LABEL } from "../src/lib/feedback";
 import { W_AXIS_LABEL } from "../src/lib/week-review";
+import { evaluateHosting } from "../src/lib/hosting-readiness";
 const files = ["src/pages/home.tsx", "src/components/training/workout-builder.tsx", "src/components/training/abs-options.tsx", "src/lib/gym-games.ts", "src/components/mannequin/mannequin-3d.tsx", "src/components/app-shell.tsx", "src/components/calendar-planner.tsx", "src/components/effects.tsx", "src/components/command-palette.tsx", "src/components/routine-builder.tsx", "src/components/onboarding-tour.tsx", "src/components/week-story.tsx", "src/components/training/training-tab.tsx", "src/lib/gym-gen.ts", "src/components/training/exercise-visual.tsx", "src/components/training/gym-extras.tsx", "src/components/day-rings.tsx", "src/components/spotlight-tour.tsx", "src/components/training/plan-panels.tsx", "src/lib/gym-plan.ts", "src/components/training/gym-scheduler.tsx", "src/components/training/training-status.tsx", "src/components/week-story.tsx", "src/components/appearance-settings.tsx", "src/lib/appearance.ts", "src/components/splash.tsx", "src/components/training/training-shared.ts", "src/components/training/focus-player.tsx", "src/components/training/studio-profile.tsx", "src/components/training/sixpack-panel.tsx", "src/components/training/analysis-panel.tsx", "src/lib/gym-analysis.ts", "src/components/training/assessment.tsx", "src/lib/gym-tests.ts", "src/lib/gym-coach.ts", "src/components/training/coach-panel.tsx", "src/components/training/studio-settings.tsx", "src/components/training/abs-options.tsx", "src/components/hscroll.tsx", "src/components/week-board.tsx", "src/components/audio-toggles.tsx", "src/lib/gym-why.ts", "src/components/training/deck-wizard.tsx", "src/components/training/bench-picker.tsx", "src/components/training/task-player.tsx", "src/components/training/games-hub.tsx", "src/components/training/equipment-sheet.tsx", "src/components/training/game-setup.tsx", "src/components/training/game-visuals.tsx", "src/components/training/game-wizard.tsx", "src/components/training/deathby.tsx", "src/components/training/play-card.tsx", "src/lib/gym-deck.ts", "src/lib/gym-play.ts", "src/components/training/rpe-scale.tsx", "src/components/confirm-dialog.tsx", "src/lib/gym-bench.ts", "src/components/splash.tsx", "src/components/training/music-voice-settings.tsx", "src/components/speech-caption.tsx", "src/components/training/voice-settings.tsx"];
 files.push("src/lib/assistant.ts", "src/components/assistant-panel.tsx", "src/components/web-edition.tsx", "src/components/sound-settings.tsx", "src/lib/assistant-brain.ts", "src/lib/assistant-kb.ts");
 files.push("src/components/year-landscape.tsx", "src/lib/year-days.ts");
@@ -28,6 +29,16 @@ files.push("src/components/training/set-pacer.tsx", "src/lib/feedback.ts");
 /* Welle 14: Tagesform im Studio, Woche gegen Vorwoche, Tag planen, Lieblingsübungen */
 files.push("src/components/training/felt-detail.tsx", "src/components/week-compare.tsx", "src/components/day-plan-sheet.tsx", "src/lib/week-review.ts");
 files.push("src/components/checkin.tsx", "src/components/knowledge-quiz.tsx", "src/components/program-story.tsx", "src/components/kineo-core.tsx", "src/lib/assistant-suggest.ts", "src/data/gym-effects.ts");
+/* Welle 15b: Hosting, Teilen, Selbsttest */
+files.push("src/components/hosting-readiness.tsx");
+/* Beta-/Release-Bausteine: Neuerungen, Beta-Abzeichen, eigener Name */
+files.push("src/components/release-notes.tsx", "src/components/person-profile.tsx");
+files.push("src/components/licence-panel.tsx", "src/components/pro-gate.tsx");
+files.push("src/components/balance-panel.tsx");
+files.push("src/components/provider-panel.tsx");
+files.push("src/components/profile-panel.tsx");
+files.push("src/components/training/neural-voice-panel.tsx");
+files.push("src/lib/coach-style.ts");
 const keys = new Set<string>();
 for (const f of files) {
   const s = readFileSync(f, "utf8");
@@ -66,6 +77,22 @@ for (const s of [...SUGGEST_BUERO, ...SUGGEST_STUDIO]) keys.add(s);
 /* Welle 12: Feedback-Kategorien, Details und Status */
 for (const c of FB_CATEGORIES) { keys.add(c.de); for (const d of c.details) keys.add(d); }
 for (const v of Object.values(FB_STATUS_LABEL)) keys.add(v);
+/* Welle 15b: Selbsttest „Bereit zum Hosten“ – Texte kommen aus dem Modul selbst,
+   damit die Prüfung genau das abdeckt, was die App anzeigt. */
+{
+  const env = {
+    hostname: "localhost", pathname: "/", protocol: "http:",
+    baseUrl: "./", persisted: null, configReachable: false, config: {},
+  };
+  const good = { ...env, hostname: "kineo.example.org", protocol: "https:", persisted: true, configReachable: true, config: { clientId: "a", authority: "common", publisher: { name: "A", address: "B", email: "c@d" } } };
+  for (const e of [env, good]) {
+    for (const c of evaluateHosting(e as never)) {
+      keys.add(c.label);
+      keys.add(c.detail);
+      if (c.fix) keys.add(c.fix);
+    }
+  }
+}
 const missing = [...keys].filter((k) => !(k in UI_EN));
 const exMissing = EXERCISES.filter((e) => !EX_EN[e.id]).map((e) => e.id);
 const stepsMismatch = EXERCISES.filter((e) => EX_EN[e.id] && EX_EN[e.id].steps.length !== e.steps.length).map((e) => e.id);

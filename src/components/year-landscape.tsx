@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
 import { getLang, t, tn } from "@/i18n";
-import { UI_EN } from "@/i18n/ui-en";
+import { uiEnReady, uiEnTable } from "@/i18n/ui-en-lazy";
 import { calmFx } from "@/lib/device";
 import { prefersReduced } from "@/lib/motion";
 import { useIsDark } from "@/lib/theme";
@@ -607,7 +607,7 @@ type Pt = [number, number];
 function drawStory(ctx: CanvasRenderingContext2D, grid: YearGrid, st: YearStats, opts: { name?: string; lang: Lang }) {
   const lang = opts.lang;
   const tr = (de: string, vars?: Record<string, string | number>) => {
-    let s = lang === "en" ? UI_EN[de] ?? de : de;
+    let s = lang === "en" && uiEnReady() ? uiEnTable()[de] ?? de : de;
     if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
     return s;
   };

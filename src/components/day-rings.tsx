@@ -31,7 +31,7 @@ export function DayRings({ rings, size = 132 }: { rings: Ring[]; size?: number }
         {rings.map((r) => (
           <li key={r.key}>
             <button type="button" aria-pressed={sel === r.key} onClick={() => setSel(sel === r.key ? null : r.key)}
-              className={cn("flex min-h-7 w-full items-center gap-2 rounded-lg px-1.5 py-0.5 text-left text-xs", sel === r.key && "bg-sunken")}>
+              className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-1.5 py-0.5 text-left text-xs", sel === r.key && "bg-sunken")}>
               <span className="size-2.5 shrink-0 rounded-full" style={{ background: r.color }} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{r.label}</span>
               <span className="shrink-0 font-semibold tabular-nums">{r.value}<span className="font-normal text-foreground/65">/{r.goal}{r.unit ? ` ${r.unit}` : ""}</span></span>

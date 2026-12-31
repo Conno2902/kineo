@@ -1,0 +1,26 @@
+# Sicherheitsregeln für Netlify.
+#
+# Wird NUR von Netlify gelesen. Der Firmen-Build (Microsoft-Player) ignoriert die Datei,
+# weil dort niemand `_headers` auswertet. Für die Web-Ausgabe kopiert
+# `tools/postbuild-web.ts` die verbindliche Fassung aus `web-hosting/_headers` nach `dist/`;
+# diese Datei hier ist die gleichlautende Absicherung für ein direktes Netlify-Deploy.
+#
+# Azure Static Web Apps nutzt stattdessen `staticwebapp.config.json` (aus public/, ohne
+# frame-ancestors, damit der Firmen-Build einbettbar bleibt) bzw. die strenge Fassung
+# aus web-hosting/ im Web-Paket.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: blob: data:; worker-src 'self' blob:; frame-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: geolocation=(), microphone=(self), camera=(self), payment=(), usb=()
+
+/kineo-web.json
+  Cache-Control: no-store
+
+/index.html
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

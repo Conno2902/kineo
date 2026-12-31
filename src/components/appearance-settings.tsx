@@ -90,7 +90,7 @@ export function AppearanceSettings({ value, onChange, onPreviewSplash, world: in
         <div className="pt-2">
           <Segmented label={t("3D-Figur")} value={figLook} onChange={(v: FigLook) => setFigLook(v)}
             options={[{ value: "premium", label: t("Premium (ohne Gesicht)") }, { value: "klassisch", label: t("Klassisch") }]} />
-          <p className="mt-1 text-xs text-foreground/70">{t("Gilt für die 3D-Bewegungsbilder und Standbilder, solange kein Foto da ist.")}</p>
+          <p className="mt-1 text-xs text-foreground/70">{t("Gilt für die 3D-Bewegung im Player.")}</p>
         </div>
         <div className="flex items-start justify-between gap-3 pt-2">
           <div><Label htmlFor="look-splash-snd">{t("Klang beim Begrüßungsbildschirm")}</Label><p className="text-xs text-foreground/75">{t("Kurzes Kineo-Motiv beim Start. Alle weiteren Klänge: Profil › Coach & Ansagen.")}</p></div>

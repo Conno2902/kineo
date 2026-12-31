@@ -2,7 +2,6 @@
 // • Direktstart-Link (?pause=3&fokus=nacken&diskret=1): aus Outlook-Termin, Teams-Hinweis oder Lesezeichen direkt in die laufende Pause.
 // • Teams-Hinweis: kurze Nachricht vom Workflows-Bot in deinen Teams-Chat – Teams zeigt sie als Benachrichtigung, auch wenn der Browser im Hintergrund ist.
 // • Einstellungen und „Später“ (Schlummern) lokal auf dem Gerät.
-import { MicrosoftTeamsService } from "../../generated";
 import { APP_URL } from "@/lib/brand";
 import { IS_WEB } from "@/lib/platform";
 
@@ -48,13 +47,24 @@ export function clearStartParams() {
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-/** Teams-Hinweis über den Workflows-Bot (erzeugt eine echte Teams-Benachrichtigung, anders als „Notizen an mich“). */
+/** Teams-Hinweis über den Workflows-Bot (erzeugt eine echte Teams-Benachrichtigung, anders als „Notizen an mich“).
+ *  Firmen-Ausgabe only: eine Nachricht „als du selbst“ zu senden bräuchte in der Web-Ausgabe Chat.ReadWrite –
+ *  ein Recht, das für eine Pausen-App nicht zu rechtfertigen ist. Ersatz dort: Kalender-Termin mit Erinnerung
+ *  (lib/outlook-calendar, addBreakToOutlook mit reminder) und der PWA-Hinweis. */
 export async function sendTeamsPing(to: string, title: string, text: string, link: { href: string; label: string }) {
   if (IS_WEB) throw new Error("web");
   const html = `<p><b>${esc(title)}</b><br>${esc(text)}</p><p><a href="${esc(link.href)}">▶ ${esc(link.label)}</a></p>`;
+  // Dynamischer Import: hält @microsoft/managed-apps aus dem Startpaket der Web-Ausgabe.
+  const { MicrosoftTeamsService } = await import("../../generated");
   const r = await MicrosoftTeamsService.PostMessageToConversation({ recipient: to, messageBody: html }, "Flow bot", "Chat with Flow bot");
   if (!r.success) { console.warn("teams ping failed"); throw new Error("teams"); }
 }
+
+/** Kann diese Ausgabe Teams-Nachrichten senden? Nur die Firmen-Ausgabe. */
+export const canPingTeams = !IS_WEB;
+
+/** Ersatz in der Web-Ausgabe: Erinnerung über den Kalender (1 Minute vorher, in der Outlook-App sichtbar). */
+export const reminderVia = IS_WEB ? "kalender" : "teams";
 
 /** Kurzes Vibrationsmuster (Android; iPhone-Browser unterstützen keine Vibration). */
 export const buzz = () => { try { navigator.vibrate?.([180, 90, 180, 90, 320]); } catch { /* nicht unterstützt */ } };

@@ -2,11 +2,12 @@
 // zentral als menschenlesbare Tabelle in der eigenen OneDrive (Apps/Kineo/Kineo-Feedback.csv; Web-Ausgabe: App-Ordner der OneDrive).
 // Der Status (neu · geplant · umgesetzt) wird in derselben Tabelle gepflegt – jede Verbesserungsrunde setzt ihn, die App liest ihn zurück.
 // Körperliche Beschwerden laufen bewusst NICHT hier hinein (Gesundheitsdaten bleiben auf dem Gerät, Sicherheitsablauf im Player).
-import { OneDriveforBusinessService } from "../../generated";
 import { IS_WEB } from "@/lib/platform";
 import { graph } from "@/lib/web-account";
+import { APP_VERSION, RELEASES, standLabel } from "@/lib/release";
 
-export const APP_STAND = "Welle 15 · Facelift · 26.11.2026";
+/** App-Stand für Rückmeldungen: Fassung aus release.ts, Datum aus dem jüngsten Protokolleintrag. */
+export const APP_STAND = standLabel(undefined, APP_VERSION, RELEASES[0]?.at ?? "");
 export const FB_KEY = "kineo:feedback";
 export const FB_EVENT = "kineo:feedback-changed";
 export const FB_OPEN_EVENT = "kineo:feedback-open";
@@ -158,23 +159,31 @@ export function decodeText(raw: unknown): string {
   return "";
 }
 const WEB_FILE = `/me/drive/special/approot:/${NAME}:`;
+/** Firmen-Ausgabe: OneDrive-for-Business-Client nachladen (siehe lib/m365.ts). */
+async function oneDrive() {
+  if (IS_WEB) throw new Error("web");
+  const { OneDriveforBusinessService } = await import("../../generated");
+  return OneDriveforBusinessService;
+}
 async function readRemote(): Promise<string | null> {
   if (IS_WEB) {
     try { return await graph<string>(`${WEB_FILE}/content`, { raw: true }); } catch (e) { if ((e as { status?: number }).status === 404) return null; throw e; }
   }
-  const meta = await OneDriveforBusinessService.GetFileMetadataByPath(`${FOLDER}/${NAME}`);
+  const svc = await oneDrive();
+  const meta = await svc.GetFileMetadataByPath(`${FOLDER}/${NAME}`);
   if (!meta.success) { const m = (meta.error as { message?: string } | undefined)?.message ?? ""; if (/404|not ?found|does not exist/i.test(m)) { localStorage.removeItem(ID_KEY); return null; } throw new Error("read-meta"); }
   if (!meta.data?.Id) return null;
   localStorage.setItem(ID_KEY, meta.data.Id);
-  const r = await OneDriveforBusinessService.GetFileContent(meta.data.Id, false);
+  const r = await svc.GetFileContent(meta.data.Id, false);
   if (!r.success) throw new Error("read");
   return decodeText(r.data);
 }
 async function writeRemote(body: string): Promise<void> {
   if (IS_WEB) { await graph(`${WEB_FILE}/content`, { method: "PUT", headers: { "Content-Type": "text/csv; charset=utf-8" }, body }); return; }
+  const svc = await oneDrive();
   const id = localStorage.getItem(ID_KEY);
-  if (id) { const u = await OneDriveforBusinessService.UpdateFile(id, body); if (u.success) return; localStorage.removeItem(ID_KEY); }
-  const c = await OneDriveforBusinessService.CreateFile(FOLDER, NAME, body);
+  if (id) { const u = await svc.UpdateFile(id, body); if (u.success) return; localStorage.removeItem(ID_KEY); }
+  const c = await svc.CreateFile(FOLDER, NAME, body);
   if (!c.success || !c.data?.Id) throw new Error("write");
   localStorage.setItem(ID_KEY, c.data.Id);
 }

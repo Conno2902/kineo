@@ -9,7 +9,9 @@ import { Segmented } from "@/components/movelet-ui";
 import { getRatePref, getVoicePref, listVoices, onVoicesReady, setRatePref, setVoicePref, speak, speechSupported, stopSpeaking, type VoiceOpt } from "@/lib/coach";
 import { coachOn, setPref, setSoundOn, setTalkLevel, soundOn, talkLevel, type Talk } from "@/components/training/training-shared";
 import { t } from "@/i18n";
+import { COACH_STYLES, coachStyleLabel, getCoachStyle, setCoachStyle, type CoachStyle } from "@/lib/coach-style";
 import { MusicVoiceSettings } from "@/components/training/music-voice-settings";
+import { NeuralVoicePanel } from "@/components/training/neural-voice-panel";
 
 const AUTO = "__auto";
 const isIOS = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -24,6 +26,7 @@ export function VoiceSettings({ onCoach, onSound, everywhere, onChange }: { onCo
   const [coach, setCoach] = useState(coachOn);
   const [snd, setSnd] = useState(soundOn);
   const [office, setOffice] = useState(() => localStorage.getItem("movelet:voice") !== "0");
+  const [style, setStyle] = useState<CoachStyle>(getCoachStyle);
   useEffect(() => onVoicesReady(() => setVoices(listVoices())), []);
   const best = voices[0];
   const current = uri === AUTO ? best : voices.find((v) => v.uri === uri) ?? best;
@@ -50,6 +53,16 @@ export function VoiceSettings({ onCoach, onSound, everywhere, onChange }: { onCo
       </div>
       {(coach || (everywhere && office)) && (
         <>
+          <div className="space-y-1.5">
+            <Label htmlFor="vs-style" className="text-sm">{t("Ton des Coaches")}</Label>
+            <Select value={style} onValueChange={(v) => { const s = v as CoachStyle; setStyle(s); setCoachStyle(s); onChange?.(); window.setTimeout(() => { stopSpeaking(); speak(t("Satz zwei. Zweiundsechzig Komma fünf Kilo, acht bis zehn Wiederholungen. Los geht's, du schaffst das!")); }, 60); }}>
+              <SelectTrigger id="vs-style" className="h-11 w-full"><SelectValue>{coachStyleLabel(style)}</SelectValue></SelectTrigger>
+              <SelectContent className="mv-train z-[90]">
+                {COACH_STYLES.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-foreground/70">{COACH_STYLES.find((s) => s.id === style)?.desc}</p>
+          </div>
           <Segmented label={t("Wie viel spricht der Coach?")} value={talk} onChange={(v) => { setTalk(v); setTalkLevel(v); onChange?.(); }}
             options={[{ value: "knapp", label: t("Knapp") }, { value: "normal", label: t("Normal") }, { value: "viel", label: t("Viel") }]} />
           <p className="-mt-2 text-xs text-foreground/70">
@@ -77,6 +90,7 @@ export function VoiceSettings({ onCoach, onSound, everywhere, onChange }: { onCo
           )}
           <Segmented label={t("Sprechtempo")} value={rate} onChange={(v) => preview(() => { setRate(v); setRatePref(v); })}
             options={[{ value: 0.86, label: t("Ruhig") }, { value: 1, label: t("Normal") }, { value: 1.12, label: t("Zügig") }, { value: 1.25, label: t("Schnell") }]} />
+          <NeuralVoicePanel />
           {weak && (
             <p className="rounded-xl border border-line bg-sunken px-3 py-2 text-xs leading-relaxed text-foreground/80">
               {isIOS() ? t("Natürlicher klingt es mit einer Premium-Stimme: iPhone-Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch › z. B. „Anna (Premium)“ oder „Markus (Erweitert)“ laden. Danach Kineo neu öffnen und hier auswählen.")

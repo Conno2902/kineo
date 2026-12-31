@@ -1,7 +1,14 @@
 node_modules/
 dist/
 .vite-cache/
+.build-check/
+
+# Fertiges Verteilpaket (wird beim Bauen erzeugt, nicht versioniert)
+kineo-web.zip
+
+# Lokale Überschreibungen (nie committen): Client-IDs, eigene Pfade
 .env*.local
+
 *.log
 .browser-errors.log
 .browser-errors.seq
@@ -11,3 +18,52 @@ dist/
 !src/lib/
 !src/lib/**
 __pycache__/
+
+# Betriebssystem / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Lokale QA-Artefakte (Screenshots, Zwischenstände)
+qa/__screens__
+qa/__artifacts__
+
+# Erzeugte Zwischenbilder (PNG-Quellen der WebP-Umwandlung, ~160 MB)
+tools/_gen/
+
+# Sprach-Engine: Laufzeitdateien werden beim Bauen aus node_modules kopiert,
+# Stimm-Modelle lädt voice-fetch-models.mjs nach. Beides gehört nicht ins Repo.
+public/voice/
+tools/voice-models/
+
+# Lizenz: privater Schlüssel und lokale Schlüsselpaare – NIEMALS committen
+tools/licence-private.json
+tools/licence-public.json
+
+# Playwright-E2E-Artefakte
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Review-Aufnahmen der Design-Schleifen (werden lokal erzeugt, nicht versioniert)
+screenshots/
+
+# Native Hülle: Build-Ausgaben, nicht die Projekte
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/keystore.properties
+android/*.jks
+android/app/src/main/assets/public/
+ios/App/Pods/
+ios/App/build/
+ios/App/App/public/
+ios/App/output/
+ios/DerivedData/
+
+# SDD-Arbeitsbereich (lokal)
+.superpowers/

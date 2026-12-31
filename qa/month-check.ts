@@ -8,6 +8,7 @@ const mem = new Map<string, string>();
 const { monthRecap, prevLine, teaserMonth, markMonthSeen, defaultMonth, activeMonths, recapText } = await import("../src/lib/month-recap");
 const { setDelta, prTarget, ghostRace, workOf, e1rmCap } = await import("../src/lib/ghost");
 const { setLang } = await import("../src/i18n");
+const { loadUiEn } = await import("../src/i18n/ui-en-lazy");
 type S = Parameters<typeof monthRecap>[1][number];
 
 let err = 0, n = 0;
@@ -62,6 +63,7 @@ ok(teaserMonth(hist, sess, D(12, 3)) === null, "kein Hinweis nach dem Ansehen");
 ok(teaserMonth(hist.slice(0, 1), [], D(11, 2)) === null, "kein Hinweis bei weniger als 3 Aktivitäten");
 ok(recapText(r).includes("6 Bewegungspausen"), `Teilen-Text: ${recapText(r)}`);
 setLang("en");
+await loadUiEn();
 const rEn = monthRecap(hist, sess, 2026, 10, NOW, []);
 ok(rEn.label === "November 2026" && /movement breaks/.test(recapText(rEn)), `EN: ${rEn.label} / ${recapText(rEn)}`);
 setLang("de");

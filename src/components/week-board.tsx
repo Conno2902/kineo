@@ -8,9 +8,9 @@ import type { WeekDay, WeekPlan } from "@/lib/week-plan";
 const regionName = (r?: "huefte" | "schultern") => (r === "schultern" ? t("Schultern & Brustwirbelsäule") : t("Hüfte & Beine"));
 
 function StudioMark({ d }: { d: WeekDay }) {
-  if (d.kind === "studio") return <span className="grid size-7 place-items-center rounded-full bg-[var(--mv-studio)] text-white shadow-[0_0_12px_-2px_var(--mv-studio)]"><Dumbbell className="size-3.5" aria-hidden="true" /></span>;
-  if (d.kind === "studio-plan") return <span className="grid size-7 place-items-center rounded-full border-2 border-[var(--mv-studio)] text-[var(--mv-studio)]"><Dumbbell className="size-3.5" aria-hidden="true" /></span>;
-  if (d.kind === "studio-tipp") return <span className="grid size-7 place-items-center rounded-full border-2 border-dashed border-[var(--mv-studio)]/70 text-[var(--mv-studio)]/80"><Dumbbell className="size-3.5" aria-hidden="true" /></span>;
+  if (d.kind === "studio") return <span className="grid size-7 place-items-center rounded-full bg-[var(--mv-studio-deep)] text-white shadow-[0_0_12px_-2px_var(--mv-studio)]"><Dumbbell className="size-3.5" aria-hidden="true" /></span>;
+  if (d.kind === "studio-plan") return <span className="grid size-7 place-items-center rounded-full border-2 border-[var(--mv-studio)] text-[var(--mv-studio-ink)]"><Dumbbell className="size-3.5" aria-hidden="true" /></span>;
+  if (d.kind === "studio-tipp") return <span className="grid size-7 place-items-center rounded-full border-2 border-dashed border-[var(--mv-studio)]/70 text-[var(--mv-studio-ink)]/80"><Dumbbell className="size-3.5" aria-hidden="true" /></span>;
   if (!d.workday) return <span className="grid size-7 place-items-center rounded-full text-foreground/40"><Footprints className="size-3.5" aria-hidden="true" /></span>;
   return <span className="size-7" aria-hidden="true" />;
 }
@@ -46,12 +46,12 @@ export function WeekBoard({ plan, onBreak, onStudio }: { plan: WeekPlan; onBreak
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl border border-line bg-sunken/60 p-3">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--mv-buero)]"><Briefcase className="size-3.5" aria-hidden="true" />{t("Büro")}</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--mv-buero-ink)]"><Briefcase className="size-3.5" aria-hidden="true" />{t("Büro")}</p>
           <p className="mt-0.5 text-xl font-semibold tabular-nums">{plan.breaksDone}<span className="text-sm font-normal text-foreground/65"> / {plan.breaksGoal} {t("Pausen")}</span></p>
           <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-track"><span className="block h-full rounded-full bg-[var(--mv-buero)]" style={{ width: pct(plan.breaksDone, plan.breaksGoal) }} /></span>
         </div>
         <div className="rounded-2xl border border-line bg-sunken/60 p-3">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--mv-studio)]"><Dumbbell className="size-3.5" aria-hidden="true" />{t("Studio")}</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--mv-studio-ink)]"><Dumbbell className="size-3.5" aria-hidden="true" />{t("Studio")}</p>
           <p className="mt-0.5 text-xl font-semibold tabular-nums">{plan.studioDone}<span className="text-sm font-normal text-foreground/65"> / {plan.studioGoal} {t("Workouts")}</span></p>
           <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-track"><span className="block h-full rounded-full bg-[var(--mv-studio)]" style={{ width: pct(plan.studioDone, plan.studioGoal) }} /></span>
         </div>

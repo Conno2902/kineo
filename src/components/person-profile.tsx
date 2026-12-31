@@ -12,6 +12,7 @@ import { todayKey } from "@/lib/gym-plan";
 import type { GymStore } from "@/lib/gym-store";
 import type { Sex } from "@/lib/gym-tests";
 import { bmi, bmiClass, bmr, hrMax, hrZones, PAL, personOf, tdee, whtr } from "@/lib/person";
+import { useLocalName } from "@/lib/local-name";
 
 const num = (v: string) => { const n = parseFloat(v.replace(",", ".")); return Number.isFinite(n) ? n : undefined; };
 const f1 = (n?: number) => (n == null ? "" : String(Math.round(n * 10) / 10).replace(".", ","));
@@ -20,6 +21,7 @@ const YEAR = new Date().getFullYear();
 type Draft = { sex: Sex | "x"; year: string; height: string; weight: string; waist: string; rest: string; goal: string; activity: 1 | 2 | 3 | 4 };
 
 export function PersonProfile({ gym, setGym }: { gym: GymStore; setGym: (fn: (g: GymStore) => GymStore) => void }) {
+  const [ownName, setOwnName] = useLocalName();
   const me = useMemo(() => personOf(gym), [gym]);
   const fromGym = (): Draft => ({
     sex: me.sex ?? "x", year: gym.profile?.birthYear ? String(gym.profile.birthYear) : me.age ? String(YEAR - me.age) : "",
@@ -100,6 +102,11 @@ export function PersonProfile({ gym, setGym }: { gym: GymStore; setGym: (fn: (g:
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="pp-name">{t("Dein Name (optional)")}</Label>
+            <Input id="pp-name" value={ownName} onChange={(e) => setOwnName(e.target.value)} placeholder={t("Wie soll Kineo dich ansprechen?")} autoComplete="given-name" maxLength={40} />
+            <p className="text-xs text-foreground/70">{t("Nur für die Begrüßung, bleibt auf diesem Gerät, wird nicht abgeglichen.")}</p>
+          </div>
           <Segmented label={t("Geschlecht")} value={d.sex} onChange={(v) => set({ sex: v })}
             options={[{ value: "w", label: t("Frau") }, { value: "m", label: t("Mann") }, { value: "x", label: t("Keine Angabe") }]} />
           <div className="grid grid-cols-2 gap-3">

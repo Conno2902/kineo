@@ -2,7 +2,7 @@
 // Suche lokal mit BM25 über normalisierte Wörter, Synonyme, Wortteile (Komposita) und Tippfehler-Toleranz. Keine Diagnosen.
 import { norm } from "@/lib/assistant";
 import { t as translate } from "@/i18n";
-import { UI_EN } from "@/i18n/ui-en";
+import { onUiEnLoaded, uiEnReady, uiEnTable } from "@/i18n/ui-en-lazy";
 
 /** Markiert deutsche Quelltexte für die Übersetzungsprüfung (qa/i18n-check.ts); übersetzt wird erst beim Antworten. */
 const t = (de: string) => de;
@@ -364,15 +364,18 @@ function addField(tf: Map<string, number>, text: string, w: number, strong?: Set
 
 function index() {
   if (INDEX) return INDEX;
+  // Die englische Tabelle kommt per dynamic import. Ist sie da, kommt ihr Text in den Index;
+  // bis dahin (und ohne „en") sucht der Index nur die deutschen Quelltexte.
+  const T = uiEnReady() ? uiEnTable() : {};
   const docs: Doc[] = KB.map((e) => {
     const tf = new Map<string, number>(), strong = new Set<string>();
     addField(tf, e.kw, 2, strong);
     addField(tf, e.title, 1.5, strong);
     addField(tf, e.chip, 1.5, strong);
-    addField(tf, UI_EN[e.title] ?? "", 1.5, strong);
-    addField(tf, UI_EN[e.chip] ?? "", 1.5, strong);
+    addField(tf, T[e.title] ?? "", 1.5, strong);
+    addField(tf, T[e.chip] ?? "", 1.5, strong);
     e.bullets.forEach((b) => addField(tf, b, 0.3));
-    const exact = new Set([norm(e.chip), norm(UI_EN[e.chip] ?? "")].filter(Boolean));
+    const exact = new Set([norm(e.chip), norm(T[e.chip] ?? "")].filter(Boolean));
     return { e, tf, strong, len: [...tf.values()].reduce((a, b) => a + b, 0), exact };
   });
   const df = new Map<string, number>();
@@ -380,6 +383,9 @@ function index() {
   INDEX = { docs, df, avg: docs.reduce((a, d) => a + d.len, 0) / docs.length, vocab: [...df.keys()] };
   return INDEX;
 }
+
+/** Kommt die englische Tabelle später an, wird der Index neu gebaut (englische Suchwörter). */
+onUiEnLoaded(() => { INDEX = null; });
 
 const DL_ROWS = [new Int32Array(64), new Int32Array(64), new Int32Array(64)];
 /** Damerau-Levenshtein mit Abbruch über `max`. */
