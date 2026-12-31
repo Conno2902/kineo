@@ -55,6 +55,31 @@ export const IS_FIRMA = PLATFORM === "firma";
 /** true = als Web-Build erzeugt (VITE_KINEO_PLATFORM=web) – für Hinweise/Tests. */
 export const IS_WEB_BUILD_ARTIFACT = IS_WEB_BUILD;
 
+// ---------------------------------------------------------------------------
+// Dritte Weiche: native Hülle (Capacitor, Android/iOS).
+// Sie ist orthogonal zur Ausgabe – eine Hülle verpackt immer die Web-Ausgabe
+// (IS_WEB && IS_NATIVE). Alles Plugin-Spezifische liegt in src/lib/native/ und
+// wird nur per dynamic import geladen, damit der Browser-Build schlank bleibt.
+// ---------------------------------------------------------------------------
+export type NativeOS = "android" | "ios" | null;
+
+/** Erkennt die Capacitor-Laufzeit. Rein und testbar: nimmt navigator/window als Parameter. */
+export function isCapacitorRuntime(
+  nav: { product?: string } | undefined,
+  win: { Capacitor?: { getPlatform?: () => string } } | undefined,
+): NativeOS {
+  if (!nav || nav.product !== "Capacitor") return null;
+  const p = win?.Capacitor?.getPlatform?.();
+  return p === "android" || p === "ios" ? p : null;
+}
+
+export const NATIVE_OS: NativeOS = isCapacitorRuntime(
+  typeof navigator === "undefined" ? undefined : (navigator as unknown as { product?: string }),
+  typeof window === "undefined" ? undefined : (window as unknown as { Capacitor?: { getPlatform?: () => string } }),
+);
+/** true = läuft in der nativen Hülle (Android/iOS). Erinnerungen, Audio, Haptik gehen dann nativ. */
+export const IS_NATIVE = NATIVE_OS !== null;
+
 /** Wurzeladresse der laufenden Seite (mit Unterordner, ohne index.html).
  *  Nutzt die Build-Basis, damit assets und kineo-web.json auch bei einem
  *  Unterordner-Deployment (/kineo/) gefunden werden. */

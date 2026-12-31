@@ -13,6 +13,10 @@
 //
 // iOS: Safari erlaubt Benachrichtigungen nur für installierte PWAs, ohne Push-Server aber
 // keine Hintergrund-Trigger. Dort ist der Kalender-Termin der Weg.
+//
+// Native Hülle (IS_NATIVE): das Betriebssystem plant die Benachrichtigung – sie kommt
+// auch bei geschlossener App. Die Termine bleiben im Gerät, kein Server.
+import { IS_NATIVE } from "@/lib/platform";
 
 export type ReminderChannel = "kalender" | "benachrichtigung" | "nur-seite";
 
@@ -148,7 +152,7 @@ export async function askPermission(): Promise<ReminderAbility["permission"]> {
 /** Plant eine Erinnerung im Worker. Fällt still zurück, wenn kein Worker da ist. */
 export async function scheduleReminder(id: string, at: number, title: string, body: string, url?: string): Promise<boolean> {
   // In der App-Hülle (Capacitor) plant das Betriebssystem – auch bei geschlossener App.
-  if (typeof navigator !== "undefined" && (navigator as unknown as { product?: string }).product === "Capacitor") {
+  if (IS_NATIVE) {
     try {
       const { nativeSchedule } = await import("@/lib/reminders-native");
       if (await nativeSchedule(id, at, title, body, url)) return true;
@@ -168,7 +172,7 @@ export async function scheduleReminder(id: string, at: number, title: string, bo
 
 /** Nimmt eine geplante Erinnerung zurück. */
 export async function cancelReminder(id: string): Promise<void> {
-  if (typeof navigator !== "undefined" && (navigator as unknown as { product?: string }).product === "Capacitor") {
+  if (IS_NATIVE) {
     try { const { nativeCancel } = await import("@/lib/reminders-native"); await nativeCancel(id); } catch { /* egal */ }
   }
   const r = reg ?? (await ensureWorker());
@@ -177,7 +181,7 @@ export async function cancelReminder(id: string): Promise<void> {
 
 /** Zeigt sofort eine Benachrichtigung (für Tests und „jetzt erinnern"). */
 export async function notifyNow(title: string, body: string, url?: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && (navigator as unknown as { product?: string }).product === "Capacitor") {
+  if (IS_NATIVE) {
     try { const { nativeNotifyNow } = await import("@/lib/reminders-native"); if (await nativeNotifyNow(title, body)) return true; } catch { /* egal */ }
   }
   const r = await ensureWorker();

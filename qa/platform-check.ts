@@ -21,7 +21,15 @@ G.window = {
 G.document = { documentElement: { lang: "de", setAttribute() {}, removeAttribute() {}, style: { setProperty() {} }, classList: { toggle() {} } } };
 G.fetch = async () => ({ ok: false, json: async () => ({}) });
 
-const { isMicrosoftHost, webRoot, IS_WEB, IS_FIRMA } = await import("../src/lib/platform");
+const { isMicrosoftHost, webRoot, IS_WEB, IS_FIRMA, IS_NATIVE, isCapacitorRuntime } = await import("../src/lib/platform");
+
+// 0) Native Hülle (Capacitor) erkennen – orthogonal zur Ausgabe (eine Hülle ist immer Web-Ausgabe).
+ok(isCapacitorRuntime({ product: "Capacitor" }, { Capacitor: { getPlatform: () => "android" } }) === "android", "Capacitor + android → android");
+ok(isCapacitorRuntime({ product: "Capacitor" }, { Capacitor: { getPlatform: () => "ios" } }) === "ios", "Capacitor + ios → ios");
+ok(isCapacitorRuntime({ product: "Gecko" }, undefined) === null, "normaler Browser → nicht nativ");
+ok(isCapacitorRuntime({ product: "Capacitor" }, { Capacitor: { getPlatform: () => "web" } }) === null, "Capacitor im Browser (getPlatform=web) → nicht nativ");
+ok(isCapacitorRuntime(undefined, undefined) === null, "ohne navigator → nicht nativ");
+ok(IS_NATIVE === false, "Testlauf ohne Capacitor → IS_NATIVE false");
 
 // 1) Microsoft-Domänen erkennen, fremde nicht (auch keine Beinahe-Treffer).
 ok(isMicrosoftHost("play.managedapps.cloud.microsoft"), "Player-Domäne → firma");
