@@ -87,6 +87,23 @@ ok(/ensureAudioSession/.test(coach), "coach.ts: fordert die Audio-Session vor de
 ok(/releaseAudioSession/.test(coach), "coach.ts: gibt die Audio-Session beim Stoppen frei");
 
 // ---------------------------------------------------------------------------
+// 5b) iOS-Projekt: Zweck-Texte (Apple lehnt ohne ab), Anzeigename, keine offene Transportsicherheit.
+//     Capacitor 9 nutzt Swift Package Manager (kein Podfile); cap sync ios braucht Symlinks → macOS-Runner.
+// ---------------------------------------------------------------------------
+ok(/<key>CFBundleDisplayName<\/key>\s*<string>Kineo<\/string>/.test(plist), "Info.plist: Anzeigename Kineo");
+for (const key of ["NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription", "NSMicrophoneUsageDescription", "NSCameraUsageDescription"]) {
+  const m = new RegExp(`<key>${key}</key>\\s*<string>([^<]{20,})</string>`).exec(plist);
+  ok(!!m, `Info.plist: ${key} mit erklärendem Text (≥ 20 Zeichen)`);
+  if (m) ok(/[äöüß]|Kineo|Übung|Einheit|Pause/.test(m[1]), `Info.plist: ${key} ist deutsch formuliert`);
+}
+ok(/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/.test(plist), "Info.plist: ITSAppUsesNonExemptEncryption=false (nur HTTPS, keine Export-Erklärung nötig)");
+ok(!/NSAllowsArbitraryLoads<\/key>\s*<true\/>/.test(plist), "Info.plist: keine beliebigen Klartext-Verbindungen");
+ok(existsSync("tools/native/ios-complete.sh"), "tools/native/ios-complete.sh existiert (macOS-Runner: cap sync ios)");
+const iosSh = src("tools/native/ios-complete.sh");
+ok(/cap sync ios/.test(iosSh), "ios-complete.sh: führt cap sync ios aus");
+ok(!/pod install/.test(iosSh), "ios-complete.sh: kein CocoaPods (Capacitor 9 = SPM)");
+
+// ---------------------------------------------------------------------------
 // 6) package.json hat die Plugins in passender Hauptversion (Capacitor 9).
 // ---------------------------------------------------------------------------
 const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
