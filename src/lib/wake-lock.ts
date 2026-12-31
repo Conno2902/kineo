@@ -1,6 +1,8 @@
 // Bildschirm anlassen während eines Workouts (Screen Wake Lock API) – sichtbar und abschaltbar.
 // Einstellung gilt für alle Player; das System gibt die Sperre beim Sperren/Wechseln frei, wir fordern sie danach neu an.
+// In der nativen Hülle übernimmt das Plugin (KeepAwake) – zuverlässiger als die Browser-API in der WebView.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { IS_NATIVE, keepAwake } from "@/lib/native";
 
 const KEY = "kineo:wakeLock";
 const EVT = "kineo:wakelock";
@@ -8,7 +10,7 @@ type Lock = { release: () => Promise<void>; released?: boolean; addEventListener
 type WL = { request: (x: "screen") => Promise<Lock> };
 
 const api = (): WL | undefined => (typeof navigator === "undefined" ? undefined : (navigator as unknown as { wakeLock?: WL }).wakeLock);
-export const wakeSupported = () => !!api();
+export const wakeSupported = () => IS_NATIVE || !!api();
 export const wakeWanted = () => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
 export function setWakeWanted(on: boolean) {
   try { if (on) localStorage.removeItem(KEY); else localStorage.setItem(KEY, "0"); } catch { /* voll */ }
@@ -23,6 +25,12 @@ export function useWakeLock(active: boolean) {
   const lockRef = useRef<Lock | null>(null);
   useEffect(() => { const f = () => setWanted(wakeWanted()); window.addEventListener(EVT, f); return () => window.removeEventListener(EVT, f); }, []);
   useEffect(() => {
+    if (IS_NATIVE) {
+      if (!active || !wanted) { setHeld(false); return; }
+      let alive = true;
+      void keepAwake(true).then((ok) => { if (alive) setHeld(ok); });
+      return () => { alive = false; setHeld(false); void keepAwake(false); };
+    }
     const wl = api();
     if (!wl || !active || !wanted) { setHeld(false); return; }
     let alive = true;

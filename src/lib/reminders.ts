@@ -149,13 +149,21 @@ export async function askPermission(): Promise<ReminderAbility["permission"]> {
   } catch { return "denied"; }
 }
 
+/** Zuletzt gemeldete Genauigkeit der nativen Planung – für den Hinweis in der Oberfläche. */
+export type ReminderPrecision = "exact" | "inexact" | null;
+let lastPrecision: ReminderPrecision = null;
+export const reminderPrecision = (): ReminderPrecision => lastPrecision;
+/** Erklärtext, wenn das System nur ungefähre Zustellung erlaubt (Android 14+ ohne Alarm-Recht). */
+export const PRECISION_HINT = "Dein Gerät erlaubt Kineo keine Weckzeiten auf die Minute. Erinnerungen können um einige Minuten abweichen. Unter Einstellungen › Apps › Kineo › Wecker und Erinnerungen lässt sich das ändern.";
+
 /** Plant eine Erinnerung im Worker. Fällt still zurück, wenn kein Worker da ist. */
 export async function scheduleReminder(id: string, at: number, title: string, body: string, url?: string): Promise<boolean> {
   // In der App-Hülle (Capacitor) plant das Betriebssystem – auch bei geschlossener App.
   if (IS_NATIVE) {
     try {
-      const { nativeSchedule } = await import("@/lib/reminders-native");
-      if (await nativeSchedule(id, at, title, body, url)) return true;
+      const { scheduleExact } = await import("@/lib/native");
+      const outcome = await scheduleExact(id, at, title, body, url);
+      if (outcome !== "denied") { lastPrecision = outcome; return true; }
     } catch { /* Hülle nicht verfügbar: weiter mit dem Browser-Weg */ }
   }
   const r = await ensureWorker();
@@ -173,7 +181,7 @@ export async function scheduleReminder(id: string, at: number, title: string, bo
 /** Nimmt eine geplante Erinnerung zurück. */
 export async function cancelReminder(id: string): Promise<void> {
   if (IS_NATIVE) {
-    try { const { nativeCancel } = await import("@/lib/reminders-native"); await nativeCancel(id); } catch { /* egal */ }
+    try { const { cancelScheduled } = await import("@/lib/native"); await cancelScheduled(id); } catch { /* egal */ }
   }
   const r = reg ?? (await ensureWorker());
   r?.active?.postMessage({ type: "kineo:cancel", id });
@@ -182,7 +190,7 @@ export async function cancelReminder(id: string): Promise<void> {
 /** Zeigt sofort eine Benachrichtigung (für Tests und „jetzt erinnern"). */
 export async function notifyNow(title: string, body: string, url?: string): Promise<boolean> {
   if (IS_NATIVE) {
-    try { const { nativeNotifyNow } = await import("@/lib/reminders-native"); if (await nativeNotifyNow(title, body)) return true; } catch { /* egal */ }
+    try { const native = await import("@/lib/native"); if (await native.notifyNow(title, body)) return true; } catch { /* egal */ }
   }
   const r = await ensureWorker();
   if (r?.active) { r.active.postMessage({ type: "kineo:notify-now", id: "now", title, body, url }); return true; }

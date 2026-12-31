@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { grooveRep, grooveStart, grooveStop } from "@/lib/splash-sound";
 import { nowPlaying, spotifyConnected, spVolume } from "@/lib/spotify";
+import { hapticsAvailable, impact } from "@/lib/native";
 
 const MUSIC = "kineo:tempoMusic";
 const HAPTIC = "kineo:hapticTempo";
@@ -13,8 +14,8 @@ export const tempoMusicOn = () => get(MUSIC);
 export const setTempoMusic = (v: boolean) => { put(MUSIC, v); if (!v) tempoEnd(); };
 export const tempoHapticOn = () => get(HAPTIC);
 export const setTempoHaptic = (v: boolean) => put(HAPTIC, v);
-/** Vibration gibt es praktisch nur auf Android (iPhone unterstützt sie im Browser nicht). */
-export const hapticSupported = () => typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+/** Im Browser gibt es Vibration praktisch nur auf Android; in der nativen Hülle auch am iPhone. */
+export const hapticSupported = () => hapticsAvailable();
 
 let running = false;
 let spSaved: number | null = null;
@@ -37,7 +38,7 @@ export function tempoBegin(lively = false) {
 /** Eine Wiederholung beginnt bzw. ist geschafft. `period` = feste Dauer in s (sonst gemessen). */
 export function tempoRep(period?: number) {
   if (running) grooveRep(period);
-  if (tempoHapticOn() && hapticSupported()) { try { navigator.vibrate(16); } catch { /* nicht unterstützt */ } }
+  if (tempoHapticOn() && hapticSupported()) void impact("light");
 }
 /** Arbeitsphase vorbei (Pause, Ende, Abbruch). */
 export function tempoEnd() {

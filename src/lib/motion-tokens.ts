@@ -1,6 +1,7 @@
 // Gemeinsame Bewegungs-Bausteine: Dauern, Kurven (für die motion-Bibliothek und CSS), View-Transitions und Vibration.
 import { flushSync } from "react-dom";
 import { prefersReduced } from "@/lib/motion";
+import { hapticsAvailable, vibratePattern } from "@/lib/native";
 
 /** Dauern in Millisekunden: kurz (Tippen), normal (Wechsel), lang (Auftritt). */
 export const DUR = { fast: 120, base: 220, slow: 420 } as const;
@@ -86,8 +87,8 @@ const PATTERNS: Record<HapticKind, number | number[]> = { tap: 10, set: [30, 40,
 /** Haptik aus? Eigener Schalter „kineo:haptics“ oder bestehender Player-Schalter „movelet:haptics“. */
 const hapticsOff = () => { try { return localStorage.getItem("kineo:haptics") === "0" || localStorage.getItem("movelet:haptics") === "0"; } catch { return false; } };
 
-/** Kurze Vibration (nur wo unterstützt, sonst still). */
+/** Kurze Vibration (nativ über die Hülle, im Browser navigator.vibrate; sonst still). */
 export function haptic(kind: HapticKind): void {
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function" || hapticsOff()) return;
-  try { navigator.vibrate(PATTERNS[kind]); } catch { /* nicht unterstützt */ }
+  if (hapticsOff() || !hapticsAvailable()) return;
+  void vibratePattern(PATTERNS[kind]);
 }

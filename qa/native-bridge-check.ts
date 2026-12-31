@@ -1,0 +1,81 @@
+// Prüft die native Hülle: Brücken zu Capacitor-Plugins liegen gesammelt in src/lib/native/,
+// werden nur dynamisch geladen und verhalten sich im Browser als stille No-ops.
+// Start: node --experimental-strip-types qa/native-bridge-check.ts
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+let fails = 0;
+const ok = (c: boolean, msg: string) => { if (!c) { fails++; console.log("FEHLER:", msg); } };
+const src = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+
+// ---------------------------------------------------------------------------
+// 1) Kein statischer Import von @capacitor/* oder @capawesome/* außerhalb src/lib/native/.
+//    Der Browser-Build darf die Plugins nicht mitschleppen; platform.ts bleibt frei davon.
+// ---------------------------------------------------------------------------
+const offenders: string[] = [];
+const walk = (dir: string) => {
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e);
+    if (statSync(p).isDirectory()) { walk(p); continue; }
+    if (!/\.(ts|tsx)$/.test(e)) continue;
+    if (p.replace(/\\/g, "/").startsWith("src/lib/native/")) continue;
+    for (const line of readFileSync(p, "utf8").split("\n")) {
+      const m = /^\s*import\s+(?!type\b)[^;]*?\s+from\s+["']((@capacitor|@capawesome|@capacitor-community|@capgo)\/[^"']+)["']/.exec(line);
+      if (m) offenders.push(`${p}: ${line.trim()}`);
+    }
+  }
+};
+walk("src");
+ok(offenders.length === 0, `kein statischer Plugin-Import außerhalb src/lib/native/:\n  ${offenders.join("\n  ")}`);
+
+// Auch innerhalb von src/lib/native/ nur dynamisch: `await import("@capacitor/…")`.
+// Ausnahme: `import type` (wird vom Compiler entfernt).
+if (existsSync("src/lib/native")) {
+  for (const e of readdirSync("src/lib/native")) {
+    const t = src(join("src/lib/native", e));
+    const staticImports = t.split("\n").filter((l) => /^\s*import\s+(?!type\b)[^;]*?\s+from\s+["'](@capacitor|@capawesome|@capacitor-community|@capgo)\//.test(l));
+    ok(staticImports.length === 0, `src/lib/native/${e}: Plugins nur per dynamic import (gefunden: ${staticImports.join(" | ")})`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2) Fassade: src/lib/native/index.ts exportiert die Brücken mit den vereinbarten Namen.
+// ---------------------------------------------------------------------------
+const idx = src("src/lib/native/index.ts");
+ok(idx.length > 0, "src/lib/native/index.ts existiert");
+for (const name of ["scheduleExact", "cancelScheduled", "notifyNow", "keepAwake", "impact", "setBadge"]) {
+  ok(new RegExp(`\\b${name}\\b`).test(idx), `Fassade exportiert ${name}`);
+}
+
+// ---------------------------------------------------------------------------
+// 3) Erinnerungen: exakt, wenn erlaubt – sonst ehrlich "inexact", nie Absturz.
+//    Android 14+ verweigert SCHEDULE_EXACT_ALARM standardmäßig.
+// ---------------------------------------------------------------------------
+const notif = src("src/lib/native/notifications.ts");
+ok(notif.length > 0, "src/lib/native/notifications.ts existiert");
+ok(/checkExactNotificationSetting/.test(notif), "notifications: fragt die Exakt-Einstellung ab");
+ok(/isExactNotification:\s*false/.test(notif), "notifications: plant bei Verweigerung ausdrücklich inexakt");
+ok(/"inexact"/.test(notif) && /"exact"/.test(notif) && /"denied"/.test(notif), "notifications: liefert exact | inexact | denied");
+ok(!existsSync("src/lib/reminders-native.ts"), "alte reminders-native.ts ist durch src/lib/native/notifications.ts ersetzt");
+const rem = src("src/lib/reminders.ts");
+ok(!/navigator\.product|product === "Capacitor"/.test(rem), "reminders.ts erkennt die Hülle nur über IS_NATIVE");
+ok(/@\/lib\/native/.test(rem), "reminders.ts nutzt die Fassade @/lib/native");
+ok(/abweichen|ungefähr|nicht auf die Minute/.test(rem), "reminders.ts erklärt die inexakte Erinnerung dem Nutzer");
+
+// ---------------------------------------------------------------------------
+// 4) Haptik und Wachhalten laufen über die Fassade (nativ Haptics/KeepAwake, sonst Browser-API).
+// ---------------------------------------------------------------------------
+ok(/@\/lib\/native/.test(src("src/lib/motion-tokens.ts")), "motion-tokens.ts: Haptik über die Fassade");
+ok(/@\/lib\/native/.test(src("src/lib/tempo.ts")), "tempo.ts: Takt-Haptik über die Fassade");
+ok(/@\/lib\/native/.test(src("src/lib/wake-lock.ts")), "wake-lock.ts: Wachhalten über die Fassade");
+
+// ---------------------------------------------------------------------------
+// 5) package.json hat die Plugins in passender Hauptversion (Capacitor 9).
+// ---------------------------------------------------------------------------
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
+for (const dep of ["@capacitor/haptics", "@capacitor-community/keep-awake", "@capawesome/capacitor-badge"]) {
+  ok(/^\^?9\./.test(pkg.dependencies[dep] ?? ""), `${dep} in Version 9.x (ist ${pkg.dependencies[dep] ?? "fehlt"})`);
+}
+
+console.log(fails ? `${fails} Fehler` : "Native Hülle: alle Prüfungen bestanden");
+process.exit(fails ? 1 : 0);
