@@ -59,9 +59,15 @@ jobs:
         run: npx cap sync android
 
       - name: Keystore aus Secret
-        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        # `secrets` ist in `if:` nicht erlaubt – deshalb über env prüfen.
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/kineo-release.jks"
+          if [ -z "$KS_B64" ]; then
+            echo "Kein Keystore-Secret – Release wird unsigniert gebaut."
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/kineo-release.jks"
           echo "KINEO_KEYSTORE_FILE=$RUNNER_TEMP/kineo-release.jks" >> "$GITHUB_ENV"
 
       - name: Gradle – AAB + APK
