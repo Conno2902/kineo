@@ -49,7 +49,7 @@ jobs:
           echo "name=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "code=$(node tools/native/version-code.mjs)" >> "$GITHUB_OUTPUT"
 
-      - name: Build web edition (für die Hülle: Basis /)
+      - name: Build web edition (Basis / für die Hülle)
         run: npm run build:web
         env:
           VITE_KINEO_BASE: /

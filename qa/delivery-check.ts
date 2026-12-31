@@ -13,6 +13,25 @@ const WF = ".github/workflows";
 const read = (name: string) => (existsSync(join(WF, name)) ? readFileSync(join(WF, name), "utf8") : "");
 
 // ---------------------------------------------------------------------------
+// Alle Workflows: YAML-Fallen, die GitHub erst beim Push meldet (Lauf „0s, failure").
+//   • Doppelpunkt + Leerzeichen in einem unquoted Skalar (`name: Build (für: x)`)
+//   • `secrets.` in einem `if:` (dort nicht erlaubt; über env prüfen)
+// ---------------------------------------------------------------------------
+import { readdirSync } from "node:fs";
+for (const f of readdirSync(WF).filter((n) => /\.ya?ml$/.test(n))) {
+  const lines = read(f).split("\n");
+  lines.forEach((line, i) => {
+    const m = /^(\s*-?\s*)(name|description|group):\s+(.*)$/.exec(line);
+    if (m) {
+      const v = m[3].trim();
+      const quoted = /^(["']).*\1$/.test(v);
+      ok(quoted || !/:\s/.test(v), `${f}:${i + 1}: unquoted Wert mit „: “ → in Anführungszeichen setzen: ${v}`);
+    }
+    if (/^\s*if:/.test(line)) ok(!/secrets\./.test(line), `${f}:${i + 1}: secrets.* in if: nicht erlaubt (über env prüfen)`);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Firmen-Spiegel (firma-sync.yml): nur von Hand, nie bei jedem Push.
 // Der Power-Platform-Git ist ein Spiegel der Firmen-Ausgabe, kein zweites Zuhause.
 // ---------------------------------------------------------------------------
