@@ -51,6 +51,34 @@ ok(/\.nojekyll/.test(post), "postbuild-web: schreibt dist/.nojekyll");
 ok(/GITHUB_REPOSITORY/.test(post), "postbuild-web: leitet die Adresse aus GITHUB_REPOSITORY ab, wenn KINEO_PUBLIC_URL fehlt");
 
 // ---------------------------------------------------------------------------
+// Android (android.yml): signiertes APK + AAB bei Tag v*, Keystore nur aus Secrets.
+// ---------------------------------------------------------------------------
+const android = read("android.yml");
+ok(android.length > 0, "android.yml existiert");
+ok(/tags:\s*\[\s*["']v\*["']\s*\]/.test(android), "android: läuft bei Tag v*");
+ok(/workflow_dispatch/.test(android), "android: auch von Hand startbar");
+ok(/actions\/setup-java@v4/.test(android) && /java-version:\s*['"]?21/.test(android), "android: JDK 21");
+ok(/bundleRelease/.test(android) && /assembleRelease/.test(android), "android: baut AAB und APK");
+for (const s of ["ANDROID_KEYSTORE_B64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"]) {
+  ok(new RegExp(`secrets\\.${s}`).test(android), `android: Secret ${s} wird genutzt`);
+}
+ok(/softprops\/action-gh-release@v2/.test(android), "android: lädt APK/AAB als GitHub-Release hoch");
+ok(/cap sync android/.test(android), "android: kopiert dist/ in die Hülle");
+ok(/KINEO_VERSION_CODE/.test(android), "android: setzt KINEO_VERSION_CODE");
+// build.gradle: Release-Signatur aus Env/keystore.properties, Version aus package.json
+const gradle = readFileSync("android/app/build.gradle", "utf8");
+ok(/KINEO_KEYSTORE_FILE/.test(gradle) && /KINEO_KEYSTORE_PASSWORD/.test(gradle), "build.gradle: Signatur aus KINEO_KEYSTORE_* Umgebungsvariablen");
+ok(/keystore\.properties/.test(gradle), "build.gradle: lokal auch über android/keystore.properties");
+ok(/KINEO_VERSION_CODE/.test(gradle) && /KINEO_VERSION_NAME/.test(gradle), "build.gradle: versionCode/versionName aus Umgebung");
+ok(!/versionCode\s+1\s*$/m.test(gradle), "build.gradle: versionCode ist nicht mehr fest 1");
+// Klartext wäre eine Groovy-Zuweisung `storePassword "geheim"` / `keyPassword 'geheim'` – nicht der Property-Name in getProperty(...).
+ok(!/^\s*(storePassword|keyPassword)\s*=?\s*["'][^"']+["']\s*$/m.test(gradle), "build.gradle: kein Klartext-Passwort");
+ok(existsSync("tools/native/make-keystore.ps1"), "tools/native/make-keystore.ps1 existiert");
+ok(existsSync("tools/native/version-code.mjs"), "tools/native/version-code.mjs existiert");
+const gi = readFileSync(".gitignore", "utf8");
+ok(/android\/keystore\.properties/.test(gi) && /\*\.jks/.test(gi), ".gitignore: keystore.properties und *.jks ausgeschlossen");
+
+// ---------------------------------------------------------------------------
 // Verify (verify.yml): Node aus .nvmrc, keine feste Versionsangabe.
 // ---------------------------------------------------------------------------
 const verify = read("verify.yml");

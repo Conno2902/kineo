@@ -7,14 +7,30 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Version aus der Umgebung (CI: aus package.json via tools/native/version-code.mjs), sonst Entwicklungswerte.
+def kineoVersionCode = (System.getenv("KINEO_VERSION_CODE") ?: "1").toInteger()
+def kineoVersionName = System.getenv("KINEO_VERSION_NAME") ?: "0.0.0-dev"
+
+// Release-Signatur: Umgebungsvariablen (CI) oder android/keystore.properties (lokal, nicht versioniert).
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def ksFile     = System.getenv("KINEO_KEYSTORE_FILE")     ?: keystoreProps.getProperty("storeFile")
+def ksPassword = System.getenv("KINEO_KEYSTORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
+def ksAlias    = System.getenv("KINEO_KEY_ALIAS")         ?: keystoreProps.getProperty("keyAlias")
+def ksKeyPw    = System.getenv("KINEO_KEY_PASSWORD")      ?: keystoreProps.getProperty("keyPassword")
+def hasReleaseSigning = ksFile && ksPassword && ksAlias && ksKeyPw && file(ksFile).exists()
+
 android {
     namespace = "org.kineo.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "org.kineo.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode kineoVersionCode
+        versionName kineoVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,10 +38,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(ksFile)
+                storePassword ksPassword
+                keyAlias ksAlias
+                keyPassword ksKeyPw
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            } else {
+                logger.warn("Kineo: kein Release-Keystore (KINEO_KEYSTORE_* oder android/keystore.properties) – Release bleibt unsigniert.")
+            }
         }
     }
 }

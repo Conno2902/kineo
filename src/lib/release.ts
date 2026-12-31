@@ -9,7 +9,10 @@
 
 export type ReleaseChannel = "beta" | "stable";
 
-export const APP_VERSION = "15.2.0";
+export const APP_VERSION = "16.0.0-rc.1";
+
+/** Zielversion ohne Vorabkennung: "16.0.0-rc.1" → "16.0.0". */
+export const baseVersion = (v: string = APP_VERSION): string => v.split("-")[0];
 
 /** Was sich in dieser Fassung geändert hat – neueste zuerst, kurz in Klartext. */
 export interface ReleaseNote {
@@ -19,6 +22,16 @@ export interface ReleaseNote {
   items: string[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {
+    version: "16.0.0",
+    at: "2026-12-31",
+    title: "Native App: Android, iOS, Auslieferung aus GitHub",
+    items: [
+      "Kineo läuft als native App (Android jetzt, iOS vorbereitet) – Erinnerungen kommen auch bei geschlossener App.",
+      "Ansagen laufen bei gesperrtem Bildschirm weiter; Haptik je Wiederholung auch am iPhone.",
+      "Veröffentlichung in einem Schritt: Web-Ausgabe, Android-Paket und Aktualisierung ohne Store-Durchlauf.",
+    ],
+  },
   {
     version: "15.2.0",
     at: "2026-12-27",
@@ -68,5 +81,6 @@ export function markWhatsNewSeen(now = APP_VERSION): void {
 }
 /** Aktueller Eintrag des Protokolls (leer, wenn keiner zur Version passt). */
 export function currentRelease(version = APP_VERSION): ReleaseNote | undefined {
-  return RELEASES.find((r) => r.version === version);
+  const target = baseVersion(version);
+  return RELEASES.find((r) => r.version === target);
 }

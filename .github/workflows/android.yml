@@ -1,0 +1,107 @@
+name: Android-Release
+
+# Baut die native Android-Hülle aus derselben Web-Ausgabe und veröffentlicht
+# signiertes APK (Direktinstallation) und AAB (Play Console) als GitHub-Release.
+#
+# Auslöser: Tag v* (aus `npm run release`) oder von Hand.
+#
+# Secrets (einmalig, siehe tools/native/make-keystore.ps1):
+#   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Ohne Secrets baut der Workflow unsigniert (nur zum Prüfen; nicht installierbar über APK-Update).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+
+      - name: Version aus package.json
+        id: ver
+        run: |
+          echo "name=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "code=$(node tools/native/version-code.mjs)" >> "$GITHUB_OUTPUT"
+
+      - name: Build web edition (für die Hülle: Basis /)
+        run: npm run build:web
+        env:
+          VITE_KINEO_BASE: /
+          KINEO_PUBLIC_URL: ${{ vars.KINEO_PUBLIC_URL }}
+
+      - name: In die Hülle kopieren
+        run: npx cap sync android
+
+      - name: Keystore aus Secret
+        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/kineo-release.jks"
+          echo "KINEO_KEYSTORE_FILE=$RUNNER_TEMP/kineo-release.jks" >> "$GITHUB_ENV"
+
+      - name: Gradle – AAB + APK
+        working-directory: android
+        env:
+          KINEO_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          KINEO_VERSION_NAME: ${{ steps.ver.outputs.name }}
+          KINEO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KINEO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KINEO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - name: Artefakte benennen
+        id: art
+        run: |
+          V=${{ steps.ver.outputs.name }}
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release*.apk "out/kineo-$V.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "out/kineo-$V.aab"
+          ls -la out
+          sha256sum out/* > out/SHA256SUMS.txt
+          echo "signed=$([ -n "$KINEO_KEYSTORE_FILE" ] && echo ja || echo nein)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ steps.ver.outputs.name }}
+          path: out
+          retention-days: 30
+
+      - name: GitHub-Release (nur bei Tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          prerelease: ${{ contains(github.ref, '-') }}
+          generate_release_notes: true
+          body: |
+            Kineo ${{ steps.ver.outputs.name }} – Android (signiert: ${{ steps.art.outputs.signed }})
+
+            • `kineo-${{ steps.ver.outputs.name }}.apk` – direkt installieren (Android 8+). Prüfsummen in `SHA256SUMS.txt`.
+            • `kineo-${{ steps.ver.outputs.name }}.aab` – für die Play Console.
+
+            Web-Ausgabe: ${{ vars.KINEO_PUBLIC_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}

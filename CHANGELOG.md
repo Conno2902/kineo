@@ -3,6 +3,17 @@
 Kurz und in Klartext: was sich je Fassung geändert hat. Die App zeigt diese Liste unter
 Profil › **Fassung & Neuigkeiten** und einmal nach jedem Update als „Was ist neu?".
 
+## 16.0.0 · 2026-12-31 · Beta (rc.1)
+
+- Native App: Capacitor-9-Hülle für Android und iOS um dieselbe Web-Ausgabe; dritte Weiche
+  `IS_NATIVE` (`src/lib/platform.ts`), Brücken in `src/lib/native/` (Erinnerungen exakt/inexakt,
+  Audio-Session, Wachhalten, Haptik, Badge). Android-Debug-Build im Emulator geprüft: Erinnerung
+  kommt bei geschlossener App.
+- Auslieferung aus GitHub: `web.yml` (GitHub Pages, Azure optional), `android.yml` (signiertes
+  APK + AAB als Release bei Tag `v*`), `firma-sync.yml` (Spiegel nach Power Platform, nur von Hand).
+- Werkzeuge: `tools/native/*` (JDK/SDK-Setup, Build, Keystore, WebView-Diagnose), `qa/delivery-check.ts`,
+  `qa/native-bridge-check.ts`.
+
 ## 15.2.0 · 2026-12-27 · Beta
 
 - Lizenzmodell: signierte Lizenzschlüssel (ECDSA P-256), offline geprüft; Profil › Lizenz;

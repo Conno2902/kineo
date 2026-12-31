@@ -14,6 +14,9 @@ ok(APP_VERSION === pkg.version, `APP_VERSION ${APP_VERSION} ≠ package.json ${p
 // 2) Das Protokoll nennt die aktuelle Fassung und hat keine leeren Einträge.
 const cur = currentRelease();
 ok(!!cur, `kein Protokolleintrag für ${APP_VERSION}`);
+// Vorabfassungen (16.0.0-rc.1) finden den Eintrag ihrer Zielversion (16.0.0).
+ok(currentRelease("16.0.0-rc.1")?.version === "16.0.0" || RELEASES[0].version !== "16.0.0", "Vorabfassung findet den Eintrag der Zielversion");
+ok(!!currentRelease(`${APP_VERSION.split("-")[0]}-rc.9`), "beliebige rc-Kennung der aktuellen Fassung findet den Eintrag");
 ok(!!cur && cur.items.length > 0 && cur.items.every((i) => i.trim().length > 0), "Protokolleintrag ohne Inhalt");
 ok(RELEASES.every((r) => /^\d+\.\d+\.\d+$/.test(r.version)), "Version im Protokoll nicht x.y.z");
 ok(RELEASES.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.at)), "Datum im Protokoll nicht JJJJ-MM-TT");
