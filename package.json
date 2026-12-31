@@ -29,6 +29,7 @@
     "@capacitor/ios": "^9.2.1",
     "@capacitor/local-notifications": "^9.0.1",
     "@capawesome/capacitor-badge": "^9.0.0",
+    "@capgo/capacitor-native-audio": "^9.0.3",
     "@diffusionstudio/piper-wasm": "^1.0.0",
     "@fontsource-variable/geist": "^5.2.8",
     "@microsoft/managed-apps": "0.5.11",

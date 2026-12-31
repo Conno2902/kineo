@@ -11,3 +11,4 @@ export { keepAwake } from "./keep-awake";
 export { impact, vibratePattern, hapticsAvailable } from "./haptics";
 export type { ImpactStyle } from "./haptics";
 export { setBadge } from "./badge";
+export { ensureAudioSession, releaseAudioSession } from "./audio-session";

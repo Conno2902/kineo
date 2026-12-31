@@ -70,10 +70,27 @@ ok(/@\/lib\/native/.test(src("src/lib/tempo.ts")), "tempo.ts: Takt-Haptik über 
 ok(/@\/lib\/native/.test(src("src/lib/wake-lock.ts")), "wake-lock.ts: Wachhalten über die Fassade");
 
 // ---------------------------------------------------------------------------
-// 5) package.json hat die Plugins in passender Hauptversion (Capacitor 9).
+// 5) Audio-Session: Ansagen laufen bei gesperrtem Bildschirm weiter.
+//    iOS braucht UIBackgroundModes=audio, Android den Media-Playback-Vordergrunddienst.
+// ---------------------------------------------------------------------------
+const audio = src("src/lib/native/audio-session.ts");
+ok(audio.length > 0, "src/lib/native/audio-session.ts existiert");
+ok(/ensureAudioSession/.test(audio) && /releaseAudioSession/.test(audio), "audio-session: ensure/release vorhanden");
+ok(/\bensureAudioSession\b/.test(idx) && /\breleaseAudioSession\b/.test(idx), "Fassade exportiert ensureAudioSession/releaseAudioSession");
+const plist = src("ios/App/App/Info.plist");
+ok(/<key>UIBackgroundModes<\/key>\s*<array>[\s\S]*?<string>audio<\/string>/.test(plist), "Info.plist: UIBackgroundModes enthält audio");
+const manifest = src("android/app/src/main/AndroidManifest.xml");
+ok(/android\.permission\.FOREGROUND_SERVICE"/.test(manifest), "AndroidManifest: FOREGROUND_SERVICE");
+ok(/android\.permission\.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/.test(manifest), "AndroidManifest: FOREGROUND_SERVICE_MEDIA_PLAYBACK");
+const coach = src("src/lib/coach.ts");
+ok(/ensureAudioSession/.test(coach), "coach.ts: fordert die Audio-Session vor dem Sprechen an");
+ok(/releaseAudioSession/.test(coach), "coach.ts: gibt die Audio-Session beim Stoppen frei");
+
+// ---------------------------------------------------------------------------
+// 6) package.json hat die Plugins in passender Hauptversion (Capacitor 9).
 // ---------------------------------------------------------------------------
 const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
-for (const dep of ["@capacitor/haptics", "@capacitor-community/keep-awake", "@capawesome/capacitor-badge"]) {
+for (const dep of ["@capacitor/haptics", "@capacitor-community/keep-awake", "@capawesome/capacitor-badge", "@capgo/capacitor-native-audio"]) {
   ok(/^\^?9\./.test(pkg.dependencies[dep] ?? ""), `${dep} in Version 9.x (ist ${pkg.dependencies[dep] ?? "fehlt"})`);
 }
 

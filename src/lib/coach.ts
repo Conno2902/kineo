@@ -5,6 +5,7 @@ import { getLang } from "@/i18n";
 import { playSignal, signalFor } from "@/lib/splash-sound";
 import { speechBegin, speechCaption, speechEnd } from "@/lib/duck";
 import { synthesizeNeural, neuralActive, refreshNeuralReady } from "@/lib/voice-engine";
+import { ensureAudioSession, releaseAudioSession } from "@/lib/native";
 
 /** Signalton im Player – jetzt aus der zentralen Kineo-Klangwelt (warm, leise, Hauptschalter gilt). */
 export function beep(freq = 880, ms = 140, _vol = 0.08) { void _vol; playSignal(signalFor(freq, ms)); }
@@ -276,6 +277,9 @@ export function speak(text: string, modeOrOpts: SpeakMode | SpeakOpts = "interru
   if (mode === "ifIdle" && isSpeaking()) return;
   let body = text;
   if (o.maxSec != null) { body = fitSpeech(text, o.maxSec); if (!body) return; }
+  // Native Hülle: Audio-Session anfordern, damit die Ansage bei gesperrtem Bildschirm
+  // weiterläuft. Idempotent und im Browser ein No-op; läuft parallel zum Einreihen.
+  void ensureAudioSession();
   const ttl = o.ttl ?? (prio === 2 ? 5000 : prio === 1 ? 15000 : 3000);
   const g = ++group;
   if (mode === "interrupt") {
@@ -310,4 +314,4 @@ if (typeof document !== "undefined" && speechSupported()) {
 /** Startet die Prüfung, ob die neuronale Stimme startklar ist (nach Start/Boot aufrufen). */
 export function warmVoiceEngine(): void { void refreshNeuralReady(); }
 
-export function stopSpeaking() { if (!canSpeak()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); speechEnd(); speechCaption(null); }
+export function stopSpeaking() { if (!canSpeak()) return; queue.length = 0; if (pumpTimer != null) { window.clearTimeout(pumpTimer); pumpTimer = null; } hardCancel(); speechEnd(); speechCaption(null); void releaseAudioSession(); }
