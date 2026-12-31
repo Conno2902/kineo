@@ -62,6 +62,10 @@ if (!existsSync(join(DIST, "_redirects"))) {
   console.log("postbuild-web: _redirects ergänzt.");
 }
 
+// GitHub Pages: ohne .nojekyll werden Dateien mit Unterstrich (_headers, _redirects) verschluckt
+// und der Jekyll-Lauf kostet Zeit. Für andere Hoster ist die leere Datei harmlos.
+writeFileSync(join(DIST, ".nojekyll"), "");
+
 /* ───────── Offline-Hülle für den Service Worker ───────── */
 
 /**
@@ -109,13 +113,19 @@ injectShell();
 
 /* ───────── Adresse für die Link-Vorschau ───────── */
 
-/** Erkannte öffentliche Adresse: KINEO_PUBLIC_URL, sonst aus der Build-Basis. */
+/** Erkannte öffentliche Adresse: KINEO_PUBLIC_URL, sonst GitHub Pages (aus GITHUB_REPOSITORY), sonst Platzhalter. */
 function publicUrl(): string {
   const fromEnv = (process.env.KINEO_PUBLIC_URL ?? "").trim();
   if (fromEnv) return fromEnv.endsWith("/") ? fromEnv : `${fromEnv}/`;
-  // VITE_KINEO_BASE=/  oder /kineo/ – die Domain kennt der Build nicht.
   const base = (process.env.VITE_KINEO_BASE ?? "/").trim() || "/";
   const withSlash = base.endsWith("/") ? base : `${base}/`;
+  // In GitHub Actions: owner/repo → https://owner.github.io/repo/ (Build-Basis ist dann /repo/).
+  const gh = (process.env.GITHUB_REPOSITORY ?? "").trim();
+  if (gh.includes("/")) {
+    const [owner, repo] = gh.split("/");
+    return `https://${owner.toLowerCase()}.github.io${withSlash === "/" ? `/${repo}/` : withSlash}`;
+  }
+  // VITE_KINEO_BASE=/  oder /kineo/ – die Domain kennt der Build nicht.
   // Platzhalter-Domain: bewusst sichtbar, damit niemand sie für echt hält.
   return `https://kineo.invalid${withSlash === "/" ? "/" : withSlash}`;
 }

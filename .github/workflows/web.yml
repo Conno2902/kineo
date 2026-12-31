@@ -1,15 +1,18 @@
-name: Deploy to Azure Static Web Apps
+name: Web-Ausgabe veröffentlichen
 
-# Baut die Web-Ausgabe und veröffentlicht sie.
-# Voraussetzung: Repository-Secret AZURE_STATIC_WEB_APPS_API_TOKEN
-#   (Azure-Portal › Static Web App › „Manage deployment token“).
+# Baut die Web-Ausgabe und veröffentlicht sie auf GitHub Pages (kostenfrei).
+# Optional zusätzlich auf Azure Static Web Apps, wenn der Betreiber
+#   Variable  DEPLOY_AZURE = true
+#   Secret    AZURE_STATIC_WEB_APPS_API_TOKEN
+# gesetzt hat.
 #
-# Zwei Ausgaben, ein Code:
+# Drei Ausgaben, ein Code:
 #   • dieser Workflow                    → Web-Ausgabe für Externe (npm run build:web)
-#   • Microsoft-Player / Power Platform  → Firmen-Ausgabe (npm run build)
-# Die Ausgabe wird zur Build-Zeit über .env.web gesetzt (VITE_KINEO_PLATFORM=web).
+#   • android.yml / ios.yml              → native Hülle um dieselbe Web-Ausgabe
+#   • firma-sync.yml                     → Firmen-Ausgabe (Microsoft-Player), gespiegelt
 #
-# staticwebapp.config.json liegt in public/ und landet dadurch automatisch in dist/.
+# Pages liefert unter https://<owner>.github.io/<repo>/ – deshalb Build-Basis /<repo>/.
+# Eine eigene Domain: Variable KINEO_PUBLIC_URL setzen und VITE_KINEO_BASE auf "/" ändern.
 
 on:
   push:
@@ -18,16 +21,16 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: web-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build_and_deploy:
+  build:
     runs-on: ubuntu-latest
-    name: Build web edition and deploy
     steps:
       - uses: actions/checkout@v4
 
@@ -36,8 +39,7 @@ jobs:
           node-version-file: .nvmrc
           cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
       - name: Typecheck
         run: npm run typecheck
@@ -48,8 +50,8 @@ jobs:
       - name: Build web edition
         run: npm run build:web
         env:
-          # Öffentliche Adresse für die Link-Vorschau (Open Graph). Ohne sie steht im Build
-          # der sichtbare Platzhalter https://kineo.invalid/.
+          VITE_KINEO_BASE: /${{ github.event.repository.name }}/
+          # Öffentliche Adresse für Link-Vorschau und Service Worker. Leer = aus GITHUB_REPOSITORY abgeleitet.
           KINEO_PUBLIC_URL: ${{ vars.KINEO_PUBLIC_URL }}
 
       - name: Fachpruefungen (QA)
@@ -58,15 +60,44 @@ jobs:
       - name: Assert web build artefacts
         run: |
           test -f dist/index.html
-          test -f dist/staticwebapp.config.json
+          test -f dist/404.html
+          test -f dist/.nojekyll
           test -f dist/kineo-web.json
           test -f dist/manifest.webmanifest
+          test -f dist/sw.js
 
-      - name: Deploy
-        uses: Azure/static-web-apps-deploy@v1
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 14
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  azure:
+    needs: build
+    if: vars.DEPLOY_AZURE == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: Azure/static-web-apps-deploy@v1
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: upload
           app_location: dist
           skip_app_build: true
