@@ -63,19 +63,21 @@ export const IS_WEB_BUILD_ARTIFACT = IS_WEB_BUILD;
 // ---------------------------------------------------------------------------
 export type NativeOS = "android" | "ios" | null;
 
-/** Erkennt die Capacitor-Laufzeit. Rein und testbar: nimmt navigator/window als Parameter. */
-export function isCapacitorRuntime(
-  nav: { product?: string } | undefined,
-  win: { Capacitor?: { getPlatform?: () => string } } | undefined,
-): NativeOS {
-  if (!nav || nav.product !== "Capacitor") return null;
-  const p = win?.Capacitor?.getPlatform?.();
+type CapacitorGlobal = { Capacitor?: { getPlatform?: () => string; isNativePlatform?: () => boolean } };
+
+/** Erkennt die Capacitor-Laufzeit. Rein und testbar: nimmt window als Parameter.
+ *  Gemessen (Capacitor 9, Android-WebView): navigator.product ist "Gecko" – deshalb zählt
+ *  ausschließlich window.Capacitor: isNativePlatform() (falls vorhanden) und getPlatform(). */
+export function isCapacitorRuntime(win: CapacitorGlobal | undefined): NativeOS {
+  const c = win?.Capacitor;
+  if (!c?.getPlatform) return null;
+  if (typeof c.isNativePlatform === "function" && !c.isNativePlatform()) return null;
+  const p = c.getPlatform();
   return p === "android" || p === "ios" ? p : null;
 }
 
 export const NATIVE_OS: NativeOS = isCapacitorRuntime(
-  typeof navigator === "undefined" ? undefined : (navigator as unknown as { product?: string }),
-  typeof window === "undefined" ? undefined : (window as unknown as { Capacitor?: { getPlatform?: () => string } }),
+  typeof window === "undefined" ? undefined : (window as unknown as CapacitorGlobal),
 );
 /** true = läuft in der nativen Hülle (Android/iOS). Erinnerungen, Audio, Haptik gehen dann nativ. */
 export const IS_NATIVE = NATIVE_OS !== null;

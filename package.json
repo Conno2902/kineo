@@ -18,7 +18,12 @@
     "qa": "node --experimental-strip-types qa/run-all.ts",
     "preview": "vite preview",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "cap:sync": "npx cap sync",
+    "android:setup": "pwsh tools/native/setup-android.ps1",
+    "android:debug": "pwsh tools/native/build-android.ps1",
+    "android:release": "pwsh tools/native/build-android.ps1 -Release",
+    "android:run": "npx cap run android"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^9.0.0",
